@@ -1,0 +1,1865 @@
+{
+  "schema_version": 1,
+  "video_id": "vid-202612-sw-huijing-night-01",
+  "title": "2026-12-22 · 南区→泰山 · 西南门至泰山后门与汇景北门（夜景）",
+  "captured_month": "2026-12",
+  "duration_sec": 444.5,
+  "districts": [
+    "south",
+    "center",
+    "taishan"
+  ],
+  "capture_mode": "bike",
+  "time_of_day": "night",
+  "overall_quality": "night",
+  "review_status": "unverified",
+  "gps_anchor_note": "起点单点定位仅用于本机候选片区提示，不含原始经纬度；路线须按沿途地标、道路段与时间锚点校准。",
+  "segments": [
+    {
+      "seg_idx": 0,
+      "t_start": 0.0,
+      "t_end": 25.0,
+      "road": {
+        "osm_id": 914308010,
+        "part": 0,
+        "segment_key": "roads:914308010:0",
+        "road_name": "粤汉路",
+        "direction": "reverse"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "fair",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "NQ-003",
+          "name": "小五山学生宿舍（西南栋）",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "NQ-001",
+          "name": "小五山学生宿舍（西北栋）",
+          "side": "right",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "夜间自西南门驶入粤汉路北行至鄱阳路口，两侧路灯照明连续，路口景石有泛光照明；夜景细部与标牌文字不可靠。",
+      "observations": [
+        {
+          "category": "entrance",
+          "detail": "起点可见西南门两侧高大门柱体量，右侧门柱圆形校徽灯箱点亮",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 0.0
+        },
+        {
+          "category": "lighting",
+          "detail": "粤汉路两侧双排路灯照明连贯，20—25秒鄱阳路口大型景石下方设暖色投光灯照亮轮廓",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 20.0
+        },
+        {
+          "category": "signage",
+          "detail": "夜间逆光眩光下路侧标牌及小字不可准确辨识，须白天补采",
+          "certainty": "unreadable",
+          "basis": "occluded_or_dark",
+          "permanence": "permanent"
+        },
+        {
+          "category": "greenery",
+          "detail": "两侧人行道缘连续排列树干下部涂白的高干行道乔木轮廓，后方林带没入暗部",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 15.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "道路双侧设连续路灯杆、浅色圆形花钵与限速牌立杆，北口绿地设暖光泛光景石",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 15.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 0.0,
+          "xy": [
+            -685.9,
+            -473.0
+          ],
+          "label": "西南门门柱入口处",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "西南门两侧高大门柱轮廓与右侧圆形亮灯校徽可辨，对向车灯眩光且周边材质暗部待补拍"
+        },
+        {
+          "t_sec": 15.0,
+          "xy": [
+            -694.8,
+            -402.6
+          ],
+          "label": "粤汉路北行中段",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "路灯照亮沥青车道标线、涂白高干行道树与路侧花钵限速牌，两侧楼体隐于暗部待补拍"
+        },
+        {
+          "t_sec": 25.0,
+          "xy": [
+            -699.7,
+            -306.5
+          ],
+          "label": "粤汉路与鄱阳路景石转弯路口",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "路口暖光投光灯照出景石与高干乔木轮廓，右转轻度动态模糊，细部与暗部待补拍"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 1,
+      "t_start": 25.0,
+      "t_end": 70.0,
+      "road": {
+        "osm_id": 614119182,
+        "part": 0,
+        "segment_key": "roads:614119182:0",
+        "road_name": "鄱阳路",
+        "direction": "forward"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "fair",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "NQ-009",
+          "name": "原国立中山大学乙组膳堂（香园、华农酸奶文化馆）",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "ZX-004",
+          "name": "校行政办公大楼",
+          "side": "left",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "夜间沿鄱阳路西段弧线东行至华农巢湖路口，道路具连续白光/暖光路灯与斑马线，左侧隐见大屋顶建筑剪影，细部无法辨识。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "夜间可见双向沥青路面中虚黄线、机非白实线及多处横向斑马线轮廓",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 45.0
+        },
+        {
+          "category": "lighting",
+          "detail": "沿线双侧高杆路灯及路口绿色提示灯点亮，30秒左侧暗部可见大型坡屋顶建筑大致剪影",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 30.0
+        },
+        {
+          "category": "material",
+          "detail": "夜间欠曝致周边建筑立面材质与护栏样式不可辨识",
+          "certainty": "unreadable",
+          "basis": "occluded_or_dark",
+          "permanence": "permanent"
+        },
+        {
+          "category": "greenery",
+          "detail": "沿弧形道路双侧连续立有树干涂白的行道乔木剪影，树冠上方及林后绿地呈暗部",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 35.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "双侧设高杆路灯与路侧果皮箱，右侧人行道外缘可见倾斜护坡挡墙轮廓",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 40.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 25.0,
+          "xy": [
+            -699.7,
+            -306.5
+          ],
+          "label": "鄱阳路西起点",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "路口暖光投光灯照出景石与高干乔木轮廓，右转轻度动态模糊，细部与暗部待补拍"
+        },
+        {
+          "t_sec": 45.0,
+          "xy": [
+            -571.2,
+            -277.3
+          ],
+          "label": "鄱阳路中段斑马线处",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "双向车道标线、斑马线、右侧护坡挡墙轮廓与行道树干可辨，周边建筑暗部待补拍"
+        },
+        {
+          "t_sec": 70.0,
+          "xy": [
+            -405.0,
+            -302.1
+          ],
+          "label": "鄱阳路与华农巢湖路口",
+          "certainty": "estimated",
+          "rating": "fair",
+          "scenery_note": "高杆白光路灯照亮车道标线与右侧涂白树干，画面上部有灯光眩光条纹，两侧暗部待补拍"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 2,
+      "t_start": 70.0,
+      "t_end": 85.0,
+      "road": {
+        "osm_id": 962341680,
+        "part": 0,
+        "segment_key": "roads:962341680:0",
+        "road_name": "鄱阳路",
+        "direction": "forward"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "fair",
+      "night_degraded": true,
+      "visible_buildings": [],
+      "permanent_summary": "夜间沿鄱阳路巢湖路口以东段东行，经斑马线至路侧亮灯建筑及廊架处，沿线双侧路灯连续。",
+      "observations": [
+        {
+          "category": "lighting",
+          "detail": "路段双侧路灯与85秒左侧亮灯建筑/廊架照明较明，斑马线清晰可辨",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 85.0
+        },
+        {
+          "category": "greenery",
+          "detail": "路侧可见涂白树干的高大乔木剪影，树冠与后方地块处于夜景暗部",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 80.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "道路两侧边缘可见连续立柱廊架与低矮护栏轮廓，左侧亮灯建筑眩光较强",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 85.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 75.0,
+          "xy": [
+            -370.0,
+            -302.2
+          ],
+          "label": "鄱阳路巢湖路口以东斑马线",
+          "certainty": "estimated",
+          "rating": "poor",
+          "scenery_note": "斑马线路口车流交会且对向车灯强烈眩光拉丝，路侧树木与建筑完全暗黑须补拍"
+        },
+        {
+          "t_sec": 85.0,
+          "xy": [
+            -321.5,
+            -302.4
+          ],
+          "label": "鄱阳路东段路侧亮灯段",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "沥青路面与两侧立柱廊架剪影可辨，左侧强光眩光明显，立面材质暗部待补拍"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 3,
+      "t_start": 85.0,
+      "t_end": 95.0,
+      "road": {
+        "osm_id": 856284164,
+        "part": 0,
+        "segment_key": "roads:856284164:0",
+        "road_name": "鄱阳路",
+        "direction": "forward"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "fair",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "NQ-008",
+          "name": "第六教学楼（含丁颖礼堂）",
+          "side": "right",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "夜间沿鄱阳路东段东行至丁颖西路口右转，转角前方可见第六教学楼圆弧体量。",
+      "observations": [
+        {
+          "category": "building_mass",
+          "detail": "95秒右转入丁颖西路口时，前方左侧可见第六教学楼（丁颖礼堂）大型圆弧外墙体量",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 95.0
+        },
+        {
+          "category": "greenery",
+          "detail": "路口两侧及转角坡地分布行道乔木与灌木草坡暗影轮廓",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 90.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "左侧台地边缘设围栏与矮柱灯，右转路口设斑马线与交通标志立杆",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 90.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 85.0,
+          "xy": [
+            -321.5,
+            -302.4
+          ],
+          "label": "鄱阳路东段路侧亮灯段",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "沥青路面与两侧立柱廊架剪影可辨，左侧强光眩光明显，立面材质暗部待补拍"
+        },
+        {
+          "t_sec": 95.0,
+          "xy": [
+            -292.2,
+            -302.5
+          ],
+          "label": "鄱阳路与丁颖西路右转路口",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "右转斑马线与前方第六教学楼圆弧大体量轮廓及底层亮灯门廊可辨，墙面细部暗黑待补拍"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 4,
+      "t_start": 95.0,
+      "t_end": 125.0,
+      "road": {
+        "osm_id": 854849163,
+        "part": 0,
+        "segment_key": "roads:854849163:0",
+        "road_name": "丁颖西路",
+        "direction": "reverse"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "poor",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "NQ-008",
+          "name": "第六教学楼（含丁颖礼堂）",
+          "side": "left",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "NQ-006",
+          "name": "黑山区学生宿舍11幢",
+          "side": "left",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "夜间沿丁颖西路南行下坡至黑山宿舍西侧，中后段路灯稀疏且树影极暗，仅靠车灯照明辨识路面走向。",
+      "observations": [
+        {
+          "category": "elevation",
+          "detail": "自鄱阳路口右转后沿弯道坡路南行，105秒左侧可见带照明阶梯高差",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 105.0
+        },
+        {
+          "category": "lighting",
+          "detail": "115—125秒路段照明极弱，周边楼体与植被陷入暗部，仅靠车灯辨明车道走向",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 120.0
+        },
+        {
+          "category": "material",
+          "detail": "极暗环境下道路铺装材质与建筑外墙细部均不可辨识",
+          "certainty": "unreadable",
+          "basis": "occluded_or_dark",
+          "permanence": "permanent"
+        },
+        {
+          "category": "greenery",
+          "detail": "南段仅车灯近处照出路边草丛一角，两侧高大林木完全没入黑夜暗部",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 125.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "北段右侧停放轿车、左侧台阶口置临时围栏；南段缺失路灯照明致路侧设施不可见",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 105.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 95.0,
+          "xy": [
+            -292.2,
+            -302.5
+          ],
+          "label": "丁颖西路北口",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "右转斑马线与前方第六教学楼圆弧大体量轮廓及底层亮灯门廊可辨，墙面细部暗黑待补拍"
+        },
+        {
+          "t_sec": 105.0,
+          "xy": [
+            -292.4,
+            -352.3
+          ],
+          "label": "第六教学楼西侧路段",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "路灯照出左侧台阶高差、临时隔离栏与右侧路边停放车辆，后方楼体与树冠暗黑待补拍"
+        },
+        {
+          "t_sec": 125.0,
+          "xy": [
+            -291.8,
+            -466.9
+          ],
+          "label": "丁颖西路南端接黑山宿舍西口",
+          "certainty": "estimated",
+          "rating": "poor",
+          "scenery_note": "无路灯极暗路段，仅车灯照出一小块路面与右侧草缘，周边林木与宿舍完全死黑须重拍"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 5,
+      "t_start": 125.0,
+      "t_end": 145.0,
+      "road": {
+        "osm_id": 902721291,
+        "part": 0,
+        "segment_key": "roads:902721291:0",
+        "road_name": "未命名",
+        "direction": "forward"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "poor",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "NQ-006",
+          "name": "黑山区学生宿舍11幢",
+          "side": "left",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "NQ-007",
+          "name": "黑山区学生宿舍12幢（候选）",
+          "side": "right",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "夜间沿黑山区学生宿舍11幢背面窄小水泥路东行，左侧宿舍多层亮灯窗口清晰，右侧林下暗部停放成排电动车。",
+      "observations": [
+        {
+          "category": "building_mass",
+          "detail": "135—140秒左侧紧邻黑山区学生宿舍11幢多层楼体，多间宿舍窗户室内灯光点亮",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 140.0
+        },
+        {
+          "category": "lighting",
+          "detail": "小路本身无高杆路灯，主要依靠左侧宿舍室内透光与车辆前灯照明",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 135.0
+        },
+        {
+          "category": "greenery",
+          "detail": "车灯与窗光下勉强可见小路两侧低矮绿篱边缘及右侧乔木树干剪影",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 140.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "左侧宿舍墙外可见空调外机位与绿色回收箱轮廓，右侧暗部停放成排非机动车",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 140.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 125.0,
+          "xy": [
+            -278.9,
+            -459.6
+          ],
+          "label": "黑山宿舍背面小路西端",
+          "certainty": "estimated",
+          "rating": "poor",
+          "scenery_note": "无路灯极暗路段，仅车灯照出一小块路面与右侧草缘，周边林木与宿舍完全死黑须重拍"
+        },
+        {
+          "t_sec": 135.0,
+          "xy": [
+            -245.0,
+            -459.6
+          ],
+          "label": "黑山区11幢宿舍背面中段",
+          "certainty": "observed",
+          "rating": "poor",
+          "scenery_note": "窄路无路灯照明极暗，仅见车灯近处路面与左侧宿舍零星亮窗剪影，周边细节死黑须重拍"
+        },
+        {
+          "t_sec": 145.0,
+          "xy": [
+            -222.4,
+            -459.7
+          ],
+          "label": "黑山宿舍背面小路东出口",
+          "certainty": "observed",
+          "rating": "poor",
+          "scenery_note": "东出口衔接宽路处受对向汽车远光灯正面强眩光遮蔽，路侧树木与建筑不可辨须补拍"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 6,
+      "t_start": 145.0,
+      "t_end": 160.0,
+      "road": {
+        "osm_id": 854849166,
+        "part": 0,
+        "segment_key": "roads:854849166:0",
+        "road_name": "丁颖南路（非正式名称）",
+        "direction": "reverse"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "fair",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "NQ-011",
+          "name": "教师发展中心所在楼",
+          "side": "left",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "夜间经丁颖南路（非正式名称）路侧停车直道东行进入大圆环，环岛路缘与斑马线照明清晰，环岛绕行转东接华农紫荆路。",
+      "observations": [
+        {
+          "category": "lighting",
+          "detail": "两侧路灯照亮直道停车区，155—160秒大圆环中心花坛边缘灯带、斑马线及右侧门廊暖光立面清晰",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 160.0
+        },
+        {
+          "category": "road_surface",
+          "detail": "宽沥青直道东接环岛交叉口与斑马线，按逆时针绕行环岛转入东向华农紫荆路",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 155.0
+        },
+        {
+          "category": "greenery",
+          "detail": "大圆环中心环岛花坛灌木丛与外围高大行道乔木呈暗色剪影",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 160.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "直道两侧停放成排汽车，环岛入口置红白临时水马，中心岛路缘装有连续暖光灯带",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 155.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 145.0,
+          "xy": [
+            -185.6,
+            -479.4
+          ],
+          "label": "丁颖南路停车直道西口",
+          "certainty": "observed",
+          "rating": "poor",
+          "scenery_note": "东出口衔接宽路处受对向汽车远光灯正面强眩光遮蔽，路侧树木与建筑不可辨须补拍"
+        },
+        {
+          "t_sec": 155.0,
+          "xy": [
+            -148.0,
+            -480.1
+          ],
+          "label": "大圆环西侧斑马线前",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "大圆环西口斑马线、红白水马与右侧暖光拱门立面可辨，左下角受车把反光镜遮挡"
+        },
+        {
+          "t_sec": 160.0,
+          "xy": [
+            -138.0,
+            -479.8
+          ],
+          "label": "大圆环照明环岛南缘",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "环岛中心发光路缘灯带、地面导向箭头、斑马线与右侧亮灯亭廊清楚，灯带略带转向拖影"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 7,
+      "t_start": 160.0,
+      "t_end": 225.0,
+      "road": {
+        "osm_id": 852603759,
+        "part": 0,
+        "segment_key": "roads:852603759:0",
+        "road_name": "华农紫荆路",
+        "direction": "forward"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "fair",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "NQ-010",
+          "name": "经济管理学院大楼",
+          "side": "left",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "NQ-016",
+          "name": "综合体育馆·游泳馆",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "NQ-017",
+          "name": "综合体育馆·竞赛馆",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "NQ-018",
+          "name": "综合体育馆·训练馆",
+          "side": "right",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "夜间沿华农紫荆路南区南幅东行至紫荆桥西口，路灯连贯，右侧依次经过综合体育馆游泳馆、竞赛馆发光入口广场与训练馆。",
+      "observations": [
+        {
+          "category": "building_mass",
+          "detail": "右侧185—215秒连续可见综合体育馆三座高大场馆体量，竞赛馆广场侧透出室内暖光与地面绿色发光标识",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 190.0
+        },
+        {
+          "category": "lighting",
+          "detail": "主干道双侧高杆白光路灯均匀连续，车行道与非机动车道标线及花箱位置在灯光下可辨",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 205.0
+        },
+        {
+          "category": "material",
+          "detail": "夜间仅可确认场馆大体量与入口开洞，墙面细部材质以白天视拍为准",
+          "certainty": "unreadable",
+          "basis": "occluded_or_dark",
+          "permanence": "permanent"
+        },
+        {
+          "category": "greenery",
+          "detail": "右侧场馆前草坡与涂白树干行道乔木受路灯照亮，左侧对向林带呈暗色剪影",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 180.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "机非白实线上连续设花箱隔离器，右侧人行道边设不锈钢分类果皮箱与双排高杆路灯",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 200.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 160.0,
+          "xy": [
+            -127.2,
+            -484.2
+          ],
+          "label": "华农紫荆路大圆环东出入口",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "环岛中心发光路缘灯带、地面导向箭头、斑马线与右侧亮灯亭廊清楚，灯带略带转向拖影"
+        },
+        {
+          "t_sec": 190.0,
+          "xy": [
+            158.0,
+            -486.3
+          ],
+          "label": "综合体育馆竞赛馆北侧入口前",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "双排路灯照亮宽阔车道与斑马线，右侧综合体育馆竞赛馆体量、入口台阶及发光字清晰"
+        },
+        {
+          "t_sec": 225.0,
+          "xy": [
+            311.5,
+            -487.4
+          ],
+          "label": "紫荆桥西桥头东行上桥口",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "紫荆桥西桥头车道箭头、双黄中线、高杆路灯及两侧人行道连续廊架入口轮廓清晰"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 8,
+      "t_start": 225.0,
+      "t_end": 255.0,
+      "road": {
+        "osm_id": 188244779,
+        "part": 0,
+        "segment_key": "roads:188244779:0",
+        "road_name": "紫荆桥",
+        "direction": "forward"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "good",
+      "night_degraded": true,
+      "visible_buildings": [],
+      "permanent_summary": "夜间沿紫荆桥东行跨越华南快速，桥面两侧双排暖黄路灯照亮两侧廊架轮廓与微拱桥面纵坡，东下桥接入泰山片区。",
+      "observations": [
+        {
+          "category": "lighting",
+          "detail": "桥面两侧等距布设暖色调高杆路灯，照亮双黄中线与两侧连续廊架立柱轮廓",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 235.0
+        },
+        {
+          "category": "elevation",
+          "detail": "桥面先上坡至中跨顶点后缓坡东下，坡度趋势在夜间车灯与路灯透视下清晰",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 240.0
+        },
+        {
+          "category": "greenery",
+          "detail": "桥面两侧人行廊架顶附着攀援植物暗影轮廓，东西桥头衔接路侧乔木树冠",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 235.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "车行道两侧连续设金属横梁护栏、方形墩座及对称钢构花架廊道，双排暖光路灯密集",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 240.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 225.0,
+          "xy": [
+            311.5,
+            -487.4
+          ],
+          "label": "紫荆桥西桥头",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "紫荆桥西桥头车道箭头、双黄中线、高杆路灯及两侧人行道连续廊架入口轮廓清晰"
+        },
+        {
+          "t_sec": 240.0,
+          "xy": [
+            435.0,
+            -485.6
+          ],
+          "label": "紫荆桥中跨桥顶",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "密集暖光路灯均匀照亮微拱桥面、双黄线、两侧横梁护栏、方墩座与对称廊架立柱轮廓"
+        },
+        {
+          "t_sec": 255.0,
+          "xy": [
+            555.0,
+            -483.8
+          ],
+          "label": "紫荆桥东桥头下桥口",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "东桥头下坡测速龙门架绿屏、地面标线与花箱可辨，两侧树木后方进入暗部待补拍"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 9,
+      "t_start": 255.0,
+      "t_end": 290.0,
+      "road": {
+        "osm_id": 852603757,
+        "part": 0,
+        "segment_key": "roads:852603757:0",
+        "road_name": "华农紫荆路",
+        "direction": "forward"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "fair",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "TS-006",
+          "name": "东区实验楼（公共基础课实验教学中心）",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "TS-007",
+          "name": "芷园饭堂",
+          "side": "left",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "夜间沿华农紫荆路泰山南幅东行下坡至华农泰山一路口，路灯照明良好，右侧经过亮灯的东区实验楼，至十字斑马线直行入宿舍区。",
+      "observations": [
+        {
+          "category": "lighting",
+          "detail": "道路双侧白光与暖光路灯交替连续，255秒测速绿灯及290秒路口门面灯光较亮",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 265.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "275—285秒右侧见东区实验楼多层亮灯立面体量，290秒直达泰山一路交叉口斑马线",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 285.0
+        },
+        {
+          "category": "signage",
+          "detail": "夜间逆光及运动模糊导致路侧蓝色标志牌文字不可读",
+          "certainty": "unreadable",
+          "basis": "occluded_or_dark",
+          "permanence": "permanent"
+        },
+        {
+          "category": "greenery",
+          "detail": "道路两侧人行道连续分布行道乔木轮廓，机非分隔线间隔摆放矮灌木花箱",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 265.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "机非分界段依次设花箱与白色矮金属隔离栏，左侧高台立围栏轮廓，斑马线设反光警示牌",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 270.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 255.0,
+          "xy": [
+            555.0,
+            -483.8
+          ],
+          "label": "紫荆桥东口测速架处",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "东桥头下坡测速龙门架绿屏、地面标线与花箱可辨，两侧树木后方进入暗部待补拍"
+        },
+        {
+          "t_sec": 275.0,
+          "xy": [
+            715.0,
+            -483.8
+          ],
+          "label": "东区实验楼北侧斑马线",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "斑马线、黄色反光立牌、花箱与高杆路灯清楚，右侧实验楼亮窗体量受树冠遮挡"
+        },
+        {
+          "t_sec": 290.0,
+          "xy": [
+            817.4,
+            -483.9
+          ],
+          "label": "华农紫荆路与泰山一路交叉口",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "十字路口斑马线、白色隔离栏、左侧铁门与右前亮灯商铺门面可辨，画面轻度运动模糊"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 10,
+      "t_start": 290.0,
+      "t_end": 310.0,
+      "road": {
+        "osm_id": 931675663,
+        "part": 0,
+        "segment_key": "roads:931675663:0",
+        "road_name": "紫荆路",
+        "direction": "reverse"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "fair",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "TS-016",
+          "name": "泰山区学生宿舍4栋",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "TS-020",
+          "name": "泰山区学生宿舍8栋",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "TS-021",
+          "name": "泰山区学生宿舍9栋",
+          "side": "left",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "夜间沿紫荆路泰山宿舍西段东行，南北两侧紧邻多层宿舍楼，首层商铺与架空层灯火通明，路面具黄虚中线与斑马线。",
+      "observations": [
+        {
+          "category": "building_mass",
+          "detail": "右侧连续经过泰山4栋、8栋等宿舍北立面，楼体规整，首层商铺与楼上阳台窗户多处亮灯",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 300.0
+        },
+        {
+          "category": "lighting",
+          "detail": "行道树下路灯与宿舍底层商铺照明共同照亮双车道沥青路面与斑马线",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 310.0
+        },
+        {
+          "category": "greenery",
+          "detail": "两侧人行道边成排栽植树干下部涂白的高大行道乔木，树冠暗影遮蔽高处楼面",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 305.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "沿街设路灯杆与路侧非机动车顺列停放位，支路口衔接横向斑马线",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 305.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 290.0,
+          "xy": [
+            817.4,
+            -483.9
+          ],
+          "label": "紫荆路泰山宿舍西入口",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "十字路口斑马线、白色隔离栏、左侧铁门与右前亮灯商铺门面可辨，画面轻度运动模糊"
+        },
+        {
+          "t_sec": 300.0,
+          "xy": [
+            884.9,
+            -483.8
+          ],
+          "label": "泰山公寓一路口斑马线",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "路灯与两侧宿舍底层商铺暖光共同照亮双车道、黄虚线、斑马线、人行道树干及首层开间"
+        },
+        {
+          "t_sec": 310.0,
+          "xy": [
+            956.1,
+            -483.7
+          ],
+          "label": "泰山公寓二路口斑马线",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "路口斑马线、前方亮灯门面与路侧涂白行道树干可辨，两侧上层宿舍立面隐于树影暗部"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 11,
+      "t_start": 310.0,
+      "t_end": 335.0,
+      "road": {
+        "osm_id": 852603756,
+        "part": 0,
+        "segment_key": "roads:852603756:0",
+        "road_name": "紫荆路",
+        "direction": "reverse"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "fair",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "TS-025",
+          "name": "泰山区学生宿舍13栋",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "TS-028",
+          "name": "泰山区学生宿舍16栋",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "TS-029",
+          "name": "泰山区学生宿舍17栋",
+          "side": "left",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "夜间沿紫荆路泰山宿舍东段直行至17栋东侧闸口，两侧分布宿舍与底层商业灯光，终点处见电动伸缩铁闸门。",
+      "observations": [
+        {
+          "category": "building_mass",
+          "detail": "两侧连续分布泰山宿舍楼群与底层商业空间，沿街灯光与行道树干轮廓在夜色下清晰",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 320.0
+        },
+        {
+          "category": "entrance",
+          "detail": "335秒道路缩窄处设金属伸缩闸门与中央警示桩，转入北侧后山通道",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 335.0
+        },
+        {
+          "category": "signage",
+          "detail": "闸口中央蓝色禁行提示牌受车灯直射反光，文字细节按夜景规则不作确定识读",
+          "certainty": "unreadable",
+          "basis": "occluded_or_dark",
+          "permanence": "permanent"
+        },
+        {
+          "category": "greenery",
+          "detail": "两侧人行道缘紧列树干涂白的行道乔木，东端闸口外转入浓密林冠暗影",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 325.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "东端道路收窄处设不锈钢电动伸缩闸门与中央移动警示牌立柱，路侧划有非机动车位",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 335.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 310.0,
+          "xy": [
+            956.1,
+            -483.7
+          ],
+          "label": "泰山公寓二路口东行起点",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "路口斑马线、前方亮灯门面与路侧涂白行道树干可辨，两侧上层宿舍立面隐于树影暗部"
+        },
+        {
+          "t_sec": 325.0,
+          "xy": [
+            1057.6,
+            -483.6
+          ],
+          "label": "泰山公寓四路口附近",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "双车道黄虚线、两侧涂白行道树干与路侧停放电动车可辨，宿舍外墙偏暗且细部不可读"
+        },
+        {
+          "t_sec": 335.0,
+          "xy": [
+            1120.5,
+            -483.6
+          ],
+          "label": "泰山宿舍东端金属伸缩闸口",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "车灯近距照亮收窄路面、右侧金属伸缩闸门及中央反光牌立柱结构，闸后树林暗部待补拍"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 12,
+      "t_start": 335.0,
+      "t_end": 360.0,
+      "road": {
+        "osm_id": 603105946,
+        "part": 0,
+        "segment_key": "roads:603105946:0",
+        "road_name": "未命名",
+        "direction": "forward"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "poor",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "TS-030",
+          "name": "泰山区学生宿舍20栋",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "TS-031",
+          "name": "泰山区学生宿舍21栋",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "TS-032",
+          "name": "泰山区学生宿舍22栋",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "TS-033",
+          "name": "泰山区学生宿舍23栋",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "TS-034",
+          "name": "泰山区学生宿舍24栋",
+          "side": "right",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "夜间经泰山20—24栋北侧水泥坡道东北行，左侧为暗部山坡林地，右侧为高大乔木（树种待白天核实）与宿舍北立面，远景可见校外高层住宅群灯光，终点弯向泰山后门快递棚区。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "无分道线或单虚线水泥坡道，右侧紧靠林荫树干与宿舍北侧绿坡，左侧为昏暗林坡",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 345.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "355—360秒右侧露出24栋宿舍亮灯外立面，前方转角处见灯火通明的低矮快递棚体量及校外高层住宅夜景点状灯光",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 360.0
+        },
+        {
+          "category": "lighting",
+          "detail": "坡道左侧设间隔单臂路灯，中段照度偏低，近东端快递区照度明显抬升",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 355.0
+        },
+        {
+          "category": "greenery",
+          "detail": "坡道右侧密集排列树干涂白的高大乔木（树种待白天核实），左侧山坡林地全黑",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 345.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "坡道左侧间隔设蓝色单臂路灯杆，东端转角前方建有亮灯单层棚架式快递驿站",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 355.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 335.0,
+          "xy": [
+            1120.5,
+            -483.6
+          ],
+          "label": "后山通道西南起点闸口",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "车灯近距照亮收窄路面、右侧金属伸缩闸门及中央反光牌立柱结构，闸后树林暗部待补拍"
+        },
+        {
+          "t_sec": 350.0,
+          "xy": [
+            1284.1,
+            -376.9
+          ],
+          "label": "泰山22/23栋北侧林荫坡道",
+          "certainty": "observed",
+          "rating": "poor",
+          "scenery_note": "水泥坡道受对向车灯眩光干扰，左侧山林全黑，右侧22至23栋宿舍完全被暗黑树丛遮蔽"
+        },
+        {
+          "t_sec": 360.0,
+          "xy": [
+            1393.0,
+            -337.8
+          ],
+          "label": "泰山24栋东北角快递站转角",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "右侧露出24栋亮灯山墙与草坡，前方可见通亮单层快递棚及远景校外高层住宅灯火"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 13,
+      "t_start": 360.0,
+      "t_end": 380.0,
+      "road": {
+        "osm_id": 188244784,
+        "part": 0,
+        "segment_key": "roads:188244784:0",
+        "road_name": "紫荆路",
+        "direction": "forward"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "good",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "TS-034",
+          "name": "泰山区学生宿舍24栋",
+          "side": "right",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "夜间缓慢穿行泰山后门东端快递驿站窄道南行，左侧为通亮棚架快递摊位，右侧为宿舍墙体与设备机箱，人车混行密集。",
+      "observations": [
+        {
+          "category": "lighting",
+          "detail": "左侧整排棚亭檐下白光灯带连续高亮度照明，将窄水泥道与人车流照亮",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 365.0
+        },
+        {
+          "category": "road_surface",
+          "detail": "窄幅水泥混行通道，380秒出棚区处见横向金属排水沟盖板与右转衔接路口",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 380.0
+        },
+        {
+          "category": "greenery",
+          "detail": "窄道右侧路缘外保留窄幅草皮带及零星小乔木轮廓",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 370.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "左侧为连续高照度棚架式快递服务亭，右侧草皮带并列多台白色落地机柜，南口设排水格栅",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 370.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 360.0,
+          "xy": [
+            1393.0,
+            -337.8
+          ],
+          "label": "泰山后门快递通道北口",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "右侧露出24栋亮灯山墙与草坡，前方可见通亮单层快递棚及远景校外高层住宅灯火"
+        },
+        {
+          "t_sec": 370.0,
+          "xy": [
+            1393.1,
+            -360.0
+          ],
+          "label": "快递站照明棚架窄道中段",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "快递棚檐下白光灯带充足照亮窄水泥路面、左侧棚亭立面、右侧草皮边带与白色设备机柜"
+        },
+        {
+          "t_sec": 380.0,
+          "xy": [
+            1393.2,
+            -382.2
+          ],
+          "label": "快递通道南出口转角",
+          "certainty": "observed",
+          "rating": "poor",
+          "scenery_note": "南出口排水沟转角处人车密集穿行且转向动态模糊严重，路口衔接细节须白天补拍"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 14,
+      "t_start": 380.0,
+      "t_end": 405.0,
+      "road": {
+        "osm_id": 853584756,
+        "part": 0,
+        "segment_key": "roads:853584756:0",
+        "road_name": "紫荆路",
+        "direction": "forward"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "poor",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "TS-033",
+          "name": "泰山区学生宿舍23栋",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "TS-031",
+          "name": "泰山区学生宿舍21栋",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "TS-030",
+          "name": "泰山区学生宿舍20栋",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "TS-028",
+          "name": "泰山区学生宿舍16栋",
+          "side": "front",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "夜间沿紫荆路东段西南行返回宿舍主轴，左侧紧贴校园边界围栏，右侧经20—24栋南立面与微弯道，至16栋东侧减速带丁字路口左转。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "双向水泥/沥青通道沿围墙向西南延伸，395秒经平缓弯道，405秒路口前设黑黄橡胶减速带",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 405.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "右侧连续经过20—24栋底层架空及亮灯宿舍体量，405秒正面可见16栋多层宿舍亮灯阳台立面",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 405.0
+        },
+        {
+          "category": "railing_count",
+          "detail": "左侧可见校园边界围栏轮廓，夜间暗部无法逐格点数及量测尺寸",
+          "certainty": "unreadable",
+          "basis": "occluded_or_dark",
+          "permanence": "permanent"
+        },
+        {
+          "category": "greenery",
+          "detail": "右侧宿舍前与左侧边界围栏内侧分布行道乔木树干及暗色树冠",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 390.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "左侧连续紧贴校园边界金属围栏，西端丁字路口前设黑黄橡胶减速带与蓝色锥桶",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 390.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 380.0,
+          "xy": [
+            1393.2,
+            -382.2
+          ],
+          "label": "紫荆路东段西南行起点",
+          "certainty": "observed",
+          "rating": "poor",
+          "scenery_note": "南出口排水沟转角处人车密集穿行且转向动态模糊严重，路口衔接细节须白天补拍"
+        },
+        {
+          "t_sec": 395.0,
+          "xy": [
+            1279.2,
+            -431.8
+          ],
+          "label": "泰山22/23栋南侧围墙弯道",
+          "certainty": "observed",
+          "rating": "poor",
+          "scenery_note": "弯道暗部受对向轿车强车灯眩光干扰，前景护栏虚化，两侧围栏与宿舍立面均难辨识"
+        },
+        {
+          "t_sec": 405.0,
+          "xy": [
+            1160.2,
+            -483.5
+          ],
+          "label": "紫荆路与华农泰山二路交叉口",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "路口黑黄橡胶减速带、蓝色锥桶及正前方16栋多层宿舍亮灯阳台立面轮廓清楚"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 15,
+      "t_start": 405.0,
+      "t_end": 416.0,
+      "road": {
+        "osm_id": 852603758,
+        "part": 0,
+        "segment_key": "roads:852603758:0",
+        "road_name": "华农泰山二路",
+        "direction": "reverse"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "fair",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "TS-028",
+          "name": "泰山区学生宿舍16栋",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "TS-027",
+          "name": "泰山区学生宿舍15栋",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "TS-026",
+          "name": "泰山区学生宿舍14栋",
+          "side": "right",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "夜间左转沿华农泰山二路直行向南，右侧紧邻16—14栋宿舍东侧立面，左侧为路灯林带与空地，直抵南缘华农泰山一路口。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "平直双车道沥青路面，施划黄色虚线中线与黄色路缘线",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 415.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "右侧紧贴多层宿舍端墙与底层亮灯窗格，左侧远端见暗部绿地与路灯",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 410.0
+        },
+        {
+          "category": "greenery",
+          "detail": "右侧人行道栽植高大行道乔木，左侧路缘外为开阔暗部草坪与树木剪影",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 415.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "左侧沿路间隔立蓝色灯杆路灯，右侧宿舍山墙外设人行道与检查井盖",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 415.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 405.0,
+          "xy": [
+            1160.2,
+            -483.5
+          ],
+          "label": "华农泰山二路北口",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "路口黑黄橡胶减速带、蓝色锥桶及正前方16栋多层宿舍亮灯阳台立面轮廓清楚"
+        },
+        {
+          "t_sec": 415.0,
+          "xy": [
+            1155.0,
+            -600.0
+          ],
+          "label": "华农泰山二路14/15栋东侧",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "平直双车道黄虚中线、黄路缘线、右侧行道树干与宿舍侧墙可辨，左侧绿地处于暗部"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 16,
+      "t_start": 416.0,
+      "t_end": 428.0,
+      "road": {
+        "osm_id": 853584755,
+        "part": 0,
+        "segment_key": "roads:853584755:0",
+        "road_name": "华农泰山一路",
+        "direction": "reverse"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "fair",
+      "night_degraded": true,
+      "visible_buildings": [
+        {
+          "building_id": "TS-026",
+          "name": "泰山区学生宿舍14栋",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "TS-022",
+          "name": "泰山区学生宿舍10栋",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "TS-012",
+          "name": "泰山区18栋（创新创业学院、创客空间）",
+          "side": "left",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "夜间右转沿华农泰山一路南缘西行，右侧可见路侧垂直停车位与围墙，左侧远景为汇景新城高层住宅楼灯火，至东南校门通道口左转。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "双向黄虚线沥青直道，右侧设路侧停车带，左侧树影后透出校外高层住宅群灯光",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 420.0
+        },
+        {
+          "category": "lighting",
+          "detail": "道路双侧低矮路灯照亮车行道，425秒左转接入汇景北门方向入口广场灯光区",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 425.0
+        },
+        {
+          "category": "greenery",
+          "detail": "道路两侧分布行道乔木暗影轮廓，西端转角接校门引道绿化岛",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 420.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "右侧浅色围墙前划设垂直停车位并停放轿车，两侧装有矮杆路灯",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 420.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 416.0,
+          "xy": [
+            1153.5,
+            -637.5
+          ],
+          "label": "华农泰山一路东端转角",
+          "certainty": "estimated",
+          "rating": "fair",
+          "scenery_note": "转角衔接东西向沥青直道，路侧矮路灯与右侧宿舍区围墙轮廓隐约可辨，暗部待补拍"
+        },
+        {
+          "t_sec": 420.0,
+          "xy": [
+            1045.8,
+            -638.1
+          ],
+          "label": "华农泰山一路停车直道段",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "黄虚线沥青直道、右侧垂直停放轿车与围墙轮廓清楚，左侧林影后见校外高层灯光"
+        },
+        {
+          "t_sec": 428.0,
+          "xy": [
+            956.8,
+            -638.6
+          ],
+          "label": "东南校门（汇景北门）北侧路口",
+          "certainty": "observed",
+          "rating": "poor",
+          "scenery_note": "左转进入校门引道时画面暗且动态模糊明显，远端仅见散射灯点，周边细部须重拍"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 17,
+      "t_start": 428.0,
+      "t_end": 444.5,
+      "road": {
+        "osm_id": 693481407,
+        "part": 0,
+        "segment_key": "roads:693481407:0",
+        "road_name": "未命名",
+        "direction": "forward"
+      },
+      "time_of_day": "night",
+      "quality": "night",
+      "rating": "poor",
+      "night_degraded": true,
+      "visible_buildings": [],
+      "permanent_summary": "夜间沿东南校门（汇景北门）宽阔人行铺装通道南行，经门岗亭与高杆照明到达汇景北门出入口集散区，细部材质待白天核实。",
+      "observations": [
+        {
+          "category": "entrance",
+          "detail": "宽阔人行铺装通道南端设校园东南门岗亭、非机动车隔离栏与汇景北门集散广场，细部材质待白天核实",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 435.0
+        },
+        {
+          "category": "lighting",
+          "detail": "门前广场双侧高杆暖白路灯照明充足，周边汇景住宅高层建筑夜景灯光明显",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 440.0
+        },
+        {
+          "category": "material",
+          "detail": "夜间逆光及运动模糊致门房立面材质与标牌文字不可准确辨识",
+          "certainty": "unreadable",
+          "basis": "occluded_or_dark",
+          "permanence": "permanent"
+        },
+        {
+          "category": "greenery",
+          "detail": "引道两侧绿地分布高大乔木剪影，出入口隔离带摆放成排盆栽灌木轮廓",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 435.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "引道东侧设浅色门岗亭与绿色遮阳棚，南端出入口设隔离栏、花钵列及高杆路灯",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 435.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 428.0,
+          "xy": [
+            956.8,
+            -638.6
+          ],
+          "label": "汇景北门引道北口",
+          "certainty": "observed",
+          "rating": "poor",
+          "scenery_note": "左转进入校门引道时画面暗且动态模糊明显，远端仅见散射灯点，周边细部须重拍"
+        },
+        {
+          "t_sec": 435.0,
+          "xy": [
+            955.5,
+            -685.0
+          ],
+          "label": "汇景北门人行铺装广场中段",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "宽阔人行铺装条带、弧形路缘、左侧浅色门岗亭与绿遮阳棚轮廓可辨，细部材质待补拍"
+        },
+        {
+          "t_sec": 440.0,
+          "xy": [
+            955.3,
+            -706.5
+          ],
+          "label": "汇景北门（东南校门）出入口处",
+          "certainty": "observed",
+          "rating": "poor",
+          "scenery_note": "出入口集散区镜头晃动致电动车流、隔离花钵与门岗严重动态模糊，必须白天补拍"
+        }
+      ],
+      "review_status": "unverified"
+    }
+  ],
+  "sources_and_license": {
+    "road_basis": "src/campus/terrain74/inputs/geo/base.json + docs/progress/districts/roads.csv",
+    "license": "CC-BY-4.0"
+  }
+}

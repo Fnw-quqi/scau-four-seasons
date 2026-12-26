@@ -1,0 +1,444 @@
+{
+  "schema_version": 1,
+  "video_id": "vid-202612-ts-eastfield-01",
+  "title": "2026-12-23 · 泰山 · 东区运动场北侧健身带与外围环拍",
+  "captured_month": "2026-12",
+  "duration_sec": 169.2,
+  "districts": [
+    "taishan"
+  ],
+  "capture_mode": "walk",
+  "time_of_day": "day",
+  "overall_quality": "day_clear",
+  "review_status": "unverified",
+  "gps_anchor_note": "起点单点定位仅用于本机候选片区提示，不含原始经纬度；路线须按沿途地标、道路段与时间锚点校准。",
+  "segments": [
+    {
+      "seg_idx": 0,
+      "t_start": 0.0,
+      "t_end": 20.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "excellent",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "TS-006",
+          "name": "东区实验楼（公共基础课实验教学中心）",
+          "side": "back",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "东区运动场东侧跑道外缘北行至东北角记分屏，含红蓝塑胶跑道、蓝色外圈步行道、排水沟盖板、红砖柱铁艺围墙及西侧白色拱顶看台全景。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "田径场跑道为红白分道线塑胶面层，外侧紧邻深蓝灰色塑胶步道及连续蓝色格栅排水沟",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 5.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "西侧可见白色大跨度拱形桁架顶棚看台，观众席呈红蓝黄等分色台阶布局",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 0.0
+        },
+        {
+          "category": "material",
+          "detail": "运动场东侧边界为红砖饰面低矮基座加红砖方柱与黑色竖向铁艺围栏，栏内沿墙种植行道乔木",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 10.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "跑道东北角立有双黑柱支撑的深灰色大型户外显示屏",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 20.0
+        },
+        {
+          "category": "greenery",
+          "detail": "东侧围墙内侧沿蓝色步道连续栽植高大常绿行道乔木，林下为落叶草皮带",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 5.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "东界连续设红砖矮墙方柱配黑色竖向铁艺围栏，步道侧设白色灯杆、蓝色排水格栅与分类果皮箱",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 15.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 0.0,
+          "xy": [
+            662.0,
+            -350.0
+          ],
+          "label": "东区运动场东直道中段（西望拱顶看台）",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "红白分道塑胶跑道与绿茵场清晰，西侧白色拱顶看台与分色座席完整无遮挡"
+        },
+        {
+          "t_sec": 10.0,
+          "xy": [
+            664.0,
+            -320.0
+          ],
+          "label": "运动场东侧红砖柱围墙与排水沟段",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "近拍蓝色塑胶外道、蓝色排水沟格栅、林下行道树及东侧红砖柱黑色铁艺围墙"
+        },
+        {
+          "t_sec": 20.0,
+          "xy": [
+            660.0,
+            -285.0
+          ],
+          "label": "运动场东北角双柱显示屏前",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "跑道东北角红蓝塑胶交界、双黑柱户外大屏、白灯杆及后方林带器材区清晰"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 1,
+      "t_start": 20.0,
+      "t_end": 70.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [],
+      "permanent_summary": "沿东区运动场北弯道外侧蓝色健身带西行，依次经过绿色引体向上架、高架云梯、黄白色太极推手器及北侧红蓝室外篮球场围网边缘。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "北弯道外缘呈弧形蓝色塑胶健身带，与跑道间由弧形排水格栅分隔，外侧接红砖铺装与林下树池",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 30.0
+        },
+        {
+          "category": "material",
+          "detail": "北侧连续布设墨绿色圆管钢制单杠、多组引体向上架与悬空云梯，外排设黄盘及白盘太极推手器",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 55.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "北弯道中段南望可见西侧白色拱顶看台全貌及跑道北端浅蓝色半圆辅助区",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 70.0
+        },
+        {
+          "category": "greenery",
+          "detail": "北弯道健身带与北侧球场围网间保留成排高大乔木林带，形成连续林荫覆盖",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 30.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "蓝色健身带内连续固定墨绿色单杠、高架云梯与太极推手器，北外缘紧邻黑色铁丝球场围网",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 45.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 25.0,
+          "xy": [
+            654.0,
+            -278.0
+          ],
+          "label": "北弯道东端健身带起点",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "北弯道弧形红蓝跑道、排水格栅、蓝色塑胶健身带、墨绿单杠架及林带层次清楚"
+        },
+        {
+          "t_sec": 45.0,
+          "xy": [
+            635.0,
+            -271.0
+          ],
+          "label": "北侧云梯与绿色单杠区",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "蓝色健身带高架云梯与单杠近景清晰，右侧大树干遮挡局部林下红砖边带"
+        },
+        {
+          "t_sec": 65.0,
+          "xy": [
+            618.0,
+            -270.0
+          ],
+          "label": "北侧太极推手器与篮球场铁丝网旁",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "近拍白盘太极推手器、红砖嵌边泥地及北篮球场高黑铁丝围网，视角偏单侧"
+        },
+        {
+          "t_sec": 70.0,
+          "xy": [
+            614.0,
+            -271.0
+          ],
+          "label": "北弯道中段南望西看台",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "前景深绿单杠立柱居中遮挡，远端可见红蓝跑道、西侧拱顶看台及实验楼轮廓"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 2,
+      "t_start": 70.0,
+      "t_end": 120.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "TS-006",
+          "name": "东区实验楼（公共基础课实验教学中心）",
+          "side": "front",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "继续沿北弯道西段经双杠、肋木架与红砖树池走向北侧篮球场铁丝网入口门，南望可见跑道全景及远端东区实验楼与宿舍天际线。",
+      "observations": [
+        {
+          "category": "material",
+          "detail": "北西段健身带设墨绿色立柱双杠与多格肋木架，地面保留方形素土树池与红砖人行铺装",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 95.0
+        },
+        {
+          "category": "entrance",
+          "detail": "北篮球场南侧围网设双扇黑色铁丝网平开门，直通红蓝塑胶球场",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 105.0
+        },
+        {
+          "category": "signage",
+          "detail": "球场门侧悬蓝底白字《篮球场管理规定》牌，标明开放时段与科学锻炼提示",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 110.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "北西角林下回望可见西侧拱顶看台白色斜撑底座与外侧红砖柱围墙",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 115.0
+        },
+        {
+          "category": "greenery",
+          "detail": "北西段健身带与红砖步道间嵌留方形树池，高大乔木枝冠相连，西端形成林下绿地",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 90.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "弯道外缘铺红砖步道并设浅蓝果皮箱与弧形排水沟，北侧立高大黑色菱形铁丝球场围网",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 100.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 80.0,
+          "xy": [
+            604.0,
+            -272.0
+          ],
+          "label": "北西段双杠与连续健身架",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "蓝色弧形健身带、金属排水格栅、墨绿双杠单杠列及左侧球场铁丝围网走向清楚"
+        },
+        {
+          "t_sec": 95.0,
+          "xy": [
+            595.0,
+            -270.0
+          ],
+          "label": "北西侧肋木架与树池铺装区",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "墨绿肋木架、林下树干与后方铁丝围网及红蓝篮球场地面可见，局部受人物遮挡"
+        },
+        {
+          "t_sec": 110.0,
+          "xy": [
+            602.0,
+            -264.0
+          ],
+          "label": "北篮球场铁丝网入口门前",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "红砖地面、黑色铁丝网双扇平开门、蓝底白字球场管理牌及场内红蓝塑胶清晰"
+        },
+        {
+          "t_sec": 120.0,
+          "xy": [
+            605.0,
+            -275.0
+          ],
+          "label": "北弯道西缘南望田径场",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "前景粗树干遮挡中左视野，越过跑道远望可见东区实验楼及校外高层天际线"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 3,
+      "t_start": 120.0,
+      "t_end": 169.2,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [],
+      "permanent_summary": "进入东区运动场北侧室外篮球场群，拍清玫红外框与天蓝球场涂装、深蓝弯臂篮球架、高杆白色投光灯柱及外侧红砖柱铁艺围墙。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "室外篮球场采用天蓝色内场、玫红色缓冲区及白色标线，外缘带金属盖板线形排水沟",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 140.0
+        },
+        {
+          "category": "material",
+          "detail": "球场配深蓝色单柱折臂固定式篮球架与透明钢化玻璃篮板，南侧以高大黑色菱形铁丝网与田径场隔离",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 145.0
+        },
+        {
+          "category": "lighting",
+          "detail": "场地周边立多根白色高杆照明灯柱，顶部装双头或多头黑色方形LED投光灯",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 155.0
+        },
+        {
+          "category": "greenery",
+          "detail": "篮球场北东外缘与校园围墙间保留草皮缓冲带及高大乔木林冠",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 130.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "球场边设金属盖板排水沟，外围边界为红砖方柱配黑色铁艺围墙，南侧立高铁丝围网",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 130.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 125.0,
+          "xy": [
+            610.0,
+            -258.0
+          ],
+          "label": "北篮球场西侧场地入口",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "穿门瞬间右侧三分之一画面被黑门框铁丝网虚化遮挡，场内天蓝玫红球场可见"
+        },
+        {
+          "t_sec": 140.0,
+          "xy": [
+            625.0,
+            -248.0
+          ],
+          "label": "北篮球场中部红蓝球场",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "天蓝内场与玫红边区塑胶面、白标线、深蓝篮球架、白色高杆灯及北侧围墙林带完整"
+        },
+        {
+          "t_sec": 155.0,
+          "xy": [
+            642.0,
+            -246.0
+          ],
+          "label": "北篮球场东侧灯杆与外围红砖围墙",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "球场东北角白色灯杆、线形排水沟、草皮边带、高大乔木与外侧红砖柱围墙清楚"
+        },
+        {
+          "t_sec": 165.0,
+          "xy": [
+            650.0,
+            -248.0
+          ],
+          "label": "北篮球场东侧篮球架前",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "东侧篮球场红蓝分区、深蓝折臂球架、钢化玻璃篮板、高杆投光灯与右侧高围网清晰"
+        }
+      ],
+      "review_status": "unverified"
+    }
+  ],
+  "sources_and_license": {
+    "road_basis": "src/campus/terrain74/inputs/geo/base.json + docs/progress/districts/roads.csv",
+    "license": "CC-BY-4.0"
+  }
+}

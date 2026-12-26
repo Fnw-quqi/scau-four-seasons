@@ -1,0 +1,1600 @@
+# SPDX-License-Identifier: MIT
+"""五山实拍工具的完整标准库 unittest 回归。"""
+
+from __future__ import annotations
+
+import copy
+import functools
+import http.client
+import http.server
+import io
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import build
+import common
+import extract_l1
+import extract_l2
+import validate
+
+
+FFMPEG = shutil.which("ffmpeg")
+FFPROBE = shutil.which("ffprobe")
+SPDX_LINE = b"# SPDX-License-Identifier: MIT\n"
+SOURCE_FILES = (
+    "common.py", "extract_l1.py", "extract_l2.py", "validate.py", "build.py",
+    "test_fieldwork.py",
+)
+TEXT_HYGIENE_FILES = (
+    "docs/progress/fieldwork/schema/route.v1.schema.json",
+    "tools/fieldwork/README.md",
+    "docs/progress/fieldwork/README.md",
+    ".agents/skills/wushan-fieldwork/SKILL.md",
+)
+
+
+def make_route(catalog: dict, video_id: str = "vid-202612-ts-eastfield-01") -> dict:
+    road = next(iter(catalog["roads_by_id"].values()))
+    building_id = next(iter(catalog["buildings_index"]))
+    building = catalog["buildings_index"][building_id]
+    x, y = road["xy"][0]
+    return {
+        "schema_version": 1,
+        "video_id": video_id,
+        "title": "泰山 · 东区运动场北侧环拍",
+        "captured_month": "2026-12",
+        "duration_sec": 100.0,
+        "districts": [road["district_id"]],
+        "capture_mode": "walk",
+        "overall_quality": "day_clear",
+        "review_status": "unverified",
+        "gps_anchor_note": "起点单点定位仅作候选片区提示，路线按沿途地标校准。",
+        "segments": [{
+            "seg_idx": 0,
+            "t_start": 0.0,
+            "t_end": 90.0,
+            "road": {
+                "osm_id": road["osm_id"],
+                "part": road["part"],
+                "segment_key": road["segment_key"],
+                "road_name": road["name"],
+                "direction": "forward",
+            },
+            "quality": "day_clear",
+            "night_degraded": False,
+            "visible_buildings": [{
+                "building_id": building_id,
+                "name": building["name"],
+                "side": "left",
+                "certainty": "observed",
+            }],
+            "permanent_summary": "测试段：双车道校道与人行道，路面平整。",
+            "observations": [{
+                "category": "road_surface",
+                "detail": "路面平整，两侧有连续人行道与路缘石。",
+                "certainty": "observed",
+                "basis": "video_frame",
+                "permanence": "permanent",
+                "t_sec": 10.0,
+            }],
+            "anchors": [{
+                "t_sec": 0.0,
+                "xy": [round(x, 1), round(y, 1)],
+                "label": "道路起点",
+                "certainty": "observed",
+            }],
+            "review_status": "unverified",
+        }],
+        "sources_and_license": {
+            "road_basis": (
+                "src/campus/terrain74/inputs/geo/base.json + "
+                "docs/progress/districts/roads.csv"
+            ),
+            "license": "CC-BY-4.0",
+        },
+    }
+
+
+def observation(route: dict) -> dict:
+    return route["segments"][0]["observations"][0]
+
+
+class CatalogTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = common.load_campus_catalog()
+
+    def test_real_catalog_counts(self):
+        catalog = self.catalog
+        counts = catalog["counts"]
+        self.assertEqual(counts["roads_logical"], 606)
+        self.assertEqual(counts["roads_segments"], 628)
+        self.assertEqual(counts["roads_extensions"], 22)
+        self.assertEqual(counts["buildings_registered"], 372)
+        self.assertEqual(counts["buildings_mapped"], 244)
+        self.assertEqual(counts["buildings_polygons"], 235)
+        self.assertEqual(counts["buildings_shared"], 6)
+        self.assertEqual(counts["buildings_unmapped"], 128)
+        self.assertEqual(counts["buildings_background"], 56)
+        self.assertEqual(len(catalog["roads"]), 628)
+        self.assertEqual(len(catalog["roads_by_id"]), 606)
+        self.assertEqual(len(catalog["buildings_geo"]), 291)
+        self.assertEqual(len(catalog["buildings_index"]), 372)
+        self.assertEqual(len(catalog["districts"]), 10)
+        self.assertEqual(len(catalog["unmapped_buildings"]), 128)
+        self.assertEqual(
+            sum(len(ids) for ids in catalog["unmapped_by_district"].values()), 128)
+
+    def test_cross_boundary_shared_osm_ids(self):
+        catalog = self.catalog
+        counts = {}
+        for road in catalog["roads"]:
+            counts[road["osm_id"]] = counts.get(road["osm_id"], 0) + 1
+        shared = [osm_id for osm_id, count in counts.items() if count > 1]
+        self.assertEqual(len(shared), 21)
+        self.assertEqual(sum(1 for road in catalog["roads"]
+                             if not road["primary_in_csv"]), 22)
+        for osm_id in shared:
+            self.assertIn(osm_id, catalog["roads_by_id"])
+
+    def test_bom_csv_files(self):
+        progress = common.REPO_ROOT / "docs/progress/districts"
+        for name in ("roads.csv", "exteriors.csv", "buildings.csv"):
+            raw = (progress / name).read_bytes()
+            self.assertTrue(raw.startswith(b"\xef\xbb\xbf"), name)
+            rows = common.read_csv_utf8_sig(progress / name)
+            self.assertEqual(len(rows), 606 if name == "roads.csv" else 372, name)
+
+    def test_road_tier_classification_and_primary_counts(self):
+        self.assertEqual(
+            common.classify_road_tier("residential", "未命名", 4.0), "primary")
+        self.assertEqual(
+            common.classify_road_tier("service", "紫荆路", 4.0), "primary")
+        self.assertEqual(
+            common.classify_road_tier("footway", "红满堂步道", 3.0), "foot")
+        self.assertEqual(
+            common.classify_road_tier("footway", "未命名", 6.0), "primary")
+        self.assertEqual(
+            common.classify_road_tier("living_street", "未命名", 4.5), "secondary")
+        self.assertEqual(
+            common.classify_road_tier("service", "未命名", 5.9), "secondary")
+        self.assertEqual(
+            common.classify_road_tier("steps", "未命名", 2.0), "foot")
+
+        catalog = self.catalog
+        counts = catalog["counts"]
+        self.assertEqual(counts["primary_roads"], 208)
+        self.assertEqual(counts["primary_road_m"], 27204.4)
+        for road in catalog["roads"]:
+            self.assertIsInstance(road["width_m"], float)
+            self.assertEqual(road["width_m"], round(road["width_m"], 1))
+            self.assertIn(road["road_tier"], {"primary", "secondary", "foot"})
+        self.assertEqual(
+            sum(d["primary_roads"] for d in catalog["districts"]),
+            counts["primary_roads"],
+        )
+        self.assertEqual(
+            round(sum(d["primary_road_m"] for d in catalog["districts"]), 1),
+            counts["primary_road_m"],
+        )
+
+    def test_time_of_day_and_rating_inference_helpers(self):
+        day_seg = {"quality": "day_clear"}
+        shaky_seg = {"quality": "backlight_shaky"}
+        night_seg = {"quality": "night", "rating": "poor"}
+        self.assertEqual(common.infer_segment_time_of_day(day_seg), "day")
+        self.assertEqual(common.infer_segment_time_of_day(shaky_seg), "day")
+        self.assertEqual(common.infer_segment_time_of_day(night_seg), "night")
+        self.assertEqual(common.infer_segment_rating(day_seg), "good")
+        self.assertEqual(common.infer_segment_rating(shaky_seg), "fair")
+        self.assertEqual(common.infer_segment_rating(night_seg), "poor")
+        self.assertEqual(common.infer_anchor_rating({}, day_seg), "good")
+        self.assertEqual(
+            common.infer_anchor_rating({"rating": "excellent"}, day_seg),
+            "excellent",
+        )
+        self.assertEqual(
+            common.infer_route_time_of_day({"segments": [day_seg, shaky_seg]}),
+            "day",
+        )
+        self.assertEqual(
+            common.infer_route_time_of_day({"segments": [day_seg, night_seg]}),
+            "mixed",
+        )
+        self.assertEqual(
+            common.infer_route_time_of_day({"segments": [night_seg]}),
+            "night",
+        )
+
+
+class ValidateRouteTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = common.load_campus_catalog()
+        cls.base = make_route(cls.catalog)
+
+    def route(self) -> dict:
+        return copy.deepcopy(self.base)
+
+    def errors(self, route: dict) -> list[str]:
+        errors, _ = validate.validate_route(route, self.catalog)
+        return errors
+
+    def test_valid_example_passes(self):
+        errors, warnings = validate.validate_route(self.route(), self.catalog)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+
+    def test_local_path_is_blocked(self):
+        route = self.route()
+        route["gps_anchor_note"] = "素材见 D:\\example\\OneDrive\\campus\\clip"
+        errors = self.errors(route)
+        self.assertTrue(errors)
+        self.assertTrue(any("隐私门禁" in message for message in errors))
+        self.assertTrue(any("gps_anchor_note" in message for message in errors))
+
+    def test_raw_gps_text_is_blocked(self):
+        route = self.route()
+        observation(route)["detail"] = "原始定位 113.3001, 23.1002，仅作参考。"
+        errors = self.errors(route)
+        self.assertTrue(any("原始经度" in message for message in errors))
+        self.assertTrue(any("原始纬度" in message for message in errors))
+
+    def test_raw_gps_xy_is_blocked(self):
+        route = self.route()
+        route["segments"][0]["anchors"][0]["xy"] = [113.3001, 23.1002]
+        errors = self.errors(route)
+        self.assertTrue(any("anchors[0].xy" in message for message in errors))
+        self.assertTrue(any("原始经纬度" in message for message in errors))
+
+    def test_reverse_gps_xy_is_blocked(self):
+        self.assertFalse(common.is_campus_xy([23.16, 113.35]))
+        self.assertFalse(common.is_campus_xy([113.35, 23.16]))
+        self.assertTrue(common.is_campus_xy([-685.9, -473.0]))
+        route = self.route()
+        route["segments"][0]["anchors"][0]["xy"] = [23.16, 113.35]
+        errors = self.errors(route)
+        self.assertTrue(any("anchors[0].xy" in message for message in errors))
+        self.assertTrue(any("原始经纬度" in message for message in errors))
+
+    def test_chinese_adjacent_gps_and_device_are_blocked(self):
+        samples = {
+            "起点北纬23.1601偏差较大": "原始纬度",
+            "起点东经113.3529偏差较大": "原始经度",
+            "全程用HUAWEI拍摄": "手机设备指纹",
+            "手机vivo录制": "手机设备指纹",
+            "手持OPPO横屏": "手机设备指纹",
+            "抹除IMEI信息": "设备序列号",
+            "见本机 " + "\\".join(("review", "fieldwork_local", "sheet_01.jpg")): "本机私密素材目录",
+            "见本机 " + "/".join(("review", "fieldwork_local", "sheet_01.jpg")): "本机私密素材目录",
+        }
+        for text, label in samples.items():
+            with self.subTest(text=text):
+                route = self.route()
+                observation(route)["detail"] = text
+                errors = self.errors(route)
+                self.assertTrue(
+                    any(label in message for message in errors),
+                    f"{text!r} 未被 {label} 规则拦截：{errors}",
+                )
+
+    def test_gps_anchor_note_allows_normal_decimals(self):
+        route = self.route()
+        route["gps_anchor_note"] = "路线按地标人工校准，全长约123.456米，高差2113.456毫米。"
+        observation(route)["detail"] = "两侧 opposite 树池宽约123.456厘米。"
+        errors, warnings = validate.validate_route(route, self.catalog)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+
+        bad = self.route()
+        bad["gps_anchor_note"] = "起点北纬23.1601已丢弃"
+        bad_errors = self.errors(bad)
+        self.assertTrue(any("gps_anchor_note" in m and "不得包含原始经纬度" in m
+                            for m in bad_errors), bad_errors)
+        self.assertTrue(any("原始纬度" in m for m in bad_errors), bad_errors)
+
+    def test_route_schema_patterns_match_runtime_rules(self):
+        schema_path = (common.REPO_ROOT
+                       / "docs/progress/fieldwork/schema/route.v1.schema.json")
+        schema = common.load_json_strict(schema_path)
+        note_pat = re.compile(
+            schema["properties"]["gps_anchor_note"]["not"]["pattern"])
+        self.assertIsNotNone(note_pat.search("北纬23.1601"))
+        self.assertIsNotNone(note_pat.search("113.3529"))
+        self.assertIsNone(note_pat.search("全长约123.456米"))
+        self.assertIsNone(note_pat.search("累计2113.456毫米"))
+        xy_not = schema["$defs"]["anchor"]["properties"]["xy"]["not"]
+        self.assertEqual(len(xy_not["anyOf"]), 2)
+
+    def test_plate_phone_student_are_blocked(self):
+        samples = {
+            "粤A12345": "中国车牌",
+            "粤A·12345": "中国车牌",
+            "13800138000": "手机号",
+            "202312345678": "12 位学号",
+        }
+        for text, label in samples.items():
+            with self.subTest(text=text):
+                route = self.route()
+                observation(route)["detail"] = f"路边记录：{text}"
+                errors = self.errors(route)
+                self.assertTrue(
+                    any(label in message for message in errors),
+                    f"{text} 未被 {label} 规则拦截：{errors}")
+
+    def test_fake_road_and_building_refs_are_blocked(self):
+        route = self.route()
+        segment = route["segments"][0]
+        segment["road"]["osm_id"] = 999999999
+        segment["road"]["segment_key"] = "roads:999999999:0"
+        segment["visible_buildings"][0]["building_id"] = "ZZ-999"
+        errors = self.errors(route)
+        self.assertTrue(any(".road.osm_id" in message for message in errors))
+        self.assertTrue(any(".road.segment_key" in message for message in errors))
+        self.assertTrue(any(".building_id" in message for message in errors))
+
+    def test_night_signage_observed_is_blocked(self):
+        route = self.route()
+        segment = route["segments"][0]
+        segment["quality"] = "night"
+        segment["night_degraded"] = False
+        segment["observations"] = [{
+            "category": "signage",
+            "detail": "暗处店招文字",
+            "certainty": "observed",
+            "basis": "video_frame",
+            "permanence": "temp",
+            "t_sec": 10.0,
+        }]
+        errors = self.errors(route)
+        self.assertTrue(any("night_degraded" in message for message in errors))
+        self.assertTrue(any("night 段禁止 observed" in message for message in errors))
+
+    def test_night_restricted_detail_requires_unreadable(self):
+        for quality in ("night", "backlight_shaky"):
+            for certainty, basis in (
+                    ("observed", "video_frame"), ("estimated", "visual_estimate")):
+                with self.subTest(quality=quality, certainty=certainty):
+                    route = self.route()
+                    segment = route["segments"][0]
+                    segment["quality"] = quality
+                    segment["night_degraded"] = True
+                    item = {
+                        "category": "signage",
+                        "detail": "暗处店招文字",
+                        "certainty": certainty,
+                        "basis": basis,
+                        "permanence": "temp",
+                    }
+                    if certainty == "observed":
+                        item["t_sec"] = 10.0
+                    segment["observations"] = [item]
+                    errors = self.errors(route)
+                    self.assertTrue(any(
+                        f"{quality} 段禁止 {certainty}" in message
+                        for message in errors), errors)
+            with self.subTest(quality=quality, certainty="unreadable"):
+                route = self.route()
+                segment = route["segments"][0]
+                segment["quality"] = quality
+                segment["night_degraded"] = True
+                segment["observations"] = [{
+                    "category": "signage",
+                    "detail": "夜间暗处，无法辨认。",
+                    "certainty": "unreadable",
+                    "basis": "occluded_or_dark",
+                    "permanence": "temp",
+                }]
+                errors, _ = validate.validate_route(route, self.catalog)
+                self.assertEqual(errors, [])
+
+    def test_anchor_outside_segment_is_blocked(self):
+        route = self.route()
+        route["segments"][0]["anchors"][0]["t_sec"] = 95.0
+        errors = self.errors(route)
+        self.assertTrue(any(
+            "anchors[0].t_sec" in message and "本段" in message
+            for message in errors), errors)
+
+    def test_anchor_order_is_blocked(self):
+        route = self.route()
+        segment = route["segments"][0]
+        segment["anchors"].append({
+            "t_sec": 20.0,
+            "xy": list(segment["anchors"][0]["xy"]),
+            "label": "道路中段",
+            "certainty": "observed",
+        })
+        segment["anchors"].append({
+            "t_sec": 15.0,
+            "xy": list(segment["anchors"][0]["xy"]),
+            "label": "道路回退点",
+            "certainty": "observed",
+        })
+        errors = self.errors(route)
+        self.assertTrue(any("不得小于上一锚点" in message for message in errors),
+                        errors)
+
+    def test_time_relationship_is_blocked(self):
+        route = self.route()
+        segment = route["segments"][0]
+        segment["t_start"] = 90.0
+        segment["t_end"] = 90.0
+        errors = self.errors(route)
+        self.assertTrue(any("必须小于 t_end" in message for message in errors))
+
+    def test_time_beyond_duration_is_blocked(self):
+        route = self.route()
+        route["segments"][0]["t_end"] = 200.0
+        errors = self.errors(route)
+        self.assertTrue(any("超出视频时长" in message for message in errors))
+
+    def test_validate_routes_dir_reports_file(self):
+        route = self.route()
+        route["gps_anchor_note"] = "\\".join(("C:", "Users", "alice", "Pictures", "x.jpg"))
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / f"{route['video_id']}.json"
+            common.write_json_lf(path, route)
+            errors, _ = validate.validate_routes_dir(Path(temp), self.catalog)
+            self.assertTrue(errors)
+            self.assertTrue(any(str(path) in message for message in errors))
+
+    def test_v2_time_of_day_rating_scenery_and_categories_pass(self):
+        route = self.route()
+        route["time_of_day"] = "mixed"
+        route["overall_quality"] = "mixed"
+        seg0 = route["segments"][0]
+        seg0["t_end"] = 45.0
+        seg0["time_of_day"] = "day"
+        seg0["rating"] = "excellent"
+        seg0["observations"] = [
+            {
+                "category": "greenery",
+                "detail": "道路两侧连续高大乔木行道树冠与灌木绿化带。",
+                "certainty": "observed",
+                "basis": "video_frame",
+                "permanence": "permanent",
+                "t_sec": 12.0,
+            },
+            {
+                "category": "roadside_facility",
+                "detail": "右侧连续青砖矮围墙与金属护栏、路缘花池。",
+                "certainty": "observed",
+                "basis": "video_frame",
+                "permanence": "permanent",
+                "t_sec": 20.0,
+            },
+        ]
+        seg0["anchors"][0]["rating"] = "excellent"
+        seg0["anchors"][0]["scenery_note"] = "视野通透，两侧行道树与路缘护栏清晰。"
+
+        seg1 = copy.deepcopy(seg0)
+        seg1["seg_idx"] = 1
+        seg1["t_start"] = 45.0
+        seg1["t_end"] = 90.0
+        seg1["time_of_day"] = "night"
+        seg1["quality"] = "night"
+        seg1["night_degraded"] = True
+        seg1["rating"] = "good"
+        seg1["observations"] = [
+            {
+                "category": "greenery",
+                "detail": "路灯下可见两侧乔木主干与树冠大体轮廓，不猜具体树种。",
+                "certainty": "observed",
+                "basis": "video_frame",
+                "permanence": "permanent",
+                "t_sec": 55.0,
+            },
+            {
+                "category": "roadside_facility",
+                "detail": "路口岗亭与人行护栏大体位置。",
+                "certainty": "estimated",
+                "basis": "visual_estimate",
+                "permanence": "permanent",
+            },
+        ]
+        seg1["anchors"][0]["t_sec"] = 45.0
+        seg1["anchors"][0]["rating"] = "fair"
+        seg1["anchors"][0]["scenery_note"] = "夜间仅路灯近处护栏与树干轮廓清楚。"
+        route["segments"].append(seg1)
+        errors, warnings = validate.validate_route(route, self.catalog)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+
+    def test_time_of_day_contradictions_are_blocked(self):
+        bad_day = self.route()
+        bad_day["segments"][0]["time_of_day"] = "night"
+        errors = self.errors(bad_day)
+        self.assertTrue(any("segments[0].time_of_day" in m for m in errors), errors)
+
+        bad_shaky = self.route()
+        bad_shaky["segments"][0]["quality"] = "backlight_shaky"
+        bad_shaky["segments"][0]["night_degraded"] = True
+        bad_shaky["segments"][0]["time_of_day"] = "night"
+        errors = self.errors(bad_shaky)
+        self.assertTrue(any("segments[0].time_of_day" in m for m in errors), errors)
+
+        bad_night = self.route()
+        bad_night["segments"][0]["quality"] = "night"
+        bad_night["segments"][0]["night_degraded"] = True
+        bad_night["segments"][0]["time_of_day"] = "day"
+        errors = self.errors(bad_night)
+        self.assertTrue(any("segments[0].time_of_day" in m for m in errors), errors)
+
+        bad_root = self.route()
+        bad_root["time_of_day"] = "night"
+        errors = self.errors(bad_root)
+        self.assertTrue(any(m.startswith("time_of_day:") for m in errors), errors)
+
+        bad_mixed = self.route()
+        bad_mixed["time_of_day"] = "mixed"
+        errors = self.errors(bad_mixed)
+        self.assertTrue(any(m.startswith("time_of_day:") for m in errors), errors)
+
+    def test_night_excellent_emits_warning_without_blocking(self):
+        route = self.route()
+        route["time_of_day"] = "night"
+        route["overall_quality"] = "night"
+        seg = route["segments"][0]
+        seg["time_of_day"] = "night"
+        seg["quality"] = "night"
+        seg["night_degraded"] = True
+        seg["rating"] = "excellent"
+        seg["observations"] = []
+        errors, warnings = validate.validate_route(route, self.catalog)
+        self.assertEqual(errors, [])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("segments[0].rating", warnings[0])
+        self.assertIn("excellent", warnings[0])
+
+    def test_anchor_scenery_note_privacy_and_length_blocked(self):
+        route = self.route()
+        route["segments"][0]["anchors"][0]["scenery_note"] = (
+            "路边停粤A88888，原片见 D:\\Videos\\VID_20261201_120000.mp4"
+        )
+        errors = self.errors(route)
+        self.assertTrue(any("中国车牌" in m for m in errors), errors)
+        self.assertTrue(any("本机盘符路径" in m for m in errors), errors)
+        self.assertTrue(any("原始视频文件名" in m for m in errors), errors)
+
+        too_long = self.route()
+        too_long["segments"][0]["anchors"][0]["scenery_note"] = "绿" * 121
+        errors = self.errors(too_long)
+        self.assertTrue(any(
+            "anchors[0].scenery_note" in m and "120" in m for m in errors
+        ), errors)
+
+        blank = self.route()
+        blank["segments"][0]["anchors"][0]["scenery_note"] = "   "
+        errors = self.errors(blank)
+        self.assertTrue(any(
+            "anchors[0].scenery_note" in m and "非空文本" in m for m in errors
+        ), errors)
+
+
+class BuildTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = common.load_campus_catalog()
+        cls.route = make_route(cls.catalog)
+
+    def test_build_end_to_end(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            routes = root / "routes"
+            routes.mkdir()
+            common.write_json_lf(
+                routes / f"{self.route['video_id']}.json", self.route)
+            web = root / "web"
+            web.mkdir()
+            (web / "index.html").write_text("<!doctype html>", encoding="utf-8")
+            (web / "assets").mkdir()
+            (web / "assets/app.css").write_text("body{}", encoding="utf-8")
+            out = root / "out"
+            code = build.main([
+                "--routes", str(routes), "--web-dir", str(web), "--out", str(out),
+            ])
+            self.assertEqual(code, 0)
+            map_path = out / "data/campus_map.min.json"
+            bundle_path = out / "data/routes.bundle.json"
+            self.assertTrue(map_path.is_file())
+            self.assertTrue(bundle_path.is_file())
+            self.assertLess(map_path.stat().st_size, 500 * 1024)
+            self.assertEqual((out / "index.html").read_text(encoding="utf-8"),
+                             "<!doctype html>")
+            self.assertEqual((out / "assets/app.css").read_text(encoding="utf-8"),
+                             "body{}")
+            campus = common.load_json_strict(map_path)
+            bundle = common.load_json_strict(bundle_path)
+            self.assertEqual(set(campus), {
+                "meta", "districts", "roads", "buildings_geo", "buildings_index",
+                "unmapped_buildings", "backdrop",
+            })
+            meta = campus["meta"]
+            self.assertEqual(meta["generated_from"],
+                             "base.json + extension.json + districts/*.csv")
+            self.assertIn("OpenStreetMap", meta["copyright"])
+            self.assertIn("East Asian Buildings", meta["copyright"])
+            self.assertEqual(meta["counts"]["roads_logical"], 606)
+            self.assertEqual(meta["counts"]["roads_segments"], 628)
+            self.assertEqual(meta["counts"]["buildings_registered"], 372)
+            self.assertEqual(len(campus["districts"]), 10)
+            for district in campus["districts"]:
+                self.assertEqual(len(district["bbox"]), 4)
+                self.assertLessEqual(district["bbox"][0], district["bbox"][2])
+                self.assertLessEqual(district["bbox"][1], district["bbox"][3])
+            self.assertEqual(len(campus["roads"]), 628)
+            self.assertTrue(campus["roads"])
+            self.assertTrue(all(
+                "todo" in road and "scope" in road
+                and "width_m" in road and "road_tier" in road
+                for road in campus["roads"]))
+            self.assertEqual(
+                {road["road_tier"] for road in campus["roads"]},
+                {"primary", "secondary", "foot"})
+            self.assertEqual(
+                {road["scope"] for road in campus["roads"]},
+                {"primary", "context_extension"})
+            self.assertEqual(len(campus["buildings_geo"]), 291)
+            self.assertEqual(len(campus["buildings_index"]), 372)
+            first_building_id = next(iter(self.catalog["buildings_index"]))
+            self.assertEqual(
+                campus["buildings_index"][first_building_id]["next_step"],
+                self.catalog["buildings_index"][first_building_id]["next_step"])
+            self.assertEqual(len(campus["unmapped_buildings"]["all"]), 128)
+            self.assertEqual(
+                sum(len(ids) for ids in campus["unmapped_buildings"]["by_district"].values()),
+                128)
+            self.assertEqual(len(campus["backdrop"]["boundary"]), 3)
+            self.assertEqual(len(campus["backdrop"]["water"]), 10)
+            self.assertEqual(len(campus["backdrop"]["sport"]), 85)
+            self.assertEqual(len(campus["backdrop"]["plazas"]), 5)
+            self.assertEqual(len(campus["backdrop"]["extension"]), 13)
+            self.assertTrue(any(poly["holes"] for poly in campus["buildings_geo"]))
+            self.assertTrue(all(
+                coord == round(coord, 1)
+                for road in campus["roads"] for point in road["xy"] for coord in point))
+            self.assertEqual(bundle["schema_version"], 1)
+            self.assertEqual(bundle["route_count"], 1)
+            stats = bundle["stats"]
+            self.assertEqual(stats["roads_total"], 606)
+            self.assertEqual(stats["roads_total_m"], 56890.6)
+            self.assertEqual(stats["roads_day_clear"], 1)
+            self.assertEqual(stats["roads_needs_reshoot"], 0)
+            self.assertEqual(stats["roads_uncovered"], 605)
+            self.assertEqual(stats["buildings_total"], 372)
+            self.assertEqual(stats["buildings_day_clear"], 1)
+            self.assertEqual(stats["buildings_needs_reshoot"], 0)
+            self.assertEqual(stats["priority_gap_roads"], 605)
+            self.assertEqual(len(bundle["road_coverage"]), 606)
+            self.assertEqual(len(bundle["building_coverage"]), 372)
+            road = self.route["segments"][0]["road"]
+            coverage = bundle["road_coverage"][str(road["osm_id"])]
+            self.assertEqual(coverage["status"], "day_clear")
+            self.assertEqual(coverage["best_rating"], "good")
+            self.assertEqual(coverage["by_time"]["day"]["best_rating"], "good")
+            self.assertEqual(coverage["by_time"]["night"]["best_rating"], "uncovered")
+            self.assertEqual(coverage["segment_keys"], [road["segment_key"]])
+            self.assertEqual(coverage["directions"], ["forward"])
+            self.assertEqual(coverage["route_refs"][0]["quality"], "day_clear")
+            self.assertEqual(coverage["route_refs"][0]["time_of_day"], "day")
+            self.assertEqual(coverage["route_refs"][0]["rating"], "good")
+            self.assertEqual(
+                coverage["route_refs"][0]["segment_key"], road["segment_key"])
+            self.assertIn(road["segment_key"], bundle["road_spans"])
+            self.assertEqual(stats["by_time"]["day"]["roads_covered"], 1)
+            self.assertEqual(stats["by_time"]["day"]["primary_roads_total"], 208)
+            self.assertEqual(stats["by_time"]["night"]["roads_covered"], 0)
+            building_id = self.route["segments"][0]["visible_buildings"][0]["building_id"]
+            building = bundle["building_coverage"][building_id]
+            self.assertEqual(building["best_quality"], "day_clear")
+            self.assertEqual(building["best_rating"], "good")
+            self.assertEqual(building["by_time"]["day"]["best_rating"], "good")
+            self.assertEqual(building["by_time"]["night"]["best_rating"], "uncovered")
+            self.assertEqual(building["route_refs"][0]["t_start"], 0.0)
+
+    def test_empty_routes_and_missing_web_do_not_crash(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            routes = root / "empty-routes"
+            routes.mkdir()
+            out = root / "out"
+            code = build.main([
+                "--routes", str(routes),
+                "--web-dir", str(root / "missing-web"),
+                "--out", str(out),
+            ])
+            self.assertEqual(code, 0)
+            bundle = common.load_json_strict(out / "data/routes.bundle.json")
+            self.assertEqual(bundle["route_count"], 0)
+            self.assertEqual(bundle["routes"], [])
+            self.assertEqual(bundle["stats"]["roads_uncovered"], 606)
+            self.assertEqual(bundle["stats"]["buildings_day_clear"], 0)
+
+    def test_build_aborts_on_bad_route(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            routes = root / "routes"
+            routes.mkdir()
+            route = copy.deepcopy(self.route)
+            route["gps_anchor_note"] = "D:\\example\\OneDrive\\media\\x.mp4"
+            common.write_json_lf(
+                routes / f"{route['video_id']}.json", route)
+            out = root / "out"
+            code = build.main([
+                "--routes", str(routes), "--web-dir", str(root / "web"),
+                "--out", str(out),
+            ])
+            self.assertEqual(code, 1)
+            self.assertFalse((out / "data/routes.bundle.json").exists())
+
+    def test_local_handler_mime_directory_and_path_safety(self):
+        class QuietHandler(build._LocalHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            root = base / "site"
+            outside = base / "outside"
+            (root / "data").mkdir(parents=True)
+            outside.mkdir()
+            common.write_text_lf(root / "index.html", "<!doctype html>ok")
+            common.write_text_lf(root / "app.js", "export const ok = 1;\n")
+            common.write_text_lf(root / "app.mjs", "export const m = 1;\n")
+            common.write_text_lf(root / "data/routes.json", "{}\n")
+            common.write_text_lf(root / "sym.js", "export const s = 1;\n")
+            common.write_text_lf(root / "junc.txt", "safe")
+            secret = outside / "secret.txt"
+            common.write_text_lf(secret, "TOP_SECRET")
+
+            real_symlink_created = False
+            real_link = root / "real_link.txt"
+            try:
+                os.symlink(secret, real_link)
+                real_symlink_created = True
+            except (OSError, NotImplementedError):
+                pass
+
+            handler = functools.partial(QuietHandler, directory=str(root.resolve()))
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                def request(url_path: str):
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    try:
+                        conn.request("GET", url_path)
+                        resp = conn.getresponse()
+                        body = resp.read().decode("utf-8", errors="replace")
+                        return resp.status, resp.getheader("Content-Type", ""), body
+                    finally:
+                        conn.close()
+
+                status, ctype, body = request("/")
+                self.assertEqual(status, 200)
+                self.assertIn("text/html", ctype)
+                self.assertEqual(body, "<!doctype html>ok")
+
+                status, ctype, body = request("/app.js")
+                self.assertEqual(status, 200)
+                self.assertIn("text/javascript", ctype)
+                self.assertEqual(body, "export const ok = 1;\n")
+
+                status, ctype, _ = request("/app.mjs")
+                self.assertEqual(status, 200)
+                self.assertIn("text/javascript", ctype)
+
+                status, ctype, _ = request("/data/routes.json")
+                self.assertEqual(status, 200)
+                self.assertIn("application/json", ctype)
+
+                for dir_url in ("/data/", "/data"):
+                    status, _, body = request(dir_url)
+                    self.assertEqual(status, 404, dir_url)
+                    self.assertNotIn("routes.json", body)
+
+                for escape_url in ("/../outside/secret.txt",
+                                   "/..%2foutside%2fsecret.txt",
+                                   "/..%5coutside%5csecret.txt"):
+                    status, _, body = request(escape_url)
+                    self.assertEqual(status, 404, escape_url)
+                    self.assertNotIn("TOP_SECRET", body)
+
+                with mock.patch.object(
+                        QuietHandler, "translate_path", return_value=str(secret)):
+                    status, _, body = request("/escaped.txt")
+                    self.assertEqual(status, 404)
+                    self.assertNotIn("TOP_SECRET", body)
+
+                orig_is_symlink = Path.is_symlink
+                with mock.patch.object(
+                        Path, "is_symlink", autospec=True,
+                        side_effect=lambda p: p.name == "sym.js" or orig_is_symlink(p)):
+                    status, _, _ = request("/sym.js")
+                    self.assertEqual(status, 404)
+
+                orig_resolve = Path.resolve
+                secret_resolved = orig_resolve(secret)
+                with mock.patch.object(
+                        Path, "resolve", autospec=True,
+                        side_effect=lambda p, *a, **kw: (
+                            secret_resolved if p.name == "junc.txt"
+                            else orig_resolve(p, *a, **kw))):
+                    status, _, body = request("/junc.txt")
+                    self.assertEqual(status, 404)
+                    self.assertNotIn("TOP_SECRET", body)
+
+                if real_symlink_created:
+                    status, _, body = request("/real_link.txt")
+                    self.assertEqual(status, 404)
+                    self.assertNotIn("TOP_SECRET", body)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+    def test_road_spans_projection_splitting_and_best_rating(self):
+        road = next(
+            r for r in self.catalog["roads_by_id"].values()
+            if r["length_m"] >= 250.0
+        )
+        cum, total_len = build._polyline_arcs(road["xy"])
+
+        def point_at(u: float) -> list[float]:
+            target_s = u * total_len
+            for idx, ((ax, ay), (bx, by)) in enumerate(zip(road["xy"], road["xy"][1:])):
+                s0, s1 = cum[idx], cum[idx + 1]
+                if target_s <= s1 or idx == len(cum) - 2:
+                    f = 0.0 if s1 <= s0 else (target_s - s0) / (s1 - s0)
+                    f = max(0.0, min(1.0, f))
+                    return [round(ax + f * (bx - ax), 2), round(ay + f * (by - ay), 2)]
+            return [round(road["xy"][-1][0], 2), round(road["xy"][-1][1], 2)]
+
+        # 1. Single anchor expands by ±pad
+        single_route = make_route(self.catalog, "vid-202612-span-single")
+        seg_single = single_route["segments"][0]
+        seg_single["road"] = {
+            "osm_id": road["osm_id"],
+            "part": road["part"],
+            "segment_key": road["segment_key"],
+            "road_name": road["name"],
+            "direction": "stationary",
+        }
+        seg_single["anchors"] = [{
+            "t_sec": 10.0,
+            "xy": point_at(0.5),
+            "label": "道路中点环拍",
+            "certainty": "observed",
+            "rating": "good",
+        }]
+        pad = min(0.15, max(0.04, 15.0 / max(total_len, 1.0)))
+        single_bundle = build.build_routes_bundle([single_route], self.catalog)
+        single_spans = single_bundle["road_spans"][road["segment_key"]]["day"]
+        self.assertEqual(len(single_spans), 1)
+        self.assertAlmostEqual(single_spans[0]["u0"], round(0.5 - pad, 4), places=3)
+        self.assertAlmostEqual(single_spans[0]["u1"], round(0.5 + pad, 4), places=3)
+        self.assertEqual(single_spans[0]["rating"], "good")
+        self.assertEqual(
+            single_bundle["road_spans"][road["segment_key"]]["night"], [])
+
+        # 2. Multi-anchor distinct ratings + end-snapping + overlap best rating + merge
+        route_a = copy.deepcopy(single_route)
+        route_a["video_id"] = "vid-202612-span-a"
+        route_a["segments"][0]["road"]["direction"] = "forward"
+        route_a["segments"][0]["anchors"] = [
+            {
+                "t_sec": 0.0,
+                "xy": point_at(0.01),
+                "label": "起点近端",
+                "certainty": "observed",
+                "rating": "good",
+            },
+            {
+                "t_sec": 30.0,
+                "xy": point_at(0.50),
+                "label": "中段树荫",
+                "certainty": "observed",
+                "rating": "poor",
+            },
+            {
+                "t_sec": 60.0,
+                "xy": point_at(0.99),
+                "label": "终点近端",
+                "certainty": "observed",
+                "rating": "poor",
+            },
+        ]
+
+        route_b = copy.deepcopy(single_route)
+        route_b["video_id"] = "vid-202612-span-b"
+        route_b["segments"][0]["road"]["direction"] = "forward"
+        route_b["segments"][0]["rating"] = "excellent"
+        route_b["segments"][0]["anchors"] = [
+            {
+                "t_sec": 12.0,
+                "xy": point_at(0.25),
+                "label": "精拍段起",
+                "certainty": "observed",
+                "rating": "excellent",
+            },
+            {
+                "t_sec": 42.0,
+                "xy": point_at(0.75),
+                "label": "精拍段止",
+                "certainty": "observed",
+                "rating": "excellent",
+            },
+        ]
+
+        merged_bundle = build.build_routes_bundle([route_a, route_b], self.catalog)
+        day_spans = merged_bundle["road_spans"][road["segment_key"]]["day"]
+        self.assertEqual(len(day_spans), 3, day_spans)
+        self.assertEqual(day_spans[0]["u0"], 0.0)
+        self.assertAlmostEqual(day_spans[0]["u1"], 0.25, places=2)
+        self.assertEqual(day_spans[0]["rating"], "good")
+        self.assertEqual(day_spans[0]["video_id"], "vid-202612-span-a")
+
+        self.assertAlmostEqual(day_spans[1]["u0"], 0.25, places=2)
+        self.assertAlmostEqual(day_spans[1]["u1"], 0.75, places=2)
+        self.assertEqual(day_spans[1]["rating"], "excellent")
+        self.assertEqual(day_spans[1]["video_id"], "vid-202612-span-b")
+        self.assertEqual(day_spans[1]["t_start"], 12.0)
+        self.assertEqual(day_spans[1]["t_end"], 42.0)
+
+        self.assertAlmostEqual(day_spans[2]["u0"], 0.75, places=2)
+        self.assertEqual(day_spans[2]["u1"], 1.0)
+        self.assertEqual(day_spans[2]["rating"], "poor")
+        self.assertEqual(day_spans[2]["video_id"], "vid-202612-span-a")
+
+    def test_local_handler_media_whitelist_and_http_range(self):
+        class QuietHandler(build._LocalHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            site = base / "site"
+            local = base / "local"
+            site.mkdir()
+            (local / "videos").mkdir(parents=True)
+            (local / "thumbs").mkdir(parents=True)
+            (local / "contact_sheets").mkdir(parents=True)
+            common.write_text_lf(site / "index.html", "<!doctype html>ok")
+
+            sample_bytes = b"0123456789ABCDEFGHIJKLMNOPQRSTUV"
+            (local / "videos/clip.mp4").write_bytes(sample_bytes)
+            (local / "thumbs/t_0000.jpg").write_bytes(b"\xff\xd8\xff\xe0THUMB")
+            (local / "contact_sheets/sheet_01.jpg").write_bytes(b"SHEET_NOT_ALLOWED")
+            (local / "unregistered.mp4").write_bytes(b"UNREGISTERED_SECRET")
+            common.write_json_lf(local / "manifest.local.json", {
+                "schema_version": 1,
+                "local_root_hint": "D:/private/OneDrive/secret_hint",
+                "videos": {
+                    "vid-202612-ts-eastfield-01": {
+                        "media_relpath": "videos/clip.mp4",
+                        "thumbs_dir": "thumbs",
+                        "thumb_interval_sec": 2.0,
+                        "thumb_files": [
+                            {"t_sec": 0.0, "relpath": "thumbs/t_0000.jpg"},
+                        ],
+                        "contact_sheets": ["contact_sheets/sheet_01.jpg"],
+                        "duration_sec": 12.0,
+                    },
+                },
+            })
+
+            def fetch(port: int, path: str, headers: dict | None = None,
+                      method: str = "GET"):
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                try:
+                    conn.request(method, path, headers=headers or {})
+                    resp = conn.getresponse()
+                    raw = resp.read()
+                    hdrs = {k.lower(): v for k, v in resp.getheaders()}
+                    return resp.status, hdrs, raw
+                finally:
+                    conn.close()
+
+            # Case 1: Without --local-dir -> /__local__/manifest.json returns 404
+            no_local_handler = functools.partial(
+                QuietHandler, directory=str(site.resolve()))
+            server_no_local = http.server.ThreadingHTTPServer(
+                ("127.0.0.1", 0), no_local_handler)
+            thread_no_local = threading.Thread(
+                target=server_no_local.serve_forever, daemon=True)
+            thread_no_local.start()
+            try:
+                status, _, _ = fetch(
+                    server_no_local.server_address[1], "/__local__/manifest.json")
+                self.assertEqual(status, 404)
+            finally:
+                server_no_local.shutdown()
+                server_no_local.server_close()
+                thread_no_local.join(timeout=5)
+
+            # Case 2: With --local-dir -> whitelist + HTTP 200 / 206 / 416
+            with_local_handler = functools.partial(
+                QuietHandler, directory=str(site.resolve()), local_dir=local)
+            server = http.server.ThreadingHTTPServer(
+                ("127.0.0.1", 0), with_local_handler)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                status, hdrs, raw = fetch(port, "/__local__/manifest.json")
+                self.assertEqual(status, 200)
+                self.assertIn("application/json", hdrs.get("content-type", ""))
+                self.assertEqual(hdrs.get("cache-control"), "no-store")
+                text = raw.decode("utf-8")
+                self.assertNotIn("local_root_hint", text)
+                self.assertNotIn("OneDrive", text)
+                self.assertNotIn("contact_sheets", text)
+                parsed = json.loads(text)
+                self.assertEqual(parsed["schema_version"], 1)
+                self.assertEqual(
+                    parsed["videos"]["vid-202612-ts-eastfield-01"]["media_relpath"],
+                    "videos/clip.mp4",
+                )
+
+                # Unregistered & non-whitelisted files return 404
+                for blocked in (
+                    "/__local__/media/unregistered.mp4",
+                    "/__local__/media/contact_sheets/sheet_01.jpg",
+                    "/__local__/manifest.local.json",
+                    "/__local__/media/../manifest.local.json",
+                    "/__local__/media/videos%5cclip.mp4",
+                ):
+                    status, _, body = fetch(port, blocked)
+                    self.assertEqual(status, 404, blocked)
+                    self.assertNotIn(b"UNREGISTERED_SECRET", body)
+                    self.assertNotIn(b"SHEET_NOT_ALLOWED", body)
+
+                # Full GET without Range -> 200 + Accept-Ranges: bytes
+                status, hdrs, raw = fetch(port, "/__local__/media/videos/clip.mp4")
+                self.assertEqual(status, 200)
+                self.assertEqual(hdrs.get("content-type"), "video/mp4")
+                self.assertEqual(hdrs.get("accept-ranges"), "bytes")
+                self.assertEqual(hdrs.get("content-length"), "32")
+                self.assertEqual(raw, sample_bytes)
+
+                # Valid Range: bytes=0-9 -> 206 + exact 10 bytes
+                status, hdrs, raw = fetch(
+                    port, "/__local__/media/videos/clip.mp4",
+                    headers={"Range": "bytes=0-9"},
+                )
+                self.assertEqual(status, 206)
+                self.assertEqual(hdrs.get("accept-ranges"), "bytes")
+                self.assertEqual(hdrs.get("content-range"), "bytes 0-9/32")
+                self.assertEqual(hdrs.get("content-length"), "10")
+                self.assertEqual(raw, b"0123456789")
+
+                # Open-ended and suffix Range -> 206
+                status, hdrs, raw = fetch(
+                    port, "/__local__/media/videos/clip.mp4",
+                    headers={"Range": "bytes=26-"},
+                )
+                self.assertEqual(status, 206)
+                self.assertEqual(hdrs.get("content-range"), "bytes 26-31/32")
+                self.assertEqual(raw, b"QRSTUV")
+
+                status, hdrs, raw = fetch(
+                    port, "/__local__/media/videos/clip.mp4",
+                    headers={"Range": "bytes=-6"},
+                )
+                self.assertEqual(status, 206)
+                self.assertEqual(hdrs.get("content-range"), "bytes 26-31/32")
+                self.assertEqual(raw, b"QRSTUV")
+
+                # Out-of-bounds / invalid Range -> 416 Range Not Satisfiable
+                for bad_range in ("bytes=32-40", "bytes=100-", "bytes=20-10", "bytes=-0"):
+                    status, hdrs, _ = fetch(
+                        port, "/__local__/media/videos/clip.mp4",
+                        headers={"Range": bad_range},
+                    )
+                    self.assertEqual(status, 416, bad_range)
+                    self.assertEqual(hdrs.get("content-range"), "bytes */32", bad_range)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+    def test_baseline_routes_whitelist_traversal_and_range(self):
+        class QuietHandler(build._LocalHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+        def make_pack(pack_dir: Path, baseline_id: str, with_gaps: bool = True):
+            (pack_dir / "frames_real").mkdir(parents=True)
+            (pack_dir / "frames_render").mkdir(parents=True)
+            (pack_dir / "frames_real/t_000.jpg").write_bytes(b"\xff\xd8\xff\xe0REAL")
+            (pack_dir / "frames_render/t_000.webp").write_bytes(b"RIFF\x00\x00\x00\x00WEBP")
+            (pack_dir / "frames_real/unlisted.jpg").write_bytes(b"UNLISTED_IMAGE")
+            (pack_dir / "note.txt").write_bytes(b"DISALLOWED_EXT")
+            (pack_dir / "script.py").write_bytes(b"print('nope')")
+            mp4_bytes = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+            (pack_dir / "compare.mp4").write_bytes(mp4_bytes)
+            manifest = {
+                "schema_version": 1,
+                "baseline_id": baseline_id,
+                "video_id": "vid-202612-zj-heishan-01",
+                "title": f"对照包 {baseline_id}",
+                "t_start": 0,
+                "t_end": 1,
+                "fps": 1,
+                "local_root_hint": "D:/private/never_leak",
+                "camera_model": {"focal_mm": 26.0, "sensor_width_mm": 36.0, "height_m": 1.3},
+                "video_compare_relpath": "compare.mp4",
+                "gaps_relpath": "gaps.json" if with_gaps else None,
+                "frames": [{
+                    "t_sec": 0,
+                    "real_relpath": "frames_real/t_000.jpg",
+                    "render_relpath": "frames_render/t_000.webp",
+                    "xy": [755.0, -477.4],
+                    "z": 12.34,
+                    "yaw_deg": 180.0,
+                    "pitch_deg": -2.0,
+                    "pose_source": "hybrid",
+                    "pose_confidence": "high",
+                    "label": "东区起点",
+                }],
+            }
+            common.write_json_lf(pack_dir / "baseline_manifest.json", manifest)
+            if with_gaps:
+                common.write_json_lf(pack_dir / "gaps.json", {
+                    "schema_version": 1,
+                    "baseline_id": baseline_id,
+                    "summary": "测试差异清单",
+                    "modules": [],
+                    "by_second": {},
+                })
+            return mp4_bytes
+
+        def fetch(port: int, path: str, headers: dict | None = None,
+                  method: str = "GET"):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                conn.request(method, path, headers=headers or {})
+                resp = conn.getresponse()
+                raw = resp.read()
+                hdrs = {k.lower(): v for k, v in resp.getheaders()}
+                return resp.status, hdrs, raw
+            finally:
+                conn.close()
+
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            site = base / "site"
+            site.mkdir()
+            common.write_text_lf(site / "index.html", "<!doctype html>ok")
+            outside = base / "outside"
+            outside.mkdir()
+            secret = outside / "secret.json"
+            common.write_text_lf(secret, '{"secret":"TOP_SECRET"}')
+
+            # Case 1: without --baseline-dir -> status.json returns 200 enabled=false (no 404)
+            s_none = http.server.ThreadingHTTPServer(
+                ("127.0.0.1", 0),
+                functools.partial(QuietHandler, directory=str(site.resolve())),
+            )
+            t_none = threading.Thread(target=s_none.serve_forever, daemon=True)
+            t_none.start()
+            try:
+                port = s_none.server_address[1]
+                st, hdrs, raw = fetch(port, "/_local/baseline/status.json")
+                self.assertEqual(st, 200)
+                self.assertIn("application/json", hdrs.get("content-type", ""))
+                self.assertEqual(
+                    json.loads(raw.decode("utf-8")),
+                    {"schema_version": 1, "enabled": False, "packs": []},
+                )
+                st, _, _ = fetch(port, "/_local/baseline/east/baseline_manifest.json")
+                self.assertEqual(st, 404)
+            finally:
+                s_none.shutdown()
+                s_none.server_close()
+                t_none.join(timeout=5)
+
+            # Case 2: single pack dir -> status, sanitized manifest, whitelist, Range 206, traversal
+            single = base / "single_pack"
+            mp4_bytes = make_pack(single, "east-approach-0-45s", with_gaps=True)
+            total = len(mp4_bytes)
+            symlink_created = False
+            try:
+                os.symlink(secret, single / "link.json")
+                symlink_created = True
+            except (OSError, NotImplementedError):
+                pass
+
+            s_one = http.server.ThreadingHTTPServer(
+                ("127.0.0.1", 0),
+                functools.partial(
+                    QuietHandler, directory=str(site.resolve()), baseline_dir=single),
+            )
+            t_one = threading.Thread(target=s_one.serve_forever, daemon=True)
+            t_one.start()
+            try:
+                port = s_one.server_address[1]
+                st, hdrs, raw = fetch(port, "/_local/baseline/status.json")
+                self.assertEqual(st, 200)
+                text = raw.decode("utf-8")
+                self.assertNotIn("single_pack", text)
+                self.assertNotIn("never_leak", text)
+                status_obj = json.loads(text)
+                self.assertTrue(status_obj["enabled"])
+                self.assertEqual(len(status_obj["packs"]), 1)
+                self.assertTrue(status_obj["packs"][0]["has_video"])
+                self.assertTrue(status_obj["packs"][0]["has_gaps"])
+
+                st, hdrs, raw = fetch(
+                    port, "/_local/baseline/east-approach-0-45s/baseline_manifest.json")
+                self.assertEqual(st, 200)
+                self.assertEqual(hdrs.get("cache-control"), "no-store")
+                m_text = raw.decode("utf-8")
+                self.assertNotIn("local_root_hint", m_text)
+                self.assertNotIn("never_leak", m_text)
+
+                st, hdrs, raw = fetch(
+                    port, "/_local/baseline/east-approach-0-45s/frames_real/t_000.jpg")
+                self.assertEqual(st, 200)
+                self.assertEqual(hdrs.get("content-type"), "image/jpeg")
+                self.assertTrue(raw.startswith(b"\xff\xd8"))
+
+                st, hdrs, raw = fetch(
+                    port, "/_local/baseline/east-approach-0-45s/frames_render/t_000.webp")
+                self.assertEqual(st, 200)
+                self.assertEqual(hdrs.get("content-type"), "image/webp")
+
+                st, hdrs, raw = fetch(
+                    port, "/_local/baseline/east-approach-0-45s/gaps.json")
+                self.assertEqual(st, 200)
+                self.assertIn("application/json", hdrs.get("content-type", ""))
+
+                st, hdrs, raw = fetch(
+                    port, "/_local/baseline/east-approach-0-45s/compare.mp4",
+                    headers={"Range": "bytes=0-9"},
+                )
+                self.assertEqual(st, 206)
+                self.assertEqual(hdrs.get("content-type"), "video/mp4")
+                self.assertEqual(hdrs.get("accept-ranges"), "bytes")
+                self.assertEqual(hdrs.get("content-range"), f"bytes 0-9/{total}")
+                self.assertEqual(hdrs.get("content-length"), "10")
+                self.assertEqual(raw, mp4_bytes[:10])
+
+                st, hdrs, raw = fetch(
+                    port, "/_local/baseline/east-approach-0-45s/compare.mp4",
+                    headers={"Range": "bytes=-6"},
+                )
+                self.assertEqual(st, 206)
+                self.assertEqual(raw, mp4_bytes[-6:])
+
+                st, hdrs, raw = fetch(
+                    port, "/_local/baseline/east-approach-0-45s/compare.mp4",
+                    headers={"Range": "bytes=0-3"},
+                    method="HEAD",
+                )
+                self.assertEqual(st, 206)
+                self.assertEqual(hdrs.get("content-length"), "4")
+                self.assertEqual(raw, b"")
+
+                st, hdrs, _ = fetch(
+                    port, "/_local/baseline/east-approach-0-45s/compare.mp4",
+                    headers={"Range": f"bytes={total}-"},
+                )
+                self.assertEqual(st, 416)
+
+                blocked_urls = [
+                    "/_local/baseline/east-approach-0-45s/note.txt",
+                    "/_local/baseline/east-approach-0-45s/script.py",
+                    "/_local/baseline/east-approach-0-45s/frames_real/unlisted.jpg",
+                    "/_local/baseline/east-approach-0-45s/../outside/secret.json",
+                    "/_local/baseline/east-approach-0-45s/..%2foutside%2fsecret.json",
+                    "/_local/baseline/east-approach-0-45s/frames_real%5ct_000.jpg",
+                    "/_local/baseline/../status.json",
+                    "/_local/baseline/unknown-pack/baseline_manifest.json",
+                ]
+                if symlink_created:
+                    blocked_urls.append("/_local/baseline/east-approach-0-45s/link.json")
+                for bad in blocked_urls:
+                    st, _, body = fetch(port, bad)
+                    self.assertEqual(st, 404, bad)
+                    self.assertNotIn(b"TOP_SECRET", body)
+                    self.assertNotIn(b"DISALLOWED_EXT", body)
+                    self.assertNotIn(b"UNLISTED_IMAGE", body)
+            finally:
+                s_one.shutdown()
+                s_one.server_close()
+                t_one.join(timeout=5)
+
+            # Case 3: parent dir with multiple packs
+            multi = base / "multi_packs"
+            make_pack(multi / "alpha", "pack-alpha", with_gaps=True)
+            make_pack(multi / "beta", "pack-beta", with_gaps=False)
+            s_multi = http.server.ThreadingHTTPServer(
+                ("127.0.0.1", 0),
+                functools.partial(
+                    QuietHandler, directory=str(site.resolve()), baseline_dir=multi),
+            )
+            t_multi = threading.Thread(target=s_multi.serve_forever, daemon=True)
+            t_multi.start()
+            try:
+                port = s_multi.server_address[1]
+                st, _, raw = fetch(port, "/_local/baseline/status.json")
+                self.assertEqual(st, 200)
+                packs = json.loads(raw.decode("utf-8"))["packs"]
+                self.assertEqual([p["baseline_id"] for p in packs], ["pack-alpha", "pack-beta"])
+                self.assertTrue(packs[0]["has_gaps"])
+                self.assertFalse(packs[1]["has_gaps"])
+                st, _, _ = fetch(port, "/_local/baseline/pack-beta/frames_real/t_000.jpg")
+                self.assertEqual(st, 200)
+            finally:
+                s_multi.shutdown()
+                s_multi.server_close()
+                t_multi.join(timeout=5)
+
+    def test_multiple_baseline_dirs_keep_first_id_and_build_without_media(self):
+        def make_pack(directory: Path, pack_id: str, title: str) -> Path:
+            directory.mkdir(parents=True)
+            common.write_json_lf(directory / "baseline_manifest.json", {
+                "schema_version": 1,
+                "baseline_id": pack_id,
+                "title": title,
+                "frames": [{"t_sec": 0, "real_relpath": "frame.jpg"}],
+            })
+            (directory / "frame.jpg").write_bytes(b"fixture only")
+            return directory
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            first = make_pack(root / "z-final", "final", "先展示成品")
+            parent = root / "a-packs"
+            make_pack(parent / "a-duplicate", "final", "重复 ID")
+            make_pack(parent / "b-before", "before", "改造前")
+            make_pack(parent / "group" / "nested", "other", "两层子目录")
+            make_pack(parent / "group" / "container" / "deep", "too-deep", "超过两层")
+            for skipped in (".git", "__pycache__", "pose_venv"):
+                make_pack(parent / skipped / "pack", "ignored", "跳过目录")
+            make_pack(parent / "invalid", "bad/id", "无效 ID")
+
+            dirs = [first, str(parent)]
+            packs = build.discover_baseline_packs(dirs)
+            self.assertEqual(list(packs), ["final", "before", "other"])
+            self.assertEqual(packs["final"]["summary"]["title"], "先展示成品")
+            self.assertEqual(list(build.discover_baseline_packs(str(first))), ["final"])
+
+            out = root / "out"
+            stdout = io.StringIO()
+            with mock.patch.object(build, "_LocalHTTPServer") as server, redirect_stdout(stdout):
+                self.assertEqual(build.main([
+                    "--out", str(out), "--serve", "4387",
+                    "--baseline-dir", str(first), "--baseline-dir", str(parent),
+                ]), 0)
+            handler = server.call_args.args[1]
+            self.assertEqual(handler.keywords["baseline_dir"], [str(first), str(parent)])
+            self.assertIn("  1. 先展示成品\n  2. 改造前\n  3. 两层子目录\n", stdout.getvalue())
+            self.assertTrue((out / "index.html").is_file())
+            self.assertFalse(list(out.rglob("*.jpg")))
+            self.assertFalse(list(out.rglob("baseline_manifest.json")))
+
+    def test_local_http_server_refuses_an_occupied_port(self):
+        if os.name == "nt":
+            self.assertFalse(build._LocalHTTPServer.allow_reuse_address)
+        with build._LocalHTTPServer(("127.0.0.1", 0), build._LocalHandler) as first:
+            if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                self.assertTrue(first.socket.getsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE))
+            port = first.server_address[1]
+            stderr = io.StringIO()
+            with redirect_stderr(stderr):
+                self.assertEqual(build._serve(common.REPO_ROOT, port), 1)
+            self.assertIn(f"端口 {port} 已被占用", stderr.getvalue())
+            self.assertIn("关闭旧预览窗口，或改用其他端口", stderr.getvalue())
+
+    def test_build_site_never_copies_media_or_local_paths(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp) / "out"
+            code = build.main([
+                "--routes", str(common.REPO_ROOT / "docs/progress/fieldwork/routes"),
+                "--web-dir", str(common.REPO_ROOT / "tools/fieldwork/web"),
+                "--out", str(out),
+            ])
+            self.assertEqual(code, 0)
+            media_exts = {".jpg", ".jpeg", ".png", ".webp", ".mp4", ".mov", ".webm"}
+            for path in out.rglob("*"):
+                if not path.is_file():
+                    continue
+                self.assertNotIn(path.suffix.lower(), media_exts, str(path))
+                if path.suffix.lower() in {".html", ".js", ".css", ".json"}:
+                    text = path.read_text(encoding="utf-8")
+                    self.assertIsNone(
+                        re.search(r"[A-Za-z]:[/\\]{1,2}", text),
+                        f"发现盘符路径：{path}",
+                    )
+
+    def test_backdrop_context_roads_include_piaoxiang_connectors(self):
+        campus = build.build_campus_map(self.catalog)
+        self.assertEqual(campus["meta"]["counts"]["roads_logical"], 606)
+        self.assertEqual(campus["meta"]["counts"]["roads_segments"], 628)
+        self.assertEqual(campus["meta"]["counts"]["buildings_registered"], 372)
+        self.assertEqual(len(campus["roads"]), 628)
+        official_ids = {road["osm_id"] for road in campus["roads"]}
+        context_roads = campus["backdrop"]["context_roads"]
+        self.assertTrue(context_roads)
+        context_ids = {road["osm_id"] for road in context_roads}
+        self.assertIn(852603753, context_ids)
+        self.assertIn(865860600, context_ids)
+        self.assertEqual(context_ids & official_ids, set())
+        excluded = {"motorway", "motorway_link", "trunk", "trunk_link"}
+        for road in context_roads:
+            self.assertEqual(
+                set(road), {"osm_id", "part", "name", "highway", "xy"})
+            self.assertNotIn(road["highway"], excluded)
+            self.assertTrue(all(
+                coord == round(coord, 1) for pt in road["xy"] for coord in pt))
+
+
+class SourceHygieneTest(unittest.TestCase):
+    def test_sources_are_lf_and_spdx(self):
+        root = Path(__file__).resolve().parent
+        for name in SOURCE_FILES:
+            raw = (root / name).read_bytes()
+            self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), name)
+            self.assertTrue(raw.startswith(SPDX_LINE), name)
+            self.assertNotIn(b"\r\n", raw, name)
+        for rel in TEXT_HYGIENE_FILES:
+            raw = (common.REPO_ROOT / rel).read_bytes()
+            self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), rel)
+            self.assertNotIn(b"\r\n", raw, rel)
+        web_dir = root / "web"
+        for name in ("index.html", "app.css", "app.js", "map.js", "compare.js"):
+            raw = (web_dir / name).read_bytes()
+            self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"web/{name}")
+            self.assertNotIn(b"\r\n", raw, f"web/{name}")
+            self.assertIn(b"SPDX-License-Identifier: MIT", raw[:100], f"web/{name}")
+
+
+class HelperTest(unittest.TestCase):
+    def test_district_parsing(self):
+        self.assertEqual(extract_l1.parse_districts("taishan"), ["taishan"])
+        self.assertEqual(extract_l1.parse_districts("泰山, south"), ["taishan", "south"])
+        self.assertEqual(extract_l1.parse_districts("泰山 南区"), ["taishan", "south"])
+        with self.assertRaises(ValueError):
+            extract_l1.parse_districts("不存在")
+
+    def test_location_parsing(self):
+        self.assertEqual(
+            extract_l1._parse_location("+23.1601+113.3529/"), (23.1601, 113.3529))
+        self.assertEqual(
+            extract_l1._parse_location("23.1601, 113.3529"), (23.1601, 113.3529))
+        self.assertEqual(
+            extract_l1._parse_location("113.3529, 23.1601"), (23.1601, 113.3529))
+
+    def test_default_fps(self):
+        self.assertEqual(extract_l1.default_fps(None, 30), 0.5)
+        self.assertEqual(extract_l1.default_fps(None, 60), 0.2)
+        self.assertEqual(extract_l1.default_fps(1.5, 30), 1.5)
+        with self.assertRaises(ValueError):
+            extract_l1.default_fps(0, 30)
+
+    def test_l2_frame_cap(self):
+        effective, count = extract_l2.clamp_fps(0, 100, 1.0)
+        self.assertEqual(count, 40)
+        self.assertAlmostEqual(effective, 0.4)
+        effective, count = extract_l2.clamp_fps(0.5, 3.5, 2.0)
+        self.assertEqual(count, 6)
+        self.assertEqual(effective, 2.0)
+
+
+@unittest.skipUnless(FFMPEG and FFPROBE, "需要 ffmpeg 与 ffprobe")
+class ExtractIntegrationTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = common.load_campus_catalog()
+        cls.temp = tempfile.TemporaryDirectory()
+        cls.root = Path(cls.temp.name)
+        cls.media = cls.root / "media"
+        cls.media.mkdir()
+        cls.local = cls.root / "local"
+        cls.source = cls.media / "sample.mp4"
+        result = subprocess.run([
+            FFMPEG, "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10:duration=6",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=6",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest", str(cls.source),
+        ], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if result.returncode != 0:
+            raise unittest.SkipTest(f"合成测试视频失败：{result.stderr}")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def test_l1_then_l2(self):
+        video_id = "vid-202612-ts-eastfield-01"
+        code = extract_l1.main([
+            "--input", str(self.source),
+            "--video-id", video_id,
+            "--title", "泰山 · 合成测试环拍",
+            "--districts", "taishan",
+            "--local-dir", str(self.local),
+            "--preview-video",
+            "--ffmpeg", FFMPEG,
+            "--ffprobe", FFPROBE,
+        ])
+        self.assertEqual(code, 0)
+        manifest_path = self.local / "manifest.local.json"
+        manifest = common.load_json_strict(manifest_path)
+        entry = manifest["videos"][video_id]
+        self.assertEqual(entry["media_relpath"], f"videos/{video_id}.mp4")
+        self.assertEqual(entry["thumb_interval_sec"], 2.0)
+        self.assertEqual(entry["duration_sec"], 6.0)
+        self.assertEqual([item["t_sec"] for item in entry["thumb_files"]],
+                         [0.0, 2.0, 4.0])
+        self.assertEqual(entry["contact_sheets"],
+                         [f"contact_sheets/{video_id}/sheet_01.jpg"])
+        self.assertTrue((self.local / entry["media_relpath"]).is_file())
+        for item in entry["thumb_files"]:
+            path = self.local / item["relpath"]
+            self.assertTrue(path.is_file())
+            self.assertEqual(path.read_bytes()[:2], b"\xff\xd8")
+        sheet = self.local / entry["contact_sheets"][0]
+        self.assertTrue(sheet.is_file())
+        self.assertEqual(sheet.read_bytes()[:2], b"\xff\xd8")
+        candidate_path = self.local / "candidates" / f"{video_id}.candidates.json"
+        candidate_text = candidate_path.read_text(encoding="utf-8")
+        self.assertNotIn("xy", candidate_text)
+        self.assertNotIn(str(self.root), candidate_text)
+        candidate = json.loads(candidate_text)
+        self.assertFalse(candidate["gps_hint_used"])
+        self.assertIn("taishan", candidate["districts"])
+        manifest_text = manifest_path.read_text(encoding="utf-8")
+        self.assertNotIn(str(self.root), manifest_text)
+        self.assertNotIn("OneDrive", manifest_text)
+        draft = common.load_json_strict(
+            self.local / "drafts" / f"{video_id}.draft.json")
+        errors, warnings = validate.validate_route(draft, self.catalog)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+        code = extract_l2.main([
+            "--local-dir", str(self.local),
+            "--video-id", video_id,
+            "--site-id", "TS-013",
+            "--start", "0.5",
+            "--end", "3.5",
+            "--fps", "2",
+            "--dossier",
+            "--ffmpeg", FFMPEG,
+        ])
+        self.assertEqual(code, 0)
+        frames_dir = self.local / "l2_frames/TS-013"
+        payload = common.load_json_strict(frames_dir / "frames.json")
+        self.assertEqual(payload["frame_count"], 6)
+        self.assertEqual(payload["effective_fps"], 2.0)
+        self.assertEqual(payload["frames"][0]["t_sec"], 0.5)
+        self.assertEqual(payload["frames"][-1]["t_sec"], 3.0)
+        for frame in payload["frames"]:
+            path = frames_dir / frame["relpath"]
+            self.assertTrue(path.is_file())
+            self.assertEqual(path.read_bytes()[:2], b"\xff\xd8")
+        dossier = (self.local / "l2_dossiers/TS-013.md").read_text(encoding="utf-8")
+        self.assertIn("永久/临时", dossier)
+        self.assertIn("observed", dossier)
+        self.assertNotIn(str(self.root), dossier)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

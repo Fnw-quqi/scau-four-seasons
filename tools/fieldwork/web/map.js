@@ -1,0 +1,1131 @@
+/* SPDX-License-Identifier: MIT */
+// All paths stay in campus metres. Only the view transform flips north to screen up.
+
+export const RATING_ORDER = ['excellent', 'good', 'fair', 'poor', 'uncovered'];
+export const RATING_RANK = { excellent: 0, good: 1, fair: 2, poor: 3, uncovered: 4 };
+export const RATING_LABEL = {
+  excellent: '很好',
+  good: '好',
+  fair: '中',
+  poor: '差',
+  uncovered: '未拍',
+};
+export const RATING_DESC = {
+  excellent: '可直接建模',
+  good: '结构清可主参考',
+  fair: '细部待补',
+  poor: '糊/暗/遮挡须重拍',
+  uncovered: '尚未覆盖',
+};
+export const RATING_COLORS = {
+  day: {
+    excellent: '#057a55',
+    good: '#22a56a',
+    fair: '#d98a16',
+    poor: '#d6453a',
+    uncovered: '#b4c1c0',
+  },
+  night: {
+    excellent: '#10e898',
+    good: '#4ade80',
+    fair: '#f6bd41',
+    poor: '#f87171',
+    uncovered: '#3b4b61',
+  },
+};
+
+export const ROAD_TIER_LABEL = {
+  primary: '主要道路',
+  secondary: '次要通道',
+  foot: '步行小径',
+};
+const ROAD_TIER_RANK = { foot: 0, secondary: 1, primary: 2 };
+const PRIMARY_HW = new Set([
+  'motorway', 'motorway_link', 'secondary', 'tertiary',
+  'tertiary_link', 'unclassified', 'residential',
+]);
+const SECONDARY_HW = new Set(['living_street', 'service']);
+const FOOT_HW = new Set(['footway', 'path', 'steps', 'cycleway']);
+
+export function inferRoadTier(road) {
+  if (road?.road_tier && ROAD_TIER_LABEL[road.road_tier]) return road.road_tier;
+  const width = Number(road?.width_m) || 0;
+  const named = Boolean(road?.name) && road.name !== '未命名';
+  if (PRIMARY_HW.has(road?.highway) || (named && !FOOT_HW.has(road?.highway)) || width >= 6.0) {
+    return 'primary';
+  }
+  return SECONDARY_HW.has(road?.highway) ? 'secondary' : 'foot';
+}
+
+export function segTimeOfDay(seg) {
+  if (seg?.time_of_day === 'day' || seg?.time_of_day === 'night') return seg.time_of_day;
+  return seg?.quality === 'night' ? 'night' : 'day';
+}
+
+export function segRating(seg) {
+  if (seg?.rating && RATING_RANK[seg.rating] < 4) return seg.rating;
+  return seg?.quality === 'day_clear' ? 'good' : 'fair';
+}
+
+export function anchorRating(anchor, seg) {
+  if (anchor?.rating && RATING_RANK[anchor.rating] < 4) return anchor.rating;
+  return segRating(seg);
+}
+
+export function routeTimeOfDay(route) {
+  if (['day', 'night', 'mixed'].includes(route?.time_of_day)) return route.time_of_day;
+  const segs = route?.segments || [];
+  if (!segs.length) return route?.overall_quality === 'night' ? 'night' : 'day';
+  let hasDay = false, hasNight = false;
+  for (const s of segs) {
+    const tod = segTimeOfDay(s);
+    if (tod === 'night') hasNight = true;
+    else hasDay = true;
+  }
+  if (hasDay && hasNight) return 'mixed';
+  return hasNight ? 'night' : 'day';
+}
+
+export function routeMatchesTime(route, timeMode) {
+  if (timeMode === 'all') return true;
+  const segs = route?.segments || [];
+  if (segs.length) return segs.some(s => segTimeOfDay(s) === timeMode);
+  const tod = routeTimeOfDay(route);
+  return tod === timeMode || tod === 'mixed';
+}
+
+function normalizeRef(ref) {
+  const tod = ref.time_of_day === 'day' || ref.time_of_day === 'night'
+    ? ref.time_of_day
+    : (ref.quality === 'night' ? 'night' : 'day');
+  const rating = ref.rating && RATING_RANK[ref.rating] < 4
+    ? ref.rating
+    : (ref.quality === 'day_clear' ? 'good' : 'fair');
+  return { ...ref, time_of_day: tod, rating };
+}
+
+export function getCoverageForTime(cov, timeMode) {
+  if (!cov) return { best_rating: 'uncovered', route_refs: [] };
+  if (timeMode === 'day' || timeMode === 'night') {
+    const bucket = cov.by_time?.[timeMode];
+    if (bucket) {
+      return {
+        best_rating: RATING_RANK[bucket.best_rating] != null ? bucket.best_rating : 'uncovered',
+        route_refs: (bucket.route_refs || []).map(normalizeRef),
+      };
+    }
+    const refs = (cov.route_refs || []).map(normalizeRef).filter(r => r.time_of_day === timeMode);
+    refs.sort((a, b) => RATING_RANK[a.rating] - RATING_RANK[b.rating]);
+    return { best_rating: refs[0]?.rating || 'uncovered', route_refs: refs };
+  }
+  const refs = (cov.route_refs || []).map(normalizeRef);
+  refs.sort((a, b) => RATING_RANK[a.rating] - RATING_RANK[b.rating]);
+  const best = cov.best_rating && RATING_RANK[cov.best_rating] != null
+    ? cov.best_rating
+    : (refs[0]?.rating || 'uncovered');
+  return { best_rating: best, route_refs: refs };
+}
+
+export function mergeSpans(daySpans = [], nightSpans = []) {
+  const tagged = [
+    ...daySpans.map(s => ({ ...s, time_of_day: s.time_of_day || 'day' })),
+    ...nightSpans.map(s => ({ ...s, time_of_day: s.time_of_day || 'night' })),
+  ];
+  if (!tagged.length) return [];
+  const points = [...new Set(tagged.flatMap(s => [s.u0, s.u1]))].sort((a, b) => a - b);
+  const merged = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i], b = points[i + 1];
+    if (b - a < 1e-4) continue;
+    const mid = 0.5 * (a + b);
+    const covering = tagged.filter(s => s.u0 - 1e-7 <= mid && mid <= s.u1 + 1e-7);
+    if (!covering.length) continue;
+    covering.sort((x, y) =>
+      (RATING_RANK[x.rating] - RATING_RANK[y.rating]) ||
+      ((x.time_of_day === 'night') - (y.time_of_day === 'night')) ||
+      String(x.video_id).localeCompare(String(y.video_id)) ||
+      (x.seg_idx - y.seg_idx)
+    );
+    const best = covering[0];
+    const prev = merged.at(-1);
+    if (prev && Math.abs(a - prev.u1) < 1e-4 &&
+        prev.rating === best.rating &&
+        prev.video_id === best.video_id &&
+        prev.seg_idx === best.seg_idx &&
+        prev.time_of_day === best.time_of_day) {
+      prev.u1 = Math.round(b * 10000) / 10000;
+    } else {
+      merged.push({
+        ...best,
+        u0: Math.round(a * 10000) / 10000,
+        u1: Math.round(b * 10000) / 10000,
+      });
+    }
+  }
+  return merged;
+}
+
+const THEMES = {
+  day: {
+    canvasBg: '#edf1eb',
+    casing: '#ffffff',
+    priorityVeil: 'rgba(37, 59, 64, 0.20)',
+    backdrop: {
+      extension: ['#e6eee5', '#c1d3c5'],
+      boundary: ['#f5f7ec', '#a3bfa9'],
+      water: ['#b8deed', '#87c4d5'],
+      sport: ['#d5e9c9', '#abc7a3'],
+      plazas: ['#ece6db', '#d7cebd'],
+    },
+    buildings: {
+      '独立外模': ['#5eaea9', '#217871'],
+      '通用楼体': ['#f2dfb6', '#be9b60'],
+      '待对号': ['#fff0c9', '#bf7608'],
+      '未匹配': ['#ffe3df', '#ca746a'],
+    },
+    unregistered: ['#dee3df', '#c6d1ce'],
+    contextRoad: '#c5cfcc',
+    labelHalo: 'rgba(255, 255, 255, 0.92)',
+    labelDistrict: '#335952',
+    labelRoad: '#4f6268',
+    labelBuilding: '#354442',
+    labelWater: '#24768b',
+    selectHalo: '#ffffff',
+    selectStroke: '#284fc4',
+  },
+  night: {
+    canvasBg: '#08101d',
+    casing: '#070e19',
+    priorityVeil: 'rgba(4, 10, 20, 0.42)',
+    backdrop: {
+      extension: ['#0c1625', '#182940'],
+      boundary: ['#101c2e', '#243e5c'],
+      water: ['#0a2339', '#184b70'],
+      sport: ['#102625', '#1d4640'],
+      plazas: ['#162133', '#273850'],
+    },
+    buildings: {
+      '独立外模': ['#174852', '#2f8e9a'],
+      '通用楼体': ['#292924', '#6d5c3c'],
+      '待对号': ['#362b19', '#a6721a'],
+      '未匹配': ['#381f25', '#9e4c55'],
+    },
+    unregistered: ['#152133', '#22334a'],
+    contextRoad: '#223146',
+    labelHalo: 'rgba(8, 16, 29, 0.94)',
+    labelDistrict: '#7dd3fc',
+    labelRoad: '#9db4d0',
+    labelBuilding: '#cfdced',
+    labelWater: '#56b6e6',
+    selectHalo: '#08101d',
+    selectStroke: '#60a5fa',
+  },
+};
+
+const clamp = (x, min, max) => Math.max(min, Math.min(x, max));
+const mix = (a, b, f) => a + (b - a) * f;
+const midpoint = ([l, b, r, t]) => [(l + r) / 2, (b + t) / 2];
+const inside = ([x, y], [l, b, r, t], pad = 0) => x >= l - pad && x <= r + pad && y >= b - pad && y <= t + pad;
+
+function bounds(points) {
+  let l = Infinity, b = Infinity, r = -Infinity, t = -Infinity;
+  for (const [x, y] of points) {
+    l = Math.min(l, x); b = Math.min(b, y);
+    r = Math.max(r, x); t = Math.max(t, y);
+  }
+  return [l, b, r, t];
+}
+
+function pathOf({ xy, holes = [] }, closed = true) {
+  const path = new Path2D();
+  for (const ring of [xy, ...holes]) {
+    if (!ring.length) continue;
+    path.moveTo(...ring[0]);
+    for (let i = 1; i < ring.length; i++) path.lineTo(...ring[i]);
+    if (closed) path.closePath();
+  }
+  return path;
+}
+
+function polylineArcs(xy) {
+  const cum = [0];
+  for (let i = 1; i < xy.length; i++) {
+    cum.push(cum[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
+  }
+  return { cum, totalLen: cum[cum.length - 1] || 0 };
+}
+
+export function slicePolyline(xy, u0, u1, cumArg, totalArg) {
+  if (!xy || xy.length < 2) return [];
+  const { cum, totalLen } = cumArg ? { cum: cumArg, totalLen: totalArg } : polylineArcs(xy);
+  const a = clamp(u0, 0, 1), b = clamp(u1, 0, 1);
+  if (b <= a || totalLen <= 1e-9) return [];
+  if (a <= 1e-5 && b >= 1 - 1e-5) return xy;
+
+  const locate = s => {
+    let lo = 0, hi = cum.length - 2;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (cum[mid] <= s) lo = mid;
+      else hi = mid - 1;
+    }
+    const segLen = cum[lo + 1] - cum[lo];
+    const t = segLen > 1e-9 ? clamp((s - cum[lo]) / segLen, 0, 1) : 0;
+    return {
+      idx: lo,
+      pt: [mix(xy[lo][0], xy[lo + 1][0], t), mix(xy[lo][1], xy[lo + 1][1], t)],
+    };
+  };
+
+  const s0 = a * totalLen, s1 = b * totalLen;
+  const start = locate(s0), end = locate(s1);
+  const pts = [start.pt];
+  for (let k = start.idx + 1; k <= end.idx; k++) {
+    if (cum[k] > s0 + 1e-7 && cum[k] < s1 - 1e-7) pts.push(xy[k]);
+  }
+  const last = pts[pts.length - 1];
+  if (pts.length === 1 || Math.hypot(end.pt[0] - last[0], end.pt[1] - last[1]) > 1e-7) {
+    pts.push(end.pt);
+  }
+  return pts;
+}
+
+export function projectToPolyline([px, py], xy, cumArg, totalArg) {
+  if (!xy || xy.length < 2) return 0;
+  const { cum, totalLen } = cumArg ? { cum: cumArg, totalLen: totalArg } : polylineArcs(xy);
+  if (totalLen <= 1e-9) return 0;
+  let bestDistSq = Infinity, bestArc = 0;
+  for (let i = 0; i < xy.length - 1; i++) {
+    const [ax, ay] = xy[i], [bx, by] = xy[i + 1];
+    const dx = bx - ax, dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    const t = lenSq > 1e-18 ? clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0, 1) : 0;
+    const qx = ax + t * dx, qy = ay + t * dy;
+    const distSq = (px - qx) ** 2 + (py - qy) ** 2;
+    if (distSq < bestDistSq) {
+      bestDistSq = distSq;
+      bestArc = cum[i] + t * (cum[i + 1] - cum[i]);
+    }
+  }
+  return clamp(bestArc / totalLen, 0, 1);
+}
+
+function distance([x, y], line) {
+  let best = Infinity;
+  for (let i = 1; i < line.length; i++) {
+    const [a, b] = line[i - 1], dx = line[i][0] - a, dy = line[i][1] - b;
+    const f = clamp(((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    best = Math.min(best, Math.hypot(x - a - f * dx, y - b - f * dy));
+  }
+  return best;
+}
+
+function extractTrackLabel(route, segment) {
+  const title = String(route?.title || '');
+  const summary = String(segment?.permanent_summary || '');
+  const firstAnchor = String(segment?.anchors?.[0]?.label || '');
+  const roadMatch = `${title} ${summary} ${firstAnchor}`.match(/([^\s·—\-（()），,。：:]+路)/);
+  if (roadMatch) {
+    const name = roadMatch[1].replace(/^(?:经|沿|从|至|向|往|过|入|转|到)+/, '');
+    if (name.length >= 2 && name.length <= 8) return name;
+  }
+  const parts = title.split('·').map(s => s.trim()).filter(Boolean);
+  if (parts.length >= 2) return parts.slice(1).join(' · ').slice(0, 14);
+  return title.slice(0, 14) || '实拍轨迹';
+}
+
+function buildOffroadTracks(bundle) {
+  const tracks = [];
+  for (const route of bundle?.routes || []) {
+    const segs = route.segments || [];
+    for (let i = 0; i < segs.length; i++) {
+      const segment = segs[i];
+      if (segment.road != null) continue;
+      const anchors = segment.anchors || [];
+      if (anchors.length < 2) continue;
+      const rawPts = anchors.map(a => a.xy).filter(p => Array.isArray(p) && p.length === 2);
+      if (rawPts.length < 2) continue;
+      const rawLength = polylineArcs(rawPts).totalLen;
+      if (rawLength < 15) continue;
+
+      const pts = [...rawPts];
+      const prevEnd = segs[i - 1]?.anchors?.at(-1)?.xy;
+      if (Array.isArray(prevEnd) && prevEnd.length === 2) {
+        const dPrev = Math.hypot(pts[0][0] - prevEnd[0], pts[0][1] - prevEnd[1]);
+        if (dPrev > 0.5 && dPrev < 35) pts.unshift(prevEnd);
+      }
+      const nextStart = segs[i + 1]?.anchors?.[0]?.xy;
+      if (Array.isArray(nextStart) && nextStart.length === 2) {
+        const last = pts[pts.length - 1];
+        const dNext = Math.hypot(last[0] - nextStart[0], last[1] - nextStart[1]);
+        if (dNext > 0.5 && dNext < 35) pts.push(nextStart);
+      }
+
+      const { cum, totalLen } = polylineArcs(pts);
+      tracks.push({
+        kind: 'route_track',
+        route,
+        segment,
+        t: segment.t_start,
+        points: pts,
+        cum,
+        totalLen,
+        rawLength,
+        path: pathOf({ xy: pts }, false),
+        box: bounds(pts),
+        time_of_day: segTimeOfDay(segment),
+        rating: segRating(segment),
+        districts: route.districts || [],
+        shortLabel: extractTrackLabel(route, segment),
+      });
+    }
+  }
+  return tracks;
+}
+
+// A single anchor is a fixed position. Never interpolate through an unrecorded gap.
+export function positionAt(segment, t) {
+  const anchors = segment?.anchors;
+  if (!anchors?.length) return null;
+  const i = anchors.findIndex(a => a.t_sec >= t);
+  if (i < 1) return anchors.at(i).xy;
+  const a = anchors[i - 1], b = anchors[i];
+  const f = (t - a.t_sec) / (b.t_sec - a.t_sec);
+  return a.xy.map((x, j) => mix(x, b.xy[j], f));
+}
+
+// Carry the remaining arrow spacing around corners, including very short edges.
+function arrows(ctx, points, z) {
+  let next = 14 / z;
+  ctx.beginPath();
+  for (let i = 1; i < points.length; i++) {
+    const [x, y] = points[i - 1], dx = points[i][0] - x, dy = points[i][1] - y;
+    const length = Math.hypot(dx, dy);
+    if (!length) continue;
+    const u = dx / length, v = dy / length;
+    for (; next < length; next += 50 / z) {
+      const a = x + next * u, b = y + next * v;
+      ctx.moveTo(a - (4 * u + 3 * v) / z, b + (3 * u - 4 * v) / z);
+      ctx.lineTo(a, b);
+      ctx.lineTo(a - (4 * u - 3 * v) / z, b - (3 * u + 4 * v) / z);
+    }
+    next -= length;
+  }
+  ctx.stroke();
+}
+
+export class CampusMap {
+  constructor(data, bundle, onPick) {
+    this.canvas = document.getElementById('map');
+    this.base = this.canvas.getContext('2d');
+    this.overlay = document.getElementById('overlay').getContext('2d');
+    this.scale = document.getElementById('scale');
+    this.tooltip = document.getElementById('tooltip');
+    this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    this.bundle = bundle;
+    this.index = data.buildings_index;
+    this.timeMode = 'day';
+    this.primaryOnly = false;
+    this.district = '';
+    this.priority = false;
+    this.paths = new Map();
+
+    const layerOrder = ['extension', 'boundary', 'water', 'sport', 'plazas'];
+    this.layers = layerOrder.map(key => ({
+      key,
+      shapes: (data.backdrop[key] || []).map(item => ({
+        path: pathOf(item),
+        name: item.name,
+        box: bounds(item.xy),
+      })),
+    }));
+    this.contextRoads = (data.backdrop.context_roads || []).map(item => ({
+      ...item,
+      path: pathOf(item, false),
+      box: bounds(item.xy),
+    }));
+    this.offroadTracks = buildOffroadTracks(bundle);
+
+    this.blocks = [...data.buildings_geo].sort((a, b) => Number(a.registered) - Number(b.registered));
+    for (const item of this.blocks) {
+      this.paths.set(item, { path: pathOf(item), box: bounds(item.xy) });
+    }
+
+    this.lines = [...data.roads];
+    this.byKey = new Map();
+    for (const road of this.lines) {
+      this.byKey.set(road.segment_key, road);
+      const { cum, totalLen } = polylineArcs(road.xy);
+      const tier = inferRoadTier(road);
+      this.paths.set(road, {
+        path: pathOf(road, false),
+        box: bounds(road.xy),
+        cum,
+        totalLen,
+        tier,
+        modes: new Map(),
+      });
+    }
+
+    const [l, b, r, t] = data.meta.bbox;
+    this.home = bounds([[l, b], [r, t], ...data.roads.flatMap(road => road.xy)]);
+    this.districts = data.districts;
+    this.track = [];
+    this.cameraPose = null;
+    this.highlight = new Path2D();
+    this.fit = this.home;
+    this.sortRoads();
+    this.resize();
+    new ResizeObserver(() => this.resize()).observe(this.canvas);
+    window.addEventListener('resize', () => this.resize());
+    this.bind(onPick);
+  }
+
+  getRoadModeData(road, mode = this.timeMode) {
+    const meta = this.paths.get(road);
+    if (!meta) return { spans: [], drawSpans: [], bestRating: 'uncovered' };
+    if (meta.modes.has(mode)) return meta.modes.get(mode);
+
+    const entry = this.bundle.road_spans?.[road.segment_key];
+    let spans = [];
+    if (mode === 'day') spans = (entry?.day || []).map(s => ({ ...s, time_of_day: 'day' }));
+    else if (mode === 'night') spans = (entry?.night || []).map(s => ({ ...s, time_of_day: 'night' }));
+    else spans = mergeSpans(entry?.day || [], entry?.night || []);
+
+    if (!spans.length) {
+      const cov = getCoverageForTime(this.bundle.road_coverage?.[road.osm_id], mode);
+      if (cov.best_rating !== 'uncovered') {
+        const hasMatchRef = cov.route_refs.some(ref => ref.segment_key === road.segment_key);
+        const legacyFallback = !this.bundle.road_spans &&
+          (road.primary_in_csv || !cov.route_refs.some(ref => ref.segment_key));
+        const unanchoredMatch = !entry && hasMatchRef;
+        if (legacyFallback || unanchoredMatch) {
+          const ref0 = cov.route_refs.find(ref => !ref.segment_key || ref.segment_key === road.segment_key) || cov.route_refs[0];
+          spans = [{
+            u0: 0,
+            u1: 1,
+            rating: cov.best_rating,
+            video_id: ref0?.video_id || '',
+            seg_idx: ref0?.seg_idx ?? 0,
+            t_start: ref0?.t_start ?? 0,
+            t_end: ref0?.t_end ?? 0,
+            time_of_day: ref0?.time_of_day || (mode === 'night' ? 'night' : 'day'),
+            label: '整段实拍记录',
+          }];
+        }
+      }
+    }
+
+    const drawSpans = [];
+    let bestRating = 'uncovered';
+    for (const span of spans) {
+      if (RATING_RANK[span.rating] < RATING_RANK[bestRating]) bestRating = span.rating;
+      const pts = slicePolyline(road.xy, span.u0, span.u1, meta.cum, meta.totalLen);
+      if (pts.length >= 2) {
+        drawSpans.push({ ...span, path: pathOf({ xy: pts }, false) });
+      }
+    }
+    // Worst-to-best stroke order so higher-rated spans cleanly cap shared boundaries.
+    drawSpans.sort((a, b) => RATING_RANK[b.rating] - RATING_RANK[a.rating]);
+
+    const record = { spans, drawSpans, bestRating };
+    meta.modes.set(mode, record);
+    return record;
+  }
+
+  sortRoads() {
+    this.lines.sort((a, b) => {
+      const ma = this.paths.get(a), mb = this.paths.get(b);
+      const tierDiff = ROAD_TIER_RANK[ma.tier] - ROAD_TIER_RANK[mb.tier];
+      if (tierDiff) return tierDiff;
+      const ca = this.getRoadModeData(a, this.timeMode).bestRating !== 'uncovered';
+      const cb = this.getRoadModeData(b, this.timeMode).bestRating !== 'uncovered';
+      return Number(ca) - Number(cb);
+    });
+  }
+
+  resize() {
+    const { clientWidth: w, clientHeight: h } = this.canvas;
+    const dpr = window.devicePixelRatio || 1;
+    if (!w || !h || (this.w === w && this.h === h && this.dpr === dpr)) return;
+    Object.assign(this, { w, h, dpr });
+    for (const { canvas } of [this.base, this.overlay]) {
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    if (this.fit) this.fitBBox(this.fit, false);
+    else this.invalidate();
+  }
+
+  fitBBox(box = this.home, animate = true) {
+    const [l, b, r, t] = box, [x, y] = midpoint(box);
+    const z = Math.min(this.w * 0.9 / Math.max(90, r - l), this.h * 0.86 / Math.max(90, t - b), 8);
+    this.fit = box;
+    if (animate && !this.reduced.matches && this.z) {
+      this.flight = { from: [this.x, this.y, this.z], to: [x, y, z], start: performance.now() };
+    } else {
+      Object.assign(this, { x, y, z, flight: null });
+    }
+    this.invalidate();
+  }
+
+  focusPoint([x, y]) { this.fitBBox([x - 80, y - 80, x + 80, y + 80]); }
+
+  world([px, py]) { return [this.x + (px - this.w / 2) / this.z, this.y - (py - this.h / 2) / this.z]; }
+  screen([x, y]) { return [this.w / 2 + this.z * (x - this.x), this.h / 2 - this.z * (y - this.y)]; }
+
+  zoom(factor, at = [this.w / 2, this.h / 2], to = at) {
+    this.fit = this.flight = null;
+    const [x, y] = this.world(at);
+    this.z = clamp(this.z * factor, 0.02, 14);
+    this.x = x - (to[0] - this.w / 2) / this.z;
+    this.y = y + (to[1] - this.h / 2) / this.z;
+    this.invalidate();
+  }
+
+  select(item, focus = false, hitPoint = null) {
+    this.selected = this.paths.get(item);
+    this.hitMarker = hitPoint;
+    if (focus && this.selected) {
+      if (item.center) this.focusPoint(item.center);
+      else this.fitBBox(this.selected.box);
+    }
+    this.flash = performance.now() + 1200;
+    this.invalidate(false);
+  }
+
+  filter(district, priority, gaps, timeMode = this.timeMode, primaryOnly = this.primaryOnly) {
+    const modeChanged = this.timeMode !== timeMode || this.primaryOnly !== primaryOnly;
+    this.district = district;
+    this.priority = priority;
+    this.timeMode = timeMode;
+    this.primaryOnly = primaryOnly;
+    if (modeChanged) this.sortRoads();
+
+    const blocks = this.blocks.filter(p => p.building_ids.some(id => gaps.has(id)));
+    this.highlight = new Path2D();
+    if (priority) {
+      for (const block of blocks) this.highlight.addPath(this.paths.get(block).path);
+      for (const road of this.lines) {
+        const meta = this.paths.get(road);
+        if (!this.active(road)) continue;
+        if (this.primaryOnly && meta.tier !== 'primary') continue;
+        const { bestRating, spans } = this.getRoadModeData(road, this.timeMode);
+        const hasWeakSpan = spans.some(s => s.rating === 'poor' || s.rating === 'fair');
+        if ((bestRating === 'excellent' || bestRating === 'good') && !hasWeakSpan) continue;
+        const needsReshoot = bestRating === 'poor' || bestRating === 'fair' || hasWeakSpan;
+        if ((this.primaryOnly && meta.tier === 'primary' && needsReshoot) ||
+            blocks.some(p => inside(p.center, meta.box, 50) && distance(p.center, road.xy) <= 50)) {
+          this.highlight.addPath(meta.path);
+        }
+      }
+    }
+    this.invalidate();
+  }
+
+  active(item) {
+    return !this.district || item.district_id === this.district ||
+      item.building_ids?.some(id => this.index[id].district_id === this.district);
+  }
+
+  showRoute(route) {
+    this.cursor = null;
+    this.track = (route?.segments || []).map(segment => {
+      const road = this.byKey.get(segment.road?.segment_key);
+      const direction = segment.road?.direction;
+      const xy = road?.xy || segment.anchors.map(a => a.xy);
+      const points = direction === 'reverse' ? [...xy].reverse() : xy;
+      return { points, path: pathOf({ xy: points }, false), moving: direction !== 'stationary' };
+    });
+    if (this.track.length) {
+      const anchors = route.segments.flatMap(s => s.anchors.map(a => a.xy));
+      this.fitBBox(bounds([...anchors, ...this.track.flatMap(part => part.points)]));
+    }
+    this.invalidate(false);
+  }
+
+  setCursor(xy) {
+    this.cursor = xy;
+    this.invalidate(false);
+  }
+
+  setCameraPose(pose) {
+    this.cameraPose = pose && Array.isArray(pose.xy) && pose.xy.length === 2 ? pose : null;
+    this.invalidate(false);
+  }
+
+  followPoint([x, y]) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    this.fit = this.flight = null;
+    this.x = x;
+    this.y = y;
+    if (!this.z || this.z < 1.8) this.z = 2.4;
+    this.invalidate(true);
+  }
+
+  invalidate(base = true) {
+    if (base) this.dirty = this.tooltip.hidden = true;
+    if (!this.frame) this.frame = requestAnimationFrame(time => this.draw(time));
+  }
+
+  draw(time) {
+    this.frame = null;
+    if (this.flight) {
+      const { from, to, start } = this.flight;
+      const f = clamp((time - start) / 340, 0, 1);
+      [this.x, this.y, this.z] = from.map((v, i) => mix(v, to[i], 1 - (1 - f) ** 3));
+      if (f === 1) this.flight = null;
+      this.dirty = true;
+    }
+    if (this.dirty) this.drawBase();
+    this.dirty = false;
+    this.drawOverlay(this.reduced.matches ? 0 : time);
+    if (this.flight || (!this.reduced.matches && (this.priority || this.track.length || this.cameraPose || time < this.flash))) {
+      this.invalidate(false);
+    }
+  }
+
+  prepare(ctx) {
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.scale(this.dpr, this.dpr);
+    ctx.translate(...this.screen([0, 0]));
+    ctx.scale(this.z, -this.z);
+    ctx.lineCap = ctx.lineJoin = 'round';
+  }
+
+  roadWidth(tier) {
+    const z = this.z;
+    if (tier === 'primary') return clamp((this.primaryOnly ? 5.8 : 5.2) * z, 2.1, 9.0);
+    if (tier === 'secondary') return clamp(3.7 * z, 1.45, 6.2);
+    return clamp(2.5 * z, 1.05, 4.3);
+  }
+
+  drawBase() {
+    const ctx = this.base, z = this.z;
+    const isNight = this.timeMode === 'night';
+    const theme = isNight ? THEMES.night : THEMES.day;
+    const rColors = RATING_COLORS[isNight ? 'night' : 'day'];
+
+    ctx.resetTransform();
+    ctx.fillStyle = theme.canvasBg;
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+
+    ctx.scale(this.dpr, this.dpr);
+    ctx.translate(...this.screen([0, 0]));
+    ctx.scale(this.z, -this.z);
+    ctx.lineCap = ctx.lineJoin = 'round';
+
+    const fill = (path, [color, edge], width) => {
+      ctx.fillStyle = color;
+      ctx.fill(path, 'evenodd');
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = width / z;
+      ctx.stroke(path);
+    };
+
+    for (const layer of this.layers) {
+      const colors = theme.backdrop[layer.key];
+      for (const shape of layer.shapes) fill(shape.path, colors, 1);
+    }
+
+    for (const block of this.blocks) {
+      ctx.globalAlpha = this.active(block) || !block.registered ? 1 : 0.25;
+      const pending = block.worst_status === '待对号';
+      if (pending) ctx.setLineDash([4 / z, 3 / z]);
+      fill(
+        this.paths.get(block).path,
+        theme.buildings[block.worst_status] || theme.unregistered,
+        pending ? 1.6 : 1
+      );
+      if (pending) ctx.setLineDash([]);
+    }
+
+    // 0. Subtle surrounding connector roads (backdrop.context_roads) beneath official roads
+    if (this.contextRoads.length) {
+      ctx.globalAlpha = isNight ? 0.55 : 0.72;
+      ctx.strokeStyle = theme.contextRoad;
+      ctx.lineWidth = clamp(2.0 * z, 0.9, 3.0) / z;
+      for (const road of this.contextRoads) {
+        ctx.stroke(road.path);
+      }
+    }
+
+    // 1. Faded minor roads when "只看主要道路" is enabled
+    if (this.primaryOnly) {
+      for (const road of this.lines) {
+        const meta = this.paths.get(road);
+        if (meta.tier === 'primary') continue;
+        ctx.globalAlpha = this.active(road) ? (isNight ? 0.17 : 0.21) : 0.07;
+        ctx.strokeStyle = rColors.uncovered;
+        ctx.lineWidth = clamp(1.35 * z, 0.75, 2.0) / z;
+        ctx.stroke(meta.path);
+      }
+    }
+
+    const visibleRoads = this.primaryOnly
+      ? this.lines.filter(r => this.paths.get(r).tier === 'primary')
+      : this.lines;
+
+    // 2. Road casing + full-road uncovered gray baseline
+    for (const casing of [true, false]) {
+      for (const road of visibleRoads) {
+        const meta = this.paths.get(road);
+        const extension = road.scope === 'context_extension' || !road.primary_in_csv;
+        const w = this.roadWidth(meta.tier) * (extension ? 0.72 : 1);
+        ctx.globalAlpha = (this.active(road) ? 1 : 0.23) * (extension ? 0.64 : 1);
+        ctx.strokeStyle = casing ? theme.casing : rColors.uncovered;
+        ctx.lineWidth = (w + (casing ? 1.8 : 0)) / z;
+        ctx.stroke(meta.path);
+      }
+    }
+
+    // 3. Per-span 5-tier rating sub-polylines (+ subtle luminous halo in night mode)
+    for (const road of visibleRoads) {
+      const meta = this.paths.get(road);
+      const { drawSpans } = this.getRoadModeData(road, this.timeMode);
+      if (!drawSpans.length) continue;
+      const extension = road.scope === 'context_extension' || !road.primary_in_csv;
+      const spanW = (this.roadWidth(meta.tier) + 1.8) * (extension ? 0.74 : 1);
+      const alpha = (this.active(road) ? 1 : 0.24) * (extension ? 0.68 : 1);
+
+      if (isNight) {
+        for (const span of drawSpans) {
+          ctx.globalAlpha = alpha * 0.28;
+          ctx.strokeStyle = rColors[span.rating] || rColors.uncovered;
+          ctx.lineWidth = (spanW + 4.8) / z;
+          ctx.stroke(span.path);
+        }
+      }
+      for (const span of drawSpans) {
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = theme.casing;
+        ctx.lineWidth = (spanW + 1.8) / z;
+        ctx.stroke(span.path);
+      }
+      for (const span of drawSpans) {
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = rColors[span.rating] || rColors.uncovered;
+        ctx.lineWidth = spanW / z;
+        ctx.stroke(span.path);
+      }
+    }
+
+    // 4. Non-registered recorded tracks (road: null, length >= 15 m)
+    const visibleTracks = this.offroadTracks.filter(
+      track => this.timeMode === 'all' || track.time_of_day === this.timeMode
+    );
+    if (visibleTracks.length) {
+      const trackW = clamp(3.6 * z, 1.8, 6.2);
+      for (const track of visibleTracks) {
+        const isActive = !this.district || track.districts.includes(this.district);
+        const isCorridor = track.totalLen >= 120;
+        const alpha = (isActive ? 1 : 0.24) * (this.primaryOnly && !isCorridor ? 0.28 : 1);
+        const color = rColors[track.rating] || rColors.uncovered;
+        if (isNight) {
+          ctx.globalAlpha = alpha * 0.22;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = (trackW + 4.4) / z;
+          ctx.stroke(track.path);
+        }
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = theme.casing;
+        ctx.lineWidth = (trackW + 1.8) / z;
+        ctx.stroke(track.path);
+        ctx.setLineDash([10 / z, 5 / z]);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = trackW / z;
+        ctx.stroke(track.path);
+        ctx.setLineDash([]);
+      }
+    }
+
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    this.drawLabels(ctx, theme);
+    if (this.priority) {
+      ctx.fillStyle = theme.priorityVeil;
+      ctx.fillRect(0, 0, this.w, this.h);
+    }
+    ctx.resetTransform();
+    const metres = [2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1].find(n => n * z <= 94);
+    this.scale.style.width = `${metres * z}px`;
+    this.scale.textContent = `${metres} m`;
+  }
+
+  drawLabels(ctx, theme) {
+    const slots = [], seen = new Set();
+    ctx.font = this.z < 0.55 ? 'bold 13px system-ui' : '12px system-ui';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = theme.labelHalo;
+    const text = (name, center, color) => {
+      if (!name || seen.has(name)) return;
+      const [x, y] = this.screen(center), w = ctx.measureText(name).width / 2 + 6;
+      if (x < w || x > this.w - w || y < 15 || y > this.h - 15) return;
+      if (slots.some(s => Math.abs(x - s.x) < w + s.w && Math.abs(y - s.y) < 22)) return;
+      slots.push({ x, y, w });
+      seen.add(name);
+      ctx.fillStyle = color;
+      ctx.strokeText(name, x, y);
+      ctx.fillText(name, x, y);
+    };
+    if (this.z < 0.55) {
+      for (const district of this.districts) {
+        if (district.bbox) text(district.name, midpoint(district.bbox), theme.labelDistrict);
+      }
+    } else {
+      for (let i = this.lines.length - 1; i >= 0; i--) {
+        const road = this.lines[i];
+        const meta = this.paths.get(road);
+        if (this.primaryOnly && meta.tier !== 'primary') continue;
+        if (this.active(road) && road.name !== '未命名') {
+          text(road.name, road.xy[Math.floor(road.xy.length / 2)], theme.labelRoad);
+        }
+      }
+      for (const track of this.offroadTracks) {
+        if (track.totalLen < 120) continue;
+        if (this.timeMode !== 'all' && track.time_of_day !== this.timeMode) continue;
+        if (this.district && !track.districts.includes(this.district)) continue;
+        const midPt = track.points[Math.floor(track.points.length / 2)];
+        text(track.shortLabel, midPt, theme.labelRoad);
+      }
+      for (const block of this.blocks) {
+        if (!block.registered || !this.active(block)) continue;
+        const name = this.z < 1.4 ? block.building_ids.join(' / ') : this.index[block.building_ids[0]].name;
+        text(name, block.center, theme.labelBuilding);
+      }
+      for (const lake of this.layers[2].shapes) text(lake.name, midpoint(lake.box), theme.labelWater);
+    }
+  }
+
+  drawOverlay(time) {
+    const ctx = this.overlay, z = this.z;
+    const isNight = this.timeMode === 'night';
+    const theme = isNight ? THEMES.night : THEMES.day;
+    const pulse = (1 + Math.sin(time / 290)) / 2;
+    this.prepare(ctx);
+    const stroke = (path, color, width) => {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width / z;
+      ctx.stroke(path);
+    };
+    if (this.priority) {
+      stroke(this.highlight, isNight ? 'rgba(248,113,113,.36)' : 'rgba(255,90,77,.3)', 4 + 4 * pulse);
+      stroke(this.highlight, isNight ? '#f87171' : '#eb4238', 1.8 + pulse);
+    }
+    if (this.selected) {
+      stroke(this.selected.path, theme.selectHalo, 7.5);
+      stroke(this.selected.path, theme.selectStroke, time < this.flash ? 2.2 + 3 * pulse : 3.2);
+      if (this.hitMarker) {
+        for (const [size, color] of [[8, theme.selectHalo], [5, theme.selectStroke]]) {
+          ctx.beginPath();
+          ctx.arc(...this.hitMarker, size / z, 0, Math.PI * 2);
+          ctx.fillStyle = color;
+          ctx.fill();
+        }
+      }
+    }
+    for (const { path, points, moving } of this.track) {
+      stroke(path, isNight ? '#07111f' : '#fff', 10);
+      stroke(path, isNight ? '#2563eb' : '#394dc1', 7);
+      if (!moving) continue;
+      ctx.setLineDash([18 / z, 36 / z]);
+      ctx.lineDashOffset = -((time / 23) % 54) / z;
+      stroke(path, isNight ? '#60a5fa' : '#548eff', 6);
+      ctx.setLineDash([]);
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.8 / z;
+      arrows(ctx, points, z);
+    }
+    if (this.cursor) {
+      for (const [size, color] of [[13 + 7 * pulse, '#4569ff55'], [9, '#fff'], [6, '#214ce3']]) {
+        ctx.beginPath();
+        ctx.arc(...this.cursor, size / z, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+    }
+    if (this.cameraPose) {
+      const [cx, cy] = this.cameraPose.xy;
+      const yawDeg = Number.isFinite(this.cameraPose.yaw_deg) ? this.cameraPose.yaw_deg : 0;
+      const fovDeg = Number.isFinite(this.cameraPose.fov_deg) ? clamp(this.cameraPose.fov_deg, 20, 120) : 68;
+      const rad = yawDeg * Math.PI / 180;
+      const half = (fovDeg * 0.5) * Math.PI / 180;
+      const coneLen = Math.min(72, Math.max(24, 28 * z)) / z;
+      const coneFill = isNight ? 'rgba(251, 191, 36, 0.27)' : 'rgba(234, 88, 12, 0.23)';
+      const coneEdge = isNight ? 'rgba(251, 191, 36, 0.90)' : 'rgba(217, 70, 12, 0.85)';
+      const dotCore = isNight ? '#fbbf24' : '#ea580c';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, coneLen, rad - half, rad + half);
+      ctx.closePath();
+      ctx.fillStyle = coneFill;
+      ctx.fill();
+      ctx.strokeStyle = coneEdge;
+      ctx.lineWidth = 1.6 / z;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(rad) * coneLen * 0.92, cy + Math.sin(rad) * coneLen * 0.92);
+      ctx.strokeStyle = coneEdge;
+      ctx.setLineDash([4 / z, 4 / z]);
+      ctx.lineWidth = 1.2 / z;
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      for (const [size, color] of [
+        [14 + 6 * pulse, isNight ? 'rgba(251, 191, 36, 0.28)' : 'rgba(234, 88, 12, 0.25)'],
+        [8.5, '#ffffff'],
+        [5.5, dotCore],
+      ]) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, size / z, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+      }
+    }
+  }
+
+  pickDetail(position, touch) {
+    const point = this.world(position);
+    for (let i = this.blocks.length - 1; i >= 0; i--) {
+      const block = this.blocks[i], { path, box } = this.paths.get(block);
+      if (block.registered && inside(point, box) && this.base.isPointInPath(path, ...point, 'evenodd')) {
+        return { item: block, hitInfo: null, worldPoint: null };
+      }
+    }
+    const radius = (touch ? 13 : 6.5) / this.z;
+    const findRoad = filterFn => {
+      let best = radius, hit = null;
+      for (const road of this.lines) {
+        const meta = this.paths.get(road);
+        if (filterFn && !filterFn(meta)) continue;
+        if (!inside(point, meta.box, best)) continue;
+        const d = distance(point, road.xy);
+        if (d <= best) { best = d; hit = road; }
+      }
+      return hit;
+    };
+    let hit = this.primaryOnly
+      ? (findRoad(m => m.tier === 'primary') || findRoad(m => m.tier !== 'primary'))
+      : findRoad(null);
+    if (!hit) {
+      let best = radius, bestTrack = null;
+      for (const track of this.offroadTracks) {
+        if (this.timeMode !== 'all' && track.time_of_day !== this.timeMode) continue;
+        if (!inside(point, track.box, best)) continue;
+        const d = distance(point, track.points);
+        if (d <= best) { best = d; bestTrack = track; }
+      }
+      if (!bestTrack) return { item: null, hitInfo: null, worldPoint: null };
+      const u = projectToPolyline(point, bestTrack.points, bestTrack.cum, bestTrack.totalLen);
+      const ptSlice = slicePolyline(
+        bestTrack.points, Math.max(0, u - 1e-4), Math.min(1, u + 1e-4),
+        bestTrack.cum, bestTrack.totalLen
+      );
+      return {
+        item: {
+          kind: 'route_track',
+          route: bestTrack.route,
+          segment: bestTrack.segment,
+          t: bestTrack.t,
+          shortLabel: bestTrack.shortLabel,
+        },
+        hitInfo: { rating: bestTrack.rating, timeMode: this.timeMode, isTrack: true },
+        worldPoint: ptSlice[0] || point,
+      };
+    }
+
+    const meta = this.paths.get(hit);
+    const u = projectToPolyline(point, hit.xy, meta.cum, meta.totalLen);
+    const { spans } = this.getRoadModeData(hit, this.timeMode);
+    const span = spans.find(s => u >= s.u0 - 1e-3 && u <= s.u1 + 1e-3) || null;
+    const ptSlice = slicePolyline(hit.xy, Math.max(0, u - 1e-4), Math.min(1, u + 1e-4), meta.cum, meta.totalLen);
+    const projPoint = ptSlice[0] || point;
+    return {
+      item: hit,
+      hitInfo: { u, span, rating: span ? span.rating : 'uncovered', timeMode: this.timeMode },
+      worldPoint: projPoint,
+    };
+  }
+
+  hover(point) {
+    const { item: hit, hitInfo } = this.pickDetail(point, false);
+    const tip = this.tooltip;
+    tip.hidden = !hit;
+    this.canvas.style.cursor = hit ? 'pointer' : 'grab';
+    if (!hit) return;
+    if (hit.kind === 'route_track') {
+      const rateText = RATING_LABEL[hitInfo?.rating || 'uncovered'];
+      tip.textContent = `${hit.shortLabel || hit.route.title} · 非登记实拍轨迹 · 此处：${rateText}`;
+    } else if (hit.segment_key) {
+      const tierText = ROAD_TIER_LABEL[inferRoadTier(hit)];
+      const rateText = RATING_LABEL[hitInfo?.rating || 'uncovered'];
+      tip.textContent = `${hit.name} · ${tierText} · 此处：${rateText}`;
+    } else {
+      tip.textContent = hit.building_ids.map(id => {
+        const r = getCoverageForTime(this.bundle.building_coverage?.[id], this.timeMode).best_rating;
+        return `${id} ${this.index[id].name}（${RATING_LABEL[r]}）`;
+      }).join(' / ');
+    }
+    tip.style.left = `${Math.max(4, Math.min(point[0] + 14, this.w - tip.offsetWidth - 6))}px`;
+    tip.style.top = `${Math.max(4, point[1] - tip.offsetHeight - 12)}px`;
+  }
+
+  bind(onPick) {
+    const canvas = this.canvas, fingers = new Map();
+    const pos = e => {
+      const rect = canvas.getBoundingClientRect();
+      return [e.clientX - rect.left, e.clientY - rect.top];
+    };
+    const span = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    let tap;
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault();
+      const delta = e.deltaY * (e.deltaMode ? 16 : 1);
+      this.zoom(Math.exp(clamp(-delta * 0.002, -1, 1)), pos(e));
+    }, { passive: false });
+    canvas.onpointerdown = e => {
+      if (e.button !== 0 || fingers.size >= 2) return;
+      this.tooltip.hidden = true;
+      canvas.setPointerCapture(e.pointerId);
+      fingers.set(e.pointerId, pos(e));
+      tap = fingers.size === 1 ? pos(e) : null;
+      canvas.style.cursor = 'grabbing';
+    };
+    canvas.onpointermove = e => {
+      const a = fingers.get(e.pointerId), b = pos(e);
+      if (!a) {
+        if (!fingers.size && e.pointerType === 'mouse') this.hover(b);
+        return;
+      }
+      if (tap && span(tap, b) < 5) return;
+      tap = null;
+      fingers.set(e.pointerId, b);
+      const other = [...fingers.values()].find(p => p !== b);
+      if (other) {
+        this.zoom(span(b, other) / Math.max(1, span(a, other)), midpoint([...a, ...other]), midpoint([...b, ...other]));
+      } else this.zoom(1, a, b);
+    };
+    canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = e => {
+      if (!fingers.delete(e.pointerId)) return;
+      if (tap && e.type === 'pointerup') {
+        const picked = this.pickDetail(pos(e), e.pointerType !== 'mouse');
+        onPick(picked.item, false, false, picked.hitInfo, picked.worldPoint);
+      }
+      tap = null;
+      canvas.style.cursor = 'grab';
+    };
+    canvas.onpointerleave = () => { this.tooltip.hidden = true; };
+    canvas.onkeydown = e => {
+      const moves = { ArrowUp: [0, 60], ArrowDown: [0, -60], ArrowLeft: [60, 0], ArrowRight: [-60, 0] };
+      if (moves[e.key]) this.zoom(1, [0, 0], moves[e.key]);
+      else if (['+', '=', '-'].includes(e.key)) this.zoom(e.key === '-' ? 0.7 : 1.4);
+      else return;
+      e.preventDefault();
+    };
+  }
+}

@@ -1,0 +1,1354 @@
+{
+  "schema_version": 1,
+  "video_id": "vid-202612-qln-heyuan-01",
+  "title": "2026-12-26 · 启林南 · 荷园饭堂一至三楼与外景",
+  "captured_month": "2026-12",
+  "duration_sec": 921.9,
+  "districts": [
+    "qilin_south"
+  ],
+  "capture_mode": "walk",
+  "time_of_day": "day",
+  "overall_quality": "day_clear",
+  "review_status": "unverified",
+  "gps_anchor_note": "起点单点定位仅用于本机候选片区提示，不含原始经纬度；路线须按沿途地标、道路段与时间锚点校准。",
+  "segments": [
+    {
+      "seg_idx": 0,
+      "t_start": 0.0,
+      "t_end": 10.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "front",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "自荷园饭堂门前铺装广场仰拍正立面并经防风透明门帘步入一楼大厅，可见弧形挑檐、通高灰色圆柱、格栅玻璃幕墙及“荷园”立体字样。",
+      "observations": [
+        {
+          "category": "building_mass",
+          "detail": "多层大跨度建筑立面以深灰框分格玻璃幕墙为主体，顶部挑出宽幅弧形屋檐并由多根通高灰色圆柱承托",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 0.0
+        },
+        {
+          "category": "entrance",
+          "detail": "门前设平坦大块浅灰铺装广场与玻璃雨棚，入口垂挂半透明塑胶防风门帘，两侧摆置方形石质花槽",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 5.0
+        },
+        {
+          "category": "signage",
+          "detail": "入口雨棚上方幕墙正中固定“荷园”金色立体字样",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 0.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 0.0,
+          "xy": [
+            974.0,
+            323.0
+          ],
+          "label": "荷园饭堂正门广场仰视立面起点",
+          "certainty": "estimated",
+          "rating": "excellent",
+          "scenery_note": "完整展示弧形大挑檐、通高灰色圆柱、分格玻璃幕墙及雨棚上方“荷园”字样"
+        },
+        {
+          "t_sec": 5.0,
+          "xy": [
+            971.0,
+            326.0
+          ],
+          "label": "荷园饭堂正门玻璃雨棚与门帘前",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "浅灰广场铺砖平整，入口垂挂透明门帘，两侧配花槽绿植"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 1,
+      "t_start": 10.0,
+      "t_end": 90.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "inside",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "荷园饭堂一楼室内巡览：经正门大厅仰望多层中庭井字梁顶棚与中央双跑分叉主楼梯，绕行左右两翼采光幕墙就餐区与固定取餐档口，末尾经玻璃双开门走出。",
+      "observations": [
+        {
+          "category": "building_mass",
+          "detail": "一楼中央设贯通多层的共享中庭，顶部为现浇混凝土井字梁格顶棚，二三层回廊沿中庭边设玻璃与金属栏杆",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 20.0
+        },
+        {
+          "category": "elevation",
+          "detail": "中庭正面布置对称双跑分叉主楼梯，白色瓷砖踏步配浅粉红内侧腰墙，楼梯底面嵌暖黄筒灯",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 15.0
+        },
+        {
+          "category": "road_surface",
+          "detail": "一楼大厅通铺浅灰方形防滑地砖，主通道宽敞平坦并夹带细条纹防滑砖带",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 30.0
+        },
+        {
+          "category": "material",
+          "detail": "一楼外墙侧布置通高黑框分格玻璃幕墙采光面，白漆方柱附设红色消防栓管线，沿窗排列固定长桌与浅绿座椅",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 45.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "档口前设低矮浅木色花池隔断及不锈钢排队栏杆，一楼两侧档口立面与菜牌属易变商业布置，此处不作逐项抄录",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "temp",
+          "t_sec": 35.0
+        },
+        {
+          "category": "entrance",
+          "detail": "一楼另一翼端部设侧向玻璃双开门与防风门帘，门框内侧可见绿色疏散指示灯及不锈钢设备柜",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 85.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 20.0,
+          "xy": [
+            956.0,
+            344.0
+          ],
+          "label": "一楼中庭仰望井字梁顶棚与主楼梯",
+          "certainty": "estimated",
+          "rating": "excellent",
+          "scenery_note": "对称双跑楼梯、浅粉腰墙与顶部混凝土井字梁格结构清晰完整"
+        },
+        {
+          "t_sec": 45.0,
+          "xy": [
+            936.0,
+            344.0
+          ],
+          "label": "一楼临窗采光就餐区（内望外）",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "通高分格玻璃幕墙透入室外绿树日光，室内整齐布置长条餐桌"
+        },
+        {
+          "t_sec": 80.0,
+          "xy": [
+            976.0,
+            352.0
+          ],
+          "label": "一楼另一翼采光角与侧出口",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "高窗采光充足，通向防风门帘及玻璃双开侧门"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 2,
+      "t_start": 90.0,
+      "t_end": 115.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "front",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "自荷园饭堂侧门走出至巨型圆柱雨棚下的铺装台地，远望东侧林荫道路与坡地停放区，转角见不锈钢横杆护栏与室外踏步，回望青绿色瓷砖外立面与“荷园食堂”玻璃雨棚次入口。",
+      "observations": [
+        {
+          "category": "entrance",
+          "detail": "出口外为高出台地广场，两根通高浅灰圆柱承托悬挑檐口，转角设三道横杆不锈钢护栏与下行踏步",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 100.0
+        },
+        {
+          "category": "material",
+          "detail": "侧翼外立面满贴青绿色小方砖并配深框分格玻璃窗，墙体与挑檐构件几何转折清晰",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 105.0
+        },
+        {
+          "category": "signage",
+          "detail": "绿砖墙面次入口玻璃雨棚上方固定“荷园食堂”金色字样，门前对称摆放石槽苏铁盆栽",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 110.0
+        },
+        {
+          "category": "greenery",
+          "detail": "台地边缘外侧道路旁种植成排乔木与灌木绿篱，远坡可见校园高压铁塔与停放机动车",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 95.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 95.0,
+          "xy": [
+            993.0,
+            352.0
+          ],
+          "label": "荷园饭堂柱廊台地东望道路坡地",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "两根灰色圆柱夹景望向东侧林荫路与坡地绿化，台地边设临时警示锥"
+        },
+        {
+          "t_sec": 110.0,
+          "xy": [
+            988.0,
+            338.0
+          ],
+          "label": "青绿瓷砖立面「荷园食堂」次入口",
+          "certainty": "estimated",
+          "rating": "excellent",
+          "scenery_note": "清晰记录青绿色瓷砖外墙、玻璃雨棚、“荷园食堂”字样及两侧苏铁花槽"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 3,
+      "t_start": 115.0,
+      "t_end": 145.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "inside",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "由次入口防风门帘与玻璃双开门重返荷园饭堂一楼，经过白底宣传文化墙与绿植槽，绕过档口队列与浅木色矮隔断回到中央楼梯底部。",
+      "observations": [
+        {
+          "category": "entrance",
+          "detail": "次入口为防风门帘与带彩条防撞带的无框玻璃双开门，进门直对大面积白色内墙与条形灯带照明",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 120.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "文化墙下方沿墙摆放黑框盆栽绿植槽及少量临时就餐桌椅，转角档口招牌与红带伸缩护栏属易变布置",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "temp",
+          "t_sec": 130.0
+        },
+        {
+          "category": "elevation",
+          "detail": "绕行后重回一楼大厅中央主楼梯口，白色踏步边带与浅粉红内侧斜板清晰可见",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 145.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 125.0,
+          "xy": [
+            974.0,
+            344.0
+          ],
+          "label": "一楼次入口内侧文化展示墙",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "白墙整洁并设灯光装饰板与矮绿植槽，与主大厅动线相连"
+        },
+        {
+          "t_sec": 145.0,
+          "xy": [
+            954.0,
+            346.0
+          ],
+          "label": "一楼中央主楼梯起步口",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "白色瓷砖楼梯起步平缓，紧邻矮花池隔断与通往二楼的动线"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 4,
+      "t_start": 145.0,
+      "t_end": 170.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "inside",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "沿荷园饭堂中央双跑主楼梯自一楼登至二楼，经中段方形瓷砖休息平台与两根承重方柱，内侧浅粉红斜腰墙保留校园线稿装饰图案。",
+      "observations": [
+        {
+          "category": "elevation",
+          "detail": "一至二楼双跑楼梯均铺浅米白防滑瓷砖踏步配深褐色防踢脚收边条，中段休息平台由双承重方柱围合",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 155.0
+        },
+        {
+          "category": "material",
+          "detail": "上行梯段内侧浅粉红饰面腰墙绘有简笔校园牌坊与花卉线稿，顶部深色石材压顶",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 165.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 155.0,
+          "xy": [
+            952.0,
+            348.0
+          ],
+          "label": "中央楼梯一至二楼中间平台",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "米黄方砖平台两侧设白色方柱，墙挂宣传展板属临时布置"
+        },
+        {
+          "t_sec": 165.0,
+          "xy": [
+            950.0,
+            350.0
+          ],
+          "label": "一至二楼上段梯面与线稿腰墙",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "浅粉红楼梯腰墙带校园线稿装饰，梯顶直通二楼宽阔就餐大厅"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 5,
+      "t_start": 170.0,
+      "t_end": 295.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "inside",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "荷园饭堂二楼整层环线巡览：先后经过两侧大跨度采光就餐大厅、百叶高窗与后勤门廊、线性不锈钢自选取餐长廊及对向大厅，最终返回中庭楼梯口临幕墙平台。",
+      "observations": [
+        {
+          "category": "building_mass",
+          "detail": "二楼为大柱网开放式就餐空间，顶棚裸露浅灰蓝色梁体、消防管线及成排吊扇与条形LED灯具",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 175.0
+        },
+        {
+          "category": "material",
+          "detail": "外周墙面开连续大面积铝框分格窗并配横百叶窗帘，室内采光充足，角落与边墙设多扇浅色后勤门及百叶窗",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 190.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "中部长廊连续布置不锈钢台面取餐窗口与白框挡罩，上部商用灯箱菜牌与窗口编号属易变商业信息，仅记结构框架",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "temp",
+          "t_sec": 220.0
+        },
+        {
+          "category": "road_surface",
+          "detail": "二楼通铺浅灰光面方形地砖并设条纹防滑引导带，中庭通道边见红色导视地面标带及低矮木纹花槽隔断",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 285.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "二楼中庭楼梯口正对通高分格玻璃幕墙，可清晰透见外侧相邻多层楼栋立面与绿化树冠",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 295.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 175.0,
+          "xy": [
+            936.0,
+            344.0
+          ],
+          "label": "二楼西翼临窗大跨度就餐区",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "两侧大面积格栅窗与百叶帘引入日光，长桌浅绿椅成行排布"
+        },
+        {
+          "t_sec": 225.0,
+          "xy": [
+            952.0,
+            356.0
+          ],
+          "label": "二楼中部不锈钢线性取餐长廊",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "白色方柱与长排不锈钢取餐台形成主轴通道，另一侧联通采光厅"
+        },
+        {
+          "t_sec": 270.0,
+          "xy": [
+            972.0,
+            348.0
+          ],
+          "label": "二楼东翼就餐大厅与消火栓柱位",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "露梁吊扇顶棚、红框消火栓及大窗采光层次分明"
+        },
+        {
+          "t_sec": 295.0,
+          "xy": [
+            952.0,
+            346.0
+          ],
+          "label": "二楼中庭楼梯平台回望通高幕墙",
+          "certainty": "estimated",
+          "rating": "excellent",
+          "scenery_note": "玻璃护栏俯瞰中庭，通高幕墙外可见对面多层宿舍立面"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 6,
+      "t_start": 295.0,
+      "t_end": 350.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "inside",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "QN-016",
+          "name": "启林南学生宿舍40栋",
+          "side": "front",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "沿中庭主楼梯自二楼上行至三楼：楼梯紧邻通高分格玻璃幕墙并可外望相邻宿舍楼，经米黄方砖转换平台仰望混凝土井字梁顶棚与三楼透明门帘玻璃隔墙后步入三楼。",
+      "observations": [
+        {
+          "category": "elevation",
+          "detail": "二至三楼楼梯设不锈钢多横杆扶手与中庭夹胶玻璃栏板，踏步维持浅米白瓷砖与深色边带做法",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 300.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "转换平台抬头可见中庭高大现浇井字梁格屋盖，三楼就餐大厅以大面积固定玻璃墙与楼梯间分隔",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 335.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "隔通高分格玻璃幕墙可见相邻浅灰多层学生宿舍楼外立面阳台格栅，结合底图位置推断为40栋",
+          "certainty": "estimated",
+          "basis": "visual_estimate",
+          "permanence": "permanent"
+        },
+        {
+          "category": "signage",
+          "detail": "平台边缘集中摆放多块易拉宝宣传展牌，属易变商业广告，不抄录价格与菜品细字",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "temp",
+          "t_sec": 315.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 300.0,
+          "xy": [
+            950.0,
+            344.0
+          ],
+          "label": "二至三楼楼梯中段临幕墙外望",
+          "certainty": "estimated",
+          "rating": "excellent",
+          "scenery_note": "玻璃护栏、不锈钢扶手与通高幕墙构图立体，窗外见宿舍立面"
+        },
+        {
+          "t_sec": 335.0,
+          "xy": [
+            950.0,
+            348.0
+          ],
+          "label": "三楼入口前转换平台仰视井字梁",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "可见三楼玻璃隔墙、透明防风门帘与顶部混凝土井字梁屋盖"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 7,
+      "t_start": 350.0,
+      "t_end": 485.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "inside",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "荷园饭堂三楼整层环线巡览：经入口卡座区、称重岛台与主取餐长廊，进入木格栅圆窗与水墨竹景装饰的中式风格就餐厅，再经次翼取餐廊、蓝灰窗帘采光区到达灰砖贴面餐具回收处与侧楼梯门。",
+      "observations": [
+        {
+          "category": "roadside_facility",
+          "detail": "三楼入口侧配置软包卡座区与带玻璃防尘罩的浅木色自助岛台，中段长廊排列照明灯箱式固定档口结构（商用字样不逐一抄录）",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "temp",
+          "t_sec": 365.0
+        },
+        {
+          "category": "material",
+          "detail": "三楼主要就餐区采用浅木色方格栅隔断、月洞圆窗及水墨竹景白墙柱饰面，配仿纸灯笼吊灯与木质桌椅",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 405.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "三楼外围设大跨度铝框采光窗配蓝灰色竖向窗帘，顶棚裸露喷漆钢/混凝土梁与吊扇，内墙嵌红色消火栓箱",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 440.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "三楼端部设灰色仿文化砖贴面的固定餐具回收台，相邻通道地面贴绿色疏散箭头指向侧边楼梯间出口",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 475.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 355.0,
+          "xy": [
+            954.0,
+            346.0
+          ],
+          "label": "三楼入口走廊与卡座就餐区",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "白色钢管扶手俯望中庭井道，内侧连接软包卡座及自助岛台"
+        },
+        {
+          "t_sec": 380.0,
+          "xy": [
+            950.0,
+            358.0
+          ],
+          "label": "三楼线性档口取餐主长廊",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "浅灰通铺地砖宽敞明亮，两侧分置就餐桌与连续取餐台面"
+        },
+        {
+          "t_sec": 445.0,
+          "xy": [
+            936.0,
+            348.0
+          ],
+          "label": "三楼木格栅与圆窗装修就餐厅",
+          "certainty": "estimated",
+          "rating": "excellent",
+          "scenery_note": "浅木格栅架、吊灯、蓝灰窗帘及外窗绿意构成三楼标志性室内空间"
+        },
+        {
+          "t_sec": 475.0,
+          "xy": [
+            966.0,
+            358.0
+          ],
+          "label": "三楼灰砖餐具回收处与疏散通道",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "灰砖贴面回收台规整醒目，地面绿箭头导引往侧楼梯出口"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 8,
+      "t_start": 485.0,
+      "t_end": 555.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "inside",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "QN-016",
+          "name": "启林南学生宿舍40栋",
+          "side": "front",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "自三楼侧门步入贴窗楼梯间上行至上层办公/科研门厅平台：墙面挂蓝色展板与铭牌，拉丝金属把手玻璃门分隔内部空间；自大窗向下俯瞰室外大台阶、巨型圆柱及对面宿舍楼，随后原路下行返三楼。",
+      "observations": [
+        {
+          "category": "elevation",
+          "detail": "侧边楼梯间为窄幅白色瓷砖踏步配深色踢脚收边及金属管栏杆，外侧设大面积分格玻璃窗采光",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 490.0
+        },
+        {
+          "category": "entrance",
+          "detail": "上层楼梯平台端头设玻璃双开门配不锈钢长拉手，邻墙密集悬挂金属铭牌（不逐一抄录具体单位与人名）",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 510.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "自楼梯间高窗向下俯瞰，清晰可见两根通高浅灰圆柱、室外大尺度连续石阶与对侧多层宿舍楼底部",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 540.0
+        },
+        {
+          "category": "signage",
+          "detail": "楼梯间墙面设有蓝色科研宣传展板（含人物合影），不作肖像或文字逐条摘录",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "temp",
+          "t_sec": 500.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 510.0,
+          "xy": [
+            966.0,
+            364.0
+          ],
+          "label": "侧楼梯间上层平台与玻璃门厅",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "明快大窗外望相邻多层建筑，平台墙面布设铭牌与金属扶手"
+        },
+        {
+          "t_sec": 540.0,
+          "xy": [
+            966.0,
+            362.0
+          ],
+          "label": "侧楼梯高窗俯瞰室外大台阶与圆柱",
+          "certainty": "estimated",
+          "rating": "excellent",
+          "scenery_note": "直观呈现建筑外柱比例及与对侧宿舍广场间的高差台阶关系"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 9,
+      "t_start": 555.0,
+      "t_end": 615.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "inside",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "由三楼侧楼梯门返至三楼大厅后，经中央中庭主楼梯逐层下行至二楼俯瞰一楼正门入口大厅与售卖区，最终下抵一楼大厅穿防风门帘出门。",
+      "observations": [
+        {
+          "category": "elevation",
+          "detail": "从三楼向下俯视中央楼梯井道，金属与玻璃栏板围绕挑空，梯级边缘贴黄黑警示胶带",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 575.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "二楼回廊栏杆处向下清晰俯瞰一楼正门大厅：高大玻璃幕墙、红底“荷园”门头横幅、门侧自动售货机列与中庭方柱",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 590.0
+        },
+        {
+          "category": "road_surface",
+          "detail": "下抵一楼大厅经条纹防滑砖主道通向透明玻璃双开门及塑胶门帘出口",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 615.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 590.0,
+          "xy": [
+            952.0,
+            344.0
+          ],
+          "label": "二楼回廊俯瞰一楼正门大厅全景",
+          "certainty": "estimated",
+          "rating": "excellent",
+          "scenery_note": "完整框取一楼正门幕墙、入口雨棚内侧、两侧机具与大柱网空间"
+        },
+        {
+          "t_sec": 605.0,
+          "xy": [
+            954.0,
+            346.0
+          ],
+          "label": "二至一楼双跑主楼梯下行段",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "浅粉腰墙与宽阔白色踏步清晰展示主垂直交通尺度"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 10,
+      "t_start": 615.0,
+      "t_end": 645.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "QN-016",
+          "name": "启林南学生宿舍40栋",
+          "side": "front",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "走出荷园饭堂门前浅灰石材广场，正对通往启林南40栋的宽大连续米色瓷砖台阶；沿广场边缘经绿色宣传栏、不锈钢栏杆与金属盖板排水沟西行至草坡步道转角，见红色室外消火栓与荷园青绿墙角。",
+      "observations": [
+        {
+          "category": "elevation",
+          "detail": "荷园门前广场与南侧40栋前通道之间存在显著高差，由一段宽幅连续米黄瓷砖大台阶衔接，边缘设截水明沟与金属格栅",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 620.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "广场转角设深棕色金属框架双面宣传栏与不锈钢三横杆护栏，草坡边立红色地面室外消火栓",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 640.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "对面为多层启林南学生宿舍40栋底部连廊与阳台立面，右侧荷园西端角部可见通高灰色圆柱与青绿色瓷砖外墙",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 625.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 620.0,
+          "xy": [
+            966.0,
+            320.0
+          ],
+          "label": "荷园正门广场直望40栋宽台阶",
+          "certainty": "estimated",
+          "rating": "excellent",
+          "scenery_note": "广场石材平整，连续大台阶与40栋红幅底层立面高差关系一目了然"
+        },
+        {
+          "t_sec": 640.0,
+          "xy": [
+            936.0,
+            320.0
+          ],
+          "label": "西侧草坡转角消火栓与排水沟",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "红色消火栓与土坡下混凝土环道清晰指示西侧绕行入口"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 11,
+      "t_start": 645.0,
+      "t_end": 720.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "excellent",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "QN-005",
+          "name": "真维斯学生活动中心",
+          "side": "front",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "沿荷园饭堂西侧草坡下行切入贴墙混凝土弧形环道北行，完整绕拍荷园标志性弧面玻璃幕墙圆形餐厅、土黄抹灰圆基座、成排空调外机框架与青绿墙体；前方清晰显现真维斯学生活动中心白色柱廊大屋架。",
+      "observations": [
+        {
+          "category": "building_mass",
+          "detail": "荷园西侧突出多层圆柱形玻璃幕墙餐厅（圆形餐厅），底部为土黄色抹灰圆弧基座与灰白小瓷砖腰线，紧邻贴挂多列白框空调外机的青绿色方体翼部",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 695.0
+        },
+        {
+          "category": "road_surface",
+          "detail": "草坡脚下修筑窄幅弧形水泥混凝土环道贴绕圆形餐厅北行，外缘设浅排水边沟，坡面局部留有踩踏土径",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 700.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "沿环道北望前方为真维斯学生活动中心高大白色圆柱列与通透大挑空框架屋顶",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 705.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "圆形餐厅北侧转折处紧贴青绿主楼建有一座白色单层设备小屋及混凝土装卸小平台与短钢梯",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 715.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 650.0,
+          "xy": [
+            915.0,
+            326.0
+          ],
+          "label": "西草坡远观荷园圆形玻璃餐厅与真维斯",
+          "certainty": "estimated",
+          "rating": "excellent",
+          "scenery_note": "同框完整呈现荷园弧面玻璃餐厅、外机列、青绿翼墙及后方真维斯柱廊"
+        },
+        {
+          "t_sec": 700.0,
+          "xy": [
+            914.0,
+            346.0
+          ],
+          "label": "圆形玻璃餐厅弧形水泥环道近景",
+          "certainty": "estimated",
+          "rating": "excellent",
+          "scenery_note": "深色分格弧形幕墙、土黄基座与边沟水泥弯道几何关系极清晰"
+        },
+        {
+          "t_sec": 715.0,
+          "xy": [
+            916.0,
+            364.0
+          ],
+          "label": "荷园西北角白色设备小屋与小台阶",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "交代后勤小屋、钢梯台面与前方真维斯高柱廊的衔接位置"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 12,
+      "t_start": 720.0,
+      "t_end": 815.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "QN-005",
+          "name": "真维斯学生活动中心",
+          "side": "left",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "行至荷园饭堂与真维斯学生活动中心西北夹道处，可见毛石裸露护坡台、挑檐钢架与白色横杆平台栏杆；入内巡看北侧金属围网彩钢棚电瓶车停放区（透望北侧校园道路），再经真维斯弧墙外步道返出。",
+      "observations": [
+        {
+          "category": "elevation",
+          "detail": "荷园与真维斯之间高差显著，水泥平台边缘下方可见裸露毛石填土护坡，上缘设白色多横杆金属护栏",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 730.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "仰拍可见荷园西北角青绿外墙、格栅大挑檐与圆形餐厅屋顶同框，西侧紧邻真维斯多层银灰圆柱列及弧形浅灰外墙",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 735.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "荷园北侧平台搭设波纹钢瓦棚与金属菱形围网电瓶车棚，靠墙为青绿瓷砖及深色百叶通风口，围网外可见北侧通车校园道路",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 770.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "退出车棚踏上真维斯侧白栏高架小道，右望可见真维斯弧形浅灰外墙体量及草坡上成排红色检修井盖",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 810.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 730.0,
+          "xy": [
+            915.0,
+            378.0
+          ],
+          "label": "荷园与真维斯夹道毛石护坡高差",
+          "certainty": "estimated",
+          "rating": "excellent",
+          "scenery_note": "裸露毛石坡面、混凝土台沿、真维斯圆柱列与右方车棚空间关系清楚"
+        },
+        {
+          "t_sec": 770.0,
+          "xy": [
+            926.0,
+            406.0
+          ],
+          "label": "荷园北侧围网车棚透望北侧道路",
+          "certainty": "estimated",
+          "rating": "fair",
+          "scenery_note": "隔菱形铁丝网见北侧通车路与行道树，角部近距离瓷砖与百叶清晰"
+        },
+        {
+          "t_sec": 805.0,
+          "xy": [
+            906.0,
+            382.0
+          ],
+          "label": "真维斯外侧白栏小道与弧形主墙",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "白色金属栏杆沿窄道延伸，前方显露真维斯浅灰弧形外墙"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 13,
+      "t_start": 815.0,
+      "t_end": 865.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "left",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "QN-016",
+          "name": "启林南学生宿舍40栋",
+          "side": "front",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "沿荷园饭堂西侧混凝土环道南返，再次绕过圆形玻璃餐厅，正面前景为启林南学生宿舍40栋多层全景立面；末段沿草坡红土踩踏小径上爬至40栋旁方砖步道与截水明沟。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "返程仍走贴坡水泥混凝土环道并沿边沟折转，草坡斜面留有明显红土踩踏小径直连上部铺砖通道",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 855.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "南向正视启林南学生宿舍40栋长条形多层立面，网格阳台、空调外机与底层红幅均匀分布，前衬高大乔木",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 845.0
+        },
+        {
+          "category": "material",
+          "detail": "上坡后接驳浅米色小方砖人行道及混凝土明沟铸铁雨水篦",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 865.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 835.0,
+          "xy": [
+            914.0,
+            344.0
+          ],
+          "label": "西侧环道南返圆形餐厅直望40栋",
+          "certainty": "estimated",
+          "rating": "excellent",
+          "scenery_note": "弧形玻璃餐厅底座与对面40栋整幅立面及两侧草坡高差清晰"
+        },
+        {
+          "t_sec": 860.0,
+          "xy": [
+            930.0,
+            318.0
+          ],
+          "label": "草坡红土小径上接40栋前通道",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "呈现草坡边缘至宿舍门前高程的步行捷径与地形过渡"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 14,
+      "t_start": 865.0,
+      "t_end": 895.0,
+      "road": null,
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "left",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "QN-016",
+          "name": "启林南学生宿舍40栋",
+          "side": "right",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "自坡顶重返荷园饭堂门前浅灰石材广场，左侧为荷园通高玻璃幕墙与圆柱雨棚，右侧为通向40栋的宽大连续踏步，并走近端头不锈钢护栏俯视下方西草坡环道。",
+      "observations": [
+        {
+          "category": "elevation",
+          "detail": "广场边缘宽大连续米色瓷砖台阶完整衔接荷园广场与南侧高处宿舍前步道，台地西侧端头护栏下即为草坡水泥环道",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 875.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "广场边沿设不锈钢横杆栏杆，旁立可移动空白白板架及柱旁堆放设施（属临时物）",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "temp",
+          "t_sec": 890.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 875.0,
+          "xy": [
+            964.0,
+            320.0
+          ],
+          "label": "重返荷园门前广场与40栋大台阶",
+          "certainty": "estimated",
+          "rating": "excellent",
+          "scenery_note": "开阔石材广场无遮挡，荷园主立面柱位与40栋台阶高差清晰"
+        },
+        {
+          "t_sec": 890.0,
+          "xy": [
+            946.0,
+            320.0
+          ],
+          "label": "广场边护栏俯视西侧草坡环道",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "直观核对上部广场标高与下部圆形餐厅水泥环道的垂直高差"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 15,
+      "t_start": 895.0,
+      "t_end": 921.9,
+      "road": {
+        "osm_id": 205491394,
+        "part": 0,
+        "segment_key": "roads:205491394:0",
+        "road_name": "未命名",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "QN-006",
+          "name": "荷园饭堂",
+          "side": "left",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "QN-016",
+          "name": "启林南学生宿舍40栋",
+          "side": "right",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "登上广场宽台阶后，沿荷园饭堂与启林南40栋之间支路北侧红砖人行道东行，左侧草坡树间隐现荷园高柱，前方接近启林南路口开阔停放区，末帧右望林间40栋立面。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "支路旁铺设红色透水砖人行道，外配灰色石材路缘石，右接沥青/水泥路面，局部砖面略有轻微起伏",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 900.0
+        },
+        {
+          "category": "greenery",
+          "detail": "人行道左侧为栽种落叶乔木的草地斜坡，坡下紧邻荷园饭堂高柱与外围步道，右望林木后方见启林南40栋多层立面",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 910.0
+        },
+        {
+          "category": "elevation",
+          "detail": "由广场经宽大米色瓷砖踏步上行汇入红砖人行道，衔接平滑无突变障碍",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 895.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 895.0,
+          "xy": [
+            968.0,
+            316.0
+          ],
+          "label": "荷园广场上行宽台阶接南侧支路",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "米色防滑瓷砖踏步整齐，上接荷园南侧支路标高"
+        },
+        {
+          "t_sec": 905.0,
+          "xy": [
+            986.0,
+            314.0
+          ],
+          "label": "南侧支路红砖人行道东望启林南路口",
+          "certainty": "estimated",
+          "rating": "good",
+          "scenery_note": "左侧草坡林带、红砖人行道与前方开阔路口车辆停放区清晰"
+        },
+        {
+          "t_sec": 915.0,
+          "xy": [
+            994.0,
+            313.5
+          ],
+          "label": "南侧支路末帧右望树后40栋立面",
+          "certainty": "estimated",
+          "rating": "fair",
+          "scenery_note": "树冠间隙可见浅灰多层宿舍立面，镜头左侧有背包/衣物轻微遮挡"
+        }
+      ],
+      "review_status": "unverified"
+    }
+  ],
+  "sources_and_license": {
+    "road_basis": "src/campus/terrain74/inputs/geo/base.json + docs/progress/districts/roads.csv",
+    "license": "CC-BY-4.0"
+  }
+}

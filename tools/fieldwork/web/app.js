@@ -1,0 +1,466 @@
+/* SPDX-License-Identifier: MIT */
+import {
+  CampusMap, positionAt, RATING_LABEL, RATING_COLORS, ROAD_TIER_LABEL,
+  inferRoadTier, segRating, routeTimeOfDay, routeMatchesTime, getCoverageForTime,
+} from './map.js';
+import { Inspector, clock } from './sidebar.js';
+import { LocalMount } from './local_mount.js';
+import { CompareWorkbench } from './compare.js';
+
+const $ = id => document.getElementById(id);
+const modePrefix = { day: '白天', night: '夜晚', all: '全部' };
+
+let toastTimer;
+function notify(text) {
+  clearTimeout(toastTimer);
+  $('toast').textContent = text;
+  $('toast').hidden = false;
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 4500);
+}
+
+function createApp(data, bundle) {
+  const state = {
+    district: '',
+    timeMode: 'day',
+    primaryOnly: false,
+    priority: false,
+    route: null,
+    segment: null,
+    feature: null,
+    hitInfo: null,
+    t: 0,
+    filtered: null,
+  };
+
+  const polygons = new Map(data.buildings_geo.map(p => [p.poly_id, p]));
+  const districts = new Map(data.districts.map(d => [d.id, d]));
+  const routesById = new Map(bundle.routes.map(r => [r.video_id, r]));
+  const map = new CampusMap(data, bundle, (item, focus, search, hitInfo, worldPoint) => {
+    select(item, focus, search, hitInfo, worldPoint);
+  });
+
+  const local = new LocalMount({
+    notify,
+    onPlay: pauseAnimation,
+    onSeek: t => seek(t, false),
+    onChange: () => inspector.refresh(),
+    onJumpVideo: (videoId, t) => {
+      const route = routesById.get(videoId);
+      if (!route) return;
+      if (!routeMatchesTime(route, state.timeMode)) {
+        setTimeMode('all', false);
+      }
+      openRoute(route, t, true);
+    },
+  });
+
+  const compare = new CompareWorkbench({
+    map,
+    notify,
+    onBeforeOpen: () => pause(),
+  });
+
+  const inspector = new Inspector(data, bundle, state, { select, route: openRoute, notify }, local);
+  const input = $('search'), results = $('results'), scrub = $('scrub');
+  const timeButtons = document.querySelectorAll('#time-mode [data-time]');
+  const rail = new Map();
+  let animation = 0, lastFrame = 0, lastMediaSeek = 0;
+
+  function computeScope(id) {
+    const matches = item => !id || item.district_id === id;
+    const allLogicalRoads = data.roads.filter(r => r.primary_in_csv && matches(r));
+    const roads = state.primaryOnly
+      ? allLogicalRoads.filter(r => inferRoadTier(r) === 'primary')
+      : allLogicalRoads;
+    const buildings = Object.values(data.buildings_index).filter(matches);
+    const byRating = { excellent: 0, good: 0, fair: 0, poor: 0, uncovered: 0 };
+    let coveredM = 0, totalM = 0;
+
+    for (const r of roads) {
+      totalM += r.length_m;
+      const rating = getCoverageForTime(bundle.road_coverage[r.osm_id], state.timeMode).best_rating;
+      byRating[rating] = (byRating[rating] || 0) + 1;
+      if (rating !== 'uncovered') coveredM += r.length_m;
+    }
+
+    const gapBuildings = buildings.filter(b => {
+      if (b.exterior_status === '独立外模') return false;
+      const br = getCoverageForTime(bundle.building_coverage[b.id], state.timeMode).best_rating;
+      return br !== 'excellent' && br !== 'good';
+    });
+
+    const districtRoutes = bundle.routes.filter(r => !id || r.districts.includes(id));
+    const routes = districtRoutes.filter(r => routeMatchesTime(r, state.timeMode));
+    const routeCounts = {
+      day: districtRoutes.filter(r => routeMatchesTime(r, 'day')).length,
+      night: districtRoutes.filter(r => routeMatchesTime(r, 'night')).length,
+      all: districtRoutes.length,
+    };
+
+    return {
+      label: districts.get(id)?.name || '五山全校',
+      allLogicalRoads,
+      roads,
+      buildings,
+      byRating,
+      coveredCount: roads.length - byRating.uncovered,
+      coveredM,
+      totalM,
+      gapBuildings,
+      routes,
+      routeCounts,
+    };
+  }
+
+  for (const { id, name } of [{ id: '', name: '全校十区' }, ...data.districts]) {
+    if (id) $('district').add(new Option(name, id));
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const count = document.createElement('small');
+    btn.append(name, count);
+    btn.onclick = () => setDistrict(id);
+    $('districts').append(btn);
+    rail.set(id, { button: btn, count });
+  }
+
+  function updateTimelineBand(route) {
+    if (!route || !route.duration_sec) return;
+    const palette = RATING_COLORS[state.timeMode === 'night' ? 'night' : 'day'];
+    const colors = [];
+    const percent = time => `${100 * time / route.duration_sec}%`;
+    for (const seg of route.segments) {
+      const color = palette[segRating(seg)] || palette.uncovered;
+      colors.push(`${color} ${percent(seg.t_start)}`, `${color} ${percent(seg.t_end)}`);
+    }
+    if (colors.length) {
+      scrub.style.setProperty('--band', `linear-gradient(to right, ${colors.join(', ')})`);
+    }
+  }
+
+  function applyState({ fitDistrict = false, preserveScroll = false } = {}) {
+    document.documentElement.dataset.theme = state.timeMode === 'night' ? 'night' : 'day';
+    const current = computeScope(state.district);
+    state.filtered = current;
+
+    $('count-day').textContent = String(current.routeCounts.day);
+    $('count-night').textContent = String(current.routeCounts.night);
+    $('count-all').textContent = String(current.routeCounts.all);
+    for (const btn of timeButtons) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.time === state.timeMode));
+    }
+    $('primary-roads').setAttribute('aria-pressed', String(state.primaryOnly));
+    $('priority').setAttribute('aria-pressed', String(state.priority));
+
+    const prefix = modePrefix[state.timeMode];
+    const kind = state.primaryOnly ? '主路' : '道路';
+    const { coveredCount, roads, byRating, coveredM, totalM } = current;
+    $('stats').textContent = `${prefix}${kind} ${coveredCount}/${roads.length} · 很好 ${byRating.excellent} · 好 ${byRating.good} · 中 ${byRating.fair} · 差 ${byRating.poor}`;
+    $('stats').title = `已覆盖 ${(coveredM / 1000).toFixed(1)} / ${(totalM / 1000).toFixed(1)} km`;
+
+    const denom = roads.length || 1;
+    $('bar-excellent').style.width = `${100 * byRating.excellent / denom}%`;
+    $('bar-good').style.width = `${100 * byRating.good / denom}%`;
+    $('bar-fair').style.width = `${100 * byRating.fair / denom}%`;
+    $('bar-poor').style.width = `${100 * byRating.poor / denom}%`;
+
+    $('districts-sub').textContent = `${state.timeMode === 'all' ? '综合' : prefix}已拍 / ${state.primaryOnly ? '主要道路' : '登记道路'}`;
+    for (const [key, { button, count }] of rail) {
+      const s = key === state.district ? current : computeScope(key);
+      count.textContent = `${s.coveredCount}/${s.roads.length}`;
+      button.setAttribute('aria-pressed', String(key === state.district));
+    }
+
+    if (state.route) {
+      if (!routeMatchesTime(state.route, state.timeMode)) {
+        closeRoute(false);
+      } else {
+        updateTimelineBand(state.route);
+      }
+    }
+
+    if (state.hitInfo) {
+      state.hitInfo = { ...state.hitInfo, timeMode: state.timeMode };
+    }
+
+    map.filter(
+      state.district,
+      state.priority,
+      new Set(current.gapBuildings.map(b => b.id)),
+      state.timeMode,
+      state.primaryOnly
+    );
+    if (fitDistrict) map.fitBBox(districts.get(state.district)?.bbox);
+
+    if (preserveScroll) inspector.refresh();
+    else inspector.show(inspector.tab, false);
+  }
+
+  function setTimeMode(mode, refresh = true) {
+    if (!['day', 'night', 'all'].includes(mode) || state.timeMode === mode) return;
+    state.timeMode = mode;
+    if (refresh) applyState({ fitDistrict: false, preserveScroll: true });
+  }
+
+  function setDistrict(id) {
+    if (state.route) closeRoute(false);
+    state.feature = null;
+    state.hitInfo = null;
+    map.select(null);
+    state.district = $('district').value = id;
+    input.value = '';
+    results.hidden = true;
+    applyState({ fitDistrict: true, preserveScroll: false });
+  }
+
+  function select(item, focus = false, search = false, hitInfo = null, worldPoint = null) {
+    if (item?.kind === 'route_track') {
+      if (!routeMatchesTime(item.route, state.timeMode)) {
+        state.timeMode = 'all';
+      }
+      openRoute(item.route, item.t ?? 0, true);
+      return;
+    }
+    const building = item?.exterior_status;
+    const unmapped = building && item.poly_id == null;
+    const feature = building && !unmapped ? polygons.get(item.poly_id) : item;
+    state.feature = feature;
+    state.hitInfo = feature?.segment_key ? hitInfo : null;
+    map.select(feature, focus, feature?.segment_key ? worldPoint : null);
+    inspector.show(unmapped && search ? 'unmapped' : 'detail', Boolean(feature));
+    if (!feature) inspector.expand(false);
+  }
+
+  function suggest() {
+    const query = input.value.trim().toLowerCase();
+    results.replaceChildren();
+    results.hidden = !query;
+    if (!query) return;
+    const todText = { day: '白天', night: '夜晚', mixed: '日夜混合' };
+    const routeMatches = bundle.routes.filter(route => {
+      if (route.title?.toLowerCase().includes(query) || route.video_id?.toLowerCase().includes(query)) {
+        return true;
+      }
+      return (route.segments || []).some(seg =>
+        seg.permanent_summary?.toLowerCase().includes(query) ||
+        (seg.anchors || []).some(a => a.label?.toLowerCase().includes(query))
+      );
+    });
+    let totalShown = 0;
+    for (const route of routeMatches.slice(0, 10)) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      const description = document.createElement('small');
+      const area = (route.districts || []).map(id => districts.get(id)?.name || id).join('、');
+      description.textContent = `实拍路线 · ${clock(route.duration_sec)} · ${todText[routeTimeOfDay(route)] || '白天'}${area ? ` · ${area}` : ''}`;
+      row.append(route.title, description);
+      row.onclick = () => {
+        results.hidden = true;
+        input.value = route.title;
+        openRoute(route, 0, true);
+      };
+      results.append(row);
+      totalShown += 1;
+    }
+    const items = [
+      ...state.filtered.buildings,
+      ...data.roads.filter(r => !state.district || r.district_id === state.district),
+    ];
+    const matches = items.filter(item => [item.name, item.id, item.osm_id, item.segment_key, item.poly_id]
+      .some(value => value != null && String(value).toLowerCase().includes(query)));
+    for (const item of matches.slice(0, Math.max(0, 50 - totalShown))) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      const description = document.createElement('small');
+      let info;
+      if (item.segment_key) {
+        const rRating = getCoverageForTime(bundle.road_coverage[item.osm_id], state.timeMode).best_rating;
+        info = `${ROAD_TIER_LABEL[inferRoadTier(item)]} · ${RATING_LABEL[rRating]} · ${item.segment_key}`;
+      } else {
+        const bRating = getCoverageForTime(bundle.building_coverage[item.id], state.timeMode).best_rating;
+        info = `${item.id} · ${item.poly_id == null ? '未定位' : item.exterior_status} · ${RATING_LABEL[bRating]}`;
+      }
+      description.textContent = `${districts.get(item.district_id).name} · ${info}`;
+      row.append(item.name, description);
+      row.onclick = () => {
+        results.hidden = true;
+        input.value = item.name;
+        select(item, true, true);
+      };
+      results.append(row);
+      totalShown += 1;
+    }
+    if (!totalShown) results.textContent = '当前范围内没有匹配结果';
+  }
+
+  for (const btn of timeButtons) {
+    btn.onclick = () => setTimeMode(btn.dataset.time, true);
+  }
+
+  $('primary-roads').onclick = () => {
+    state.primaryOnly = !state.primaryOnly;
+    applyState({ fitDistrict: false, preserveScroll: true });
+  };
+
+  $('priority').onclick = () => {
+    state.priority = !state.priority;
+    $('priority').setAttribute('aria-pressed', String(state.priority));
+    map.filter(
+      state.district,
+      state.priority,
+      new Set(state.filtered.gapBuildings.map(b => b.id)),
+      state.timeMode,
+      state.primaryOnly
+    );
+    if (state.priority) inspector.show('gaps', false);
+  };
+
+  input.onfocus = input.oninput = suggest;
+  $('search-box').onkeydown = e => {
+    if (e.isComposing || results.hidden) return;
+    if (e.key === 'Escape') { input.focus(); results.hidden = true; }
+    if (e.key === 'Enter' && e.target === input) results.querySelector('button')?.click();
+    if (e.key === 'Enter' && e.target !== input) {
+      e.target.click();
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const item = e.key === 'ArrowDown'
+        ? (e.target === input ? results.querySelector('button') : e.target.nextElementSibling)
+        : e.target.previousElementSibling;
+      (item?.tagName === 'BUTTON' ? item : input).focus();
+    }
+  };
+  const dismiss = e => { if (!$('search-box').contains(e.target)) results.hidden = true; };
+  document.addEventListener('pointerdown', dismiss);
+  document.addEventListener('focusin', dismiss);
+  $('district').onchange = e => setDistrict(e.target.value);
+  $('plus').onclick = () => map.zoom(1.45);
+  $('minus').onclick = () => map.zoom(1 / 1.45);
+  $('reset').onclick = () => setDistrict('');
+  $('legend').open = !matchMedia('(max-width: 899px), (max-height: 600px)').matches;
+
+  function openRoute(route, t, play) {
+    if (!routeMatchesTime(route, state.timeMode)) {
+      state.timeMode = 'all';
+    }
+    if (state.district && !route.districts.includes(state.district)) {
+      state.district = $('district').value = '';
+    }
+    const changed = state.route !== route;
+    pause();
+    if (changed) {
+      state.route = route;
+      state.feature = null;
+      state.hitInfo = null;
+      map.select(null);
+      $('timeline').hidden = false;
+      $('now').textContent = route.title;
+      scrub.max = route.duration_sec;
+      applyState({ fitDistrict: false, preserveScroll: false });
+      updateTimelineBand(route);
+      map.showRoute(route);
+      local.select(route.video_id, t);
+    }
+    seek(t);
+    if (changed || inspector.tab !== 'routes') inspector.show('routes');
+    else inspector.expand(true);
+    if (play) start();
+  }
+
+  function closeRoute(refreshInspector = true) {
+    pause();
+    state.route = state.segment = null;
+    local.select(null);
+    map.showRoute(null);
+    $('timeline').hidden = true;
+    if (refreshInspector && inspector.tab === 'routes') inspector.show('routes', false);
+  }
+
+  function seek(t, syncVideo = true) {
+    const route = state.route;
+    if (!route) return;
+    state.t = Math.min(route.duration_sec, Math.max(0, t));
+    const seg = route.segments.find(
+      s => state.t >= s.t_start && (state.t < s.t_end || (state.t === route.duration_sec && s.t_end === state.t))
+    );
+    state.segment = seg;
+    scrub.value = state.t;
+    $('clock').textContent = `${clock(state.t)} / ${clock(route.duration_sec)}`;
+    map.setCursor(positionAt(seg, state.t));
+    inspector.sync(seg);
+    local.sync(state.t, syncVideo);
+  }
+
+  function pauseAnimation() {
+    cancelAnimationFrame(animation);
+    animation = 0;
+    $('play').textContent = local.player && !local.player.paused ? '暂停' : '播放';
+  }
+
+  function pause() {
+    local.cancelPendingPlay();
+    local.player?.pause();
+    pauseAnimation();
+  }
+
+  function tick(now) {
+    const next = state.t + Math.max(0, now - lastFrame) * Number($('speed').value) / 1000;
+    lastFrame = now;
+    const syncVideo = now - lastMediaSeek >= 250 || next >= state.route.duration_sec;
+    if (syncVideo) lastMediaSeek = now;
+    seek(next, syncVideo);
+    if (state.t === state.route.duration_sec) pause();
+    else animation = requestAnimationFrame(tick);
+  }
+
+  function start() {
+    if (state.t >= state.route.duration_sec) seek(0);
+    if (local.play(state.t, Number($('speed').value), startAnimation)) return;
+    startAnimation();
+  }
+
+  function startAnimation() {
+    lastFrame = performance.now();
+    $('play').textContent = '暂停';
+    animation = requestAnimationFrame(tick);
+  }
+
+  $('play').onclick = () => animation || (local.player && !local.player.paused) ? pause() : start();
+  $('speed').onchange = e => local.setRate(Number(e.target.value));
+  $('previous').onclick = () => {
+    if (!state.route) return;
+    const starts = state.route.segments.map(s => s.t_start);
+    seek(starts.filter(t => t < (state.segment?.t_start ?? state.t)).at(-1) ?? 0);
+  };
+  $('next').onclick = () => {
+    if (!state.route) return;
+    seek(state.route.segments.find(s => s.t_start > state.t)?.t_start ?? state.route.duration_sec);
+  };
+  $('close-route').onclick = () => closeRoute(true);
+  $('now').onclick = () => inspector.show('routes');
+  scrub.oninput = () => {
+    if (inspector.tab !== 'routes') inspector.show('routes');
+    seek(Number(scrub.value));
+  };
+  window.addEventListener('pagehide', pause);
+
+  setDistrict('');
+  $('map-message').hidden = true;
+  local.init();
+  compare.init();
+}
+
+async function readJSON(response) {
+  if (!response.ok) throw new Error();
+  return response.json();
+}
+
+Promise.all([
+  fetch('./data/campus_map.min.json').then(readJSON),
+  fetch('./data/routes.bundle.json').then(readJSON),
+]).then(([map, routes]) => createApp(map, routes)).catch(() => {
+  $('stats').textContent = '数据暂不可用';
+  $('map-message').textContent = '无法载入底图或路线。请使用 build.py 构建并启动本地预览，再刷新页面。';
+  $('map-message').hidden = false;
+});

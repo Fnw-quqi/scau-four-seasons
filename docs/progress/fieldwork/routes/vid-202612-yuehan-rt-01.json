@@ -1,0 +1,2180 @@
+{
+  "schema_version": 1,
+  "video_id": "vid-202612-yuehan-rt-01",
+  "title": "2026-12-26 · 中心区→南区 · 粤汉路自北始往返",
+  "captured_month": "2026-12",
+  "duration_sec": 440.4,
+  "districts": [
+    "yanshan",
+    "center",
+    "history",
+    "huashan",
+    "south"
+  ],
+  "capture_mode": "bike",
+  "time_of_day": "day",
+  "overall_quality": "day_clear",
+  "review_status": "unverified",
+  "gps_anchor_note": "起点单点定位仅用于本机候选片区提示，不含原始经纬度；路线须按沿途地标、道路段与时间锚点校准。",
+  "segments": [
+    {
+      "seg_idx": 0,
+      "t_start": 0.0,
+      "t_end": 28.0,
+      "road": {
+        "osm_id": 613986258,
+        "part": 0,
+        "segment_key": "roads:613986258:0",
+        "road_name": "未命名",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "YS-016",
+          "name": "校医院（北门新院）",
+          "side": "left",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "自北门引道南段起步南行，右侧为连续高耸毛石挡土墙及顶部护栏绿带，左侧人行道停放两轮车并可远眺未登记多层红砖坡屋顶建筑。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "沥青双向两车道设黄色虚线、白色边线与白色直行箭头，中段含白色人行横道及方形金属检查井盖",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 15.0
+        },
+        {
+          "category": "elevation",
+          "detail": "右侧紧贴连续毛石挡土墙形成明显台地高差，挡墙顶部设钢筋混凝土压顶及林带",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 10.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "左侧远景见未登记多层红砖坡屋顶建筑（底图无编号），中后段左侧为院区低层围墙出入口",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 15.0
+        },
+        {
+          "category": "greenery",
+          "detail": "右侧挡墙顶连续密植高大乔木，左侧人行道与绿带间隔栽植行道乔木",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 5.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "左侧行道与右侧挡墙脚停放成排非机动车与机动车，25s处右侧设垂直停车位",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "temp",
+          "t_sec": 20.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 0.0,
+          "xy": [
+            -580.4,
+            658.9
+          ],
+          "label": "北门引道南段起点",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "右侧毛石挡墙连续伸展，左侧人行道树荫明朗，远端红砖坡屋顶建筑轮廓清楚"
+        },
+        {
+          "t_sec": 15.0,
+          "xy": [
+            -566.3,
+            591.5
+          ],
+          "label": "斑马线与挡墙南段",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "斑马线与沥青路面清晰，左侧未登记红砖坡屋顶建筑立面较完整，右侧挡墙高差显著"
+        },
+        {
+          "t_sec": 25.0,
+          "xy": [
+            -573.0,
+            535.2
+          ],
+          "label": "南端停车带接紫薇路口",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "右侧挡墙渐隐并出现白色划线停车位，左侧行道树后建筑局部露面"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 1,
+      "t_start": 28.0,
+      "t_end": 45.0,
+      "road": {
+        "osm_id": 613986257,
+        "part": 0,
+        "segment_key": "roads:613986257:0",
+        "road_name": "未命名",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [],
+      "permanent_summary": "自华农紫薇路口南行接粤汉路北口，左侧经铁艺围栏与道闸口，右侧为连续红砖围墙与斜列停车带，水泥路面平缓。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "混凝土路面施划黄线与右侧斜列停车位，路况平缓",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 40.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "起点左侧贴近未登记红砖坡屋顶建筑山墙及院门道闸，底图无登记编号",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 30.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "左侧设灰石基座黑色铁艺围栏及黄色升降道闸，右侧为红砖柱连续围墙",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 35.0
+        },
+        {
+          "category": "greenery",
+          "detail": "道路两侧间歇分布高大乔木，40s处左侧树冠覆盖形成斑驳树荫",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 40.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 30.0,
+          "xy": [
+            -582.3,
+            514.8
+          ],
+          "label": "红砖楼南角与铁艺栏杆道闸",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "左侧红砖建筑边坡与道闸清晰，右侧水泥路面停放车辆"
+        },
+        {
+          "t_sec": 40.0,
+          "xy": [
+            -595.8,
+            463.6
+          ],
+          "label": "红砖围墙与斜列停车段",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "逆光树影较重，右侧连续红砖围墙与斜列停车带可辨"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 2,
+      "t_start": 45.0,
+      "t_end": 84.0,
+      "road": {
+        "osm_id": 857432471,
+        "part": 0,
+        "segment_key": "roads:857432471:0",
+        "road_name": "粤汉路",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "LS-027",
+          "name": "二十四号楼（陈瑞球林满珍伉俪大楼，艺术学院）",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "HS-037",
+          "name": "食品学院楼",
+          "side": "right",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "沿粤汉路北段南行至小环岛北口，路面较宽敞；左侧依次经开阔草坪、人行拱桥远景及测速提示区，右侧经二十四号楼与食品学院楼弧面。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "宽幅沥青与混凝土衔接双向车道，施划黄色中心实虚线、白色斑马线及黄色网格禁停标线",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 70.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "右侧中后段可见多层红砖立面二十四号楼及临近环岛的白基座红砖弧角食品学院楼",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 75.0
+        },
+        {
+          "category": "signage",
+          "detail": "70s处左侧见测速提示显示屏，80s处路侧上方设蓝底环岛导向指路牌",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 80.0
+        },
+        {
+          "category": "greenery",
+          "detail": "中段左侧开阔草坪配连续行道乔木，树干下部统一刷白，60s远景可见跨绿地浅色小桥轮廓",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 60.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "70s–75s处中心黄线旁临时布设红白警示软柱",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "temp",
+          "t_sec": 70.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 50.0,
+          "xy": [
+            -596.7,
+            404.9
+          ],
+          "label": "华农紫薇西路口南侧开阔段",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "路面宽阔无严重遮挡，两侧乔木树干刷白整齐"
+        },
+        {
+          "t_sec": 60.0,
+          "xy": [
+            -596.4,
+            352.1
+          ],
+          "label": "东侧草坪与白桥远景段",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "左侧草坪开阔且远景可见白色拱桥形构造，行道树枝叶茂密"
+        },
+        {
+          "t_sec": 70.0,
+          "xy": [
+            -596.0,
+            289.8
+          ],
+          "label": "中心线警示柱与测速段",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "左侧测速屏与中心红白警示柱清晰，右侧路灯旗幡成列"
+        },
+        {
+          "t_sec": 80.0,
+          "xy": [
+            -595.6,
+            213.1
+          ],
+          "label": "食品学院楼东侧接近环岛",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "蓝色环岛指路牌与右侧白基座弧角建筑清楚，轻微侧逆光"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 3,
+      "t_start": 84.0,
+      "t_end": 88.0,
+      "road": {
+        "osm_id": 857432463,
+        "part": 0,
+        "segment_key": "roads:857432463:0",
+        "road_name": "未命名",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "fair",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "HS-037",
+          "name": "食品学院楼",
+          "side": "right",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "经粤汉路与华农黄河东路、华农华山路交汇小环岛西侧弧段逆时针南出，中央为低矮圆形花坛岛，四周设白色斑马线。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "环岛周边宽幅沥青路面施划白色人行横道，中央设圆盘形低矮石砌花坛",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 85.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "西侧紧邻食品学院楼红砖弧形体量与白色底层裙房",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 85.0
+        },
+        {
+          "category": "greenery",
+          "detail": "环岛花坛内植低矮灌木花卉，东南侧分布高大挺直行道树",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 85.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 85.0,
+          "xy": [
+            -599.3,
+            195.9
+          ],
+          "label": "粤汉路小环岛西弧南行",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "环岛花坛、斑马线与四周来车清楚，右上方镜头有较明显日光眩光"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 4,
+      "t_start": 88.0,
+      "t_end": 102.0,
+      "road": {
+        "osm_id": 852603767,
+        "part": 0,
+        "segment_key": "roads:852603767:0",
+        "road_name": "粤汉路",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "HS-037",
+          "name": "食品学院楼",
+          "side": "right",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "自环岛南口沿粤汉路南行，右侧紧邻食品学院楼红砖底层与弧形走廊，左侧为成排高大乔木与路侧临时停放区。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "沥青双向车道施划白色斑马线与黄色禁停边缘标线，路口平顺",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 100.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "右侧连续可见食品学院楼红砖及白色弧形栏板立面",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 95.0
+        },
+        {
+          "category": "greenery",
+          "detail": "两侧人行道栽植密集高大乔木，树干底部刷白统一",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 95.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 90.0,
+          "xy": [
+            -598.5,
+            177.9
+          ],
+          "label": "环岛南口斑马线",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "斑马线与右侧高大行道树清晰，右侧有明显太阳耀斑"
+        },
+        {
+          "t_sec": 100.0,
+          "xy": [
+            -600.3,
+            138.6
+          ],
+          "label": "食品学院楼南角斑马线",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "双侧斑马线与右侧弧形建筑栏板清楚，右侧高光略过曝"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 5,
+      "t_start": 102.0,
+      "t_end": 127.0,
+      "road": {
+        "osm_id": 852603766,
+        "part": 0,
+        "segment_key": "roads:852603766:0",
+        "road_name": "粤汉路",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "LS-026",
+          "name": "第三教学楼（二十号楼）",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "ZX-003",
+          "name": "图书馆后座（档案楼）",
+          "side": "left",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "沿粤汉路高干行道树夹道段下坡南行，右侧依次经挡墙绿坡及多层红砖第三教学楼，左侧为林木覆坡台地。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "整洁沥青双向两车道，施划黄色中心虚线与双侧黄色路缘实线",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 115.0
+        },
+        {
+          "category": "elevation",
+          "detail": "本段呈明显南向下坡，左侧为连续林荫护坡台地，右侧绿坡上设石砌台阶",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 110.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "右侧120s–125s处可见第三教学楼多层红砖立面及横向窗带",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 120.0
+        },
+        {
+          "category": "greenery",
+          "detail": "道路两侧紧密列植挺直高干行道树与绿篱，下部树干刷白整齐",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 110.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "右侧人行道为浅灰砖铺装并设金属分类垃圾箱与路灯杆",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 120.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 110.0,
+          "xy": [
+            -597.2,
+            95.4
+          ],
+          "label": "高干行道树林荫下坡北段",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "双侧挺直高干树列与绿色边坡形成明显夹道透视，沥青路面标线清晰"
+        },
+        {
+          "t_sec": 120.0,
+          "xy": [
+            -592.3,
+            41.4
+          ],
+          "label": "第三教学楼东侧路段",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "右侧红砖教学楼体量、浅灰人行道与金属垃圾箱清晰可见"
+        },
+        {
+          "t_sec": 125.0,
+          "xy": [
+            -590.0,
+            16.9
+          ],
+          "label": "教三东南侧逆光警告牌前",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "逆光较强画面偏灰，右侧黄底注意标志及停放单车轮廓可辨"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 6,
+      "t_start": 127.0,
+      "t_end": 145.0,
+      "road": {
+        "osm_id": 857432475,
+        "part": 0,
+        "segment_key": "roads:857432475:0",
+        "road_name": "粤汉路",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "LS-017",
+          "name": "十七号楼（公共管理学院）",
+          "side": "right",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "ZX-001",
+          "name": "图书馆总馆",
+          "side": "left",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "ZX-002",
+          "name": "图书馆信息楼",
+          "side": "left",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "继续下坡南行经十七号楼东侧，右侧出现浅灰石砌护栏台地与斑马线支路口，左侧隔树带为图书馆方向林坡。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "沥青双向车道设黄色中心线、白色斑马线及白色导向箭头",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 140.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "右侧135s处可见红砖教学办公建筑十七号楼立面",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 135.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "130s处右侧台地沿线设浅灰石砌镂空护栏，140s处有斑马线过街口",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 130.0
+        },
+        {
+          "category": "greenery",
+          "detail": "两侧维持高干行道树列植格局，右侧支路口旁分布开阔树荫草地",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 135.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 130.0,
+          "xy": [
+            -589.4,
+            -10.9
+          ],
+          "label": "石砌护栏与蓝牌前",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "右侧浅灰石栏杆、行道树列与蓝色指路牌清晰"
+        },
+        {
+          "t_sec": 140.0,
+          "xy": [
+            -590.2,
+            -56.7
+          ],
+          "label": "十七号楼东南侧斑马线",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "斑马线与支路口清晰，左侧白车及右侧树荫逆光略明显"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 7,
+      "t_start": 145.0,
+      "t_end": 178.0,
+      "road": {
+        "osm_id": 857432473,
+        "part": 0,
+        "segment_key": "roads:857432473:0",
+        "road_name": "粤汉路",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "LS-012",
+          "name": "十四号楼",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "ZX-004",
+          "name": "校行政办公大楼",
+          "side": "left",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "NQ-009",
+          "name": "原国立中山大学乙组膳堂（香园、华农酸奶文化馆）",
+          "side": "front",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "沿粤汉路南段陡坡下行至鄱阳路丁字口，经华农珠江路口与减速带，155s清晰见“雨天路滑 陡坡慢行”黄底警告牌，175s抵蓝色丁字路口指示牌。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "沥青路面设黄色减速带、白色斑马线及直行左转导向箭头，底口衔接鄱阳路横向车道",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 170.0
+        },
+        {
+          "category": "elevation",
+          "detail": "本段南向延续明显下坡至鄱阳路谷底丁字口，右侧草坡地势平缓抬升",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 155.0
+        },
+        {
+          "category": "signage",
+          "detail": "155s处右侧立黄底黑字“雨天路滑 陡坡慢行”警示牌；175s处路口对面立蓝底丁字口导向牌",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 155.0
+        },
+        {
+          "category": "greenery",
+          "detail": "中段保留双侧高干行道树列植，下段东侧转为茂密林荫及草坪斜坡",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 160.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "右侧人行道整洁并设金属垃圾箱、雨水箅子与路灯杆，丁字口南缘为毛石挡墙绿坡",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 165.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 145.0,
+          "xy": [
+            -590.5,
+            -74.7
+          ],
+          "label": "粤汉路与华农珠江路口交汇处",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "路口衔接华农珠江路与南向下坡路段，双侧行道树连续成列，前方过渡至陡坡警示牌处"
+        },
+        {
+          "t_sec": 155.0,
+          "xy": [
+            -591.7,
+            -144.4
+          ],
+          "label": "雨天路滑陡坡慢行警示牌",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "黄底警告牌字迹清晰，斑马线、减速带及高干行道树透视清楚"
+        },
+        {
+          "t_sec": 165.0,
+          "xy": [
+            -592.8,
+            -210.1
+          ],
+          "label": "粤汉路南段林荫下坡",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "沥青路面整洁，左侧绿坡与右侧宽阔树荫人行道清晰"
+        },
+        {
+          "t_sec": 175.0,
+          "xy": [
+            -594.6,
+            -269.8
+          ],
+          "label": "鄱阳路丁字口南端折返处",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "蓝底丁字口指路牌及对面毛石挡墙绿坡清楚，右上方强眩光"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 8,
+      "t_start": 178.0,
+      "t_end": 198.0,
+      "road": {
+        "osm_id": 857432473,
+        "part": 0,
+        "segment_key": "roads:857432473:0",
+        "road_name": "粤汉路",
+        "direction": "reverse"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "excellent",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "ZX-004",
+          "name": "校行政办公大楼",
+          "side": "right",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "在鄱阳路丁字口折返北上沿粤汉路南段上坡行驶至校行政办公大楼西引坡口，顺光天色通透，路面标线与行道树列清晰。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "沥青双向车道施划黄色减速带、白色斑马线、白色左转及直行箭头与黄实线",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 185.0
+        },
+        {
+          "category": "elevation",
+          "detail": "自丁字口起呈连续北向上坡，透视纵深开阔",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 190.0
+        },
+        {
+          "category": "greenery",
+          "detail": "双侧挺直高干行道树与绿坡整齐延展，下部树干统一刷白",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 190.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "195s处右侧出现斑马线及上行支路引坡口",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 195.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 180.0,
+          "xy": [
+            -594.8,
+            -271.8
+          ],
+          "label": "鄱阳路丁字口北返起步点",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "丁字口虚线、斑马线及对面毛石护坡清晰，行人车辆正常通行"
+        },
+        {
+          "t_sec": 185.0,
+          "xy": [
+            -593.5,
+            -249.9
+          ],
+          "label": "南口减速带与上坡透视",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "顺光极清晰，减速带、斑马线与双侧行道树纵深整齐"
+        },
+        {
+          "t_sec": 195.0,
+          "xy": [
+            -592.6,
+            -198.1
+          ],
+          "label": "行政楼西侧引坡斑马线口",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "蓝天通透无眩光，路面箭头、斑马线与右侧支路口均清楚"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 9,
+      "t_start": 198.0,
+      "t_end": 208.0,
+      "road": {
+        "osm_id": 859118663,
+        "part": 0,
+        "segment_key": "roads:859118663:0",
+        "road_name": "未命名",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "ZX-004",
+          "name": "校行政办公大楼",
+          "side": "left",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "自粤汉路东转经西引坡（roads:614119170:0）进入校行政办公大楼西侧挡墙下南行，左侧高台见红墙传统屋檐及大型浮雕山墙，随后绕西南弯道东转。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "混凝土支路设黄色减速带与黄色路缘线，沿挡墙顺势转弯",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 200.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "左侧高台完整呈现校行政办公大楼西侧红墙体量、翘角屋檐及大型浅色石雕壁画",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 200.0
+        },
+        {
+          "category": "elevation",
+          "detail": "引坡上行后左侧保持高耸毛石挡土墙与绿篱护坡，形成显著台地高差",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 200.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "挡墙顶设黑色铁艺围栏，下方为修剪整齐的连续低矮绿篱",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 205.0
+        },
+        {
+          "category": "greenery",
+          "detail": "弯道右侧为林荫草坪与成排乔木，挡墙顶夹杂竹丛与灌木",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 205.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 200.0,
+          "xy": [
+            -573.4,
+            -191.0
+          ],
+          "label": "行政楼西浮雕墙下挡墙引坡",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "校行政办公大楼西侧浮雕与翘角屋顶清晰，下方毛石挡墙与绿篱分层明确"
+        },
+        {
+          "t_sec": 205.0,
+          "xy": [
+            -573.5,
+            -208.8
+          ],
+          "label": "行政楼西南弯道挡墙段",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "左侧毛石挡墙、铁艺护栏与右侧乔木林带清晰，弯道平顺"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 10,
+      "t_start": 208.0,
+      "t_end": 230.0,
+      "road": {
+        "osm_id": 859118661,
+        "part": 0,
+        "segment_key": "roads:859118661:0",
+        "road_name": "未命名",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "ZX-004",
+          "name": "校行政办公大楼",
+          "side": "left",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "沿校行政办公大楼南侧前广场道路东行，左侧依次经大楼红墙主体、宽幅石砌大台阶与石球隔离桩广场，右侧为疏林大草坪。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "浅灰混凝土支路接石材前广场铺装，边缘划黄线并设铸铁井盖",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 215.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "左侧完整展现校行政办公大楼南立面红砖墙体及传统曲面坡屋顶檐口",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 215.0
+        },
+        {
+          "category": "entrance",
+          "detail": "220s处左侧设宽阔石砌入口大台阶，平台前沿排列圆形石球车挡",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 220.0
+        },
+        {
+          "category": "greenery",
+          "detail": "右侧为宽敞草坪与疏植高大乔木，树干底部刷白统一",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 225.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 215.0,
+          "xy": [
+            -518.9,
+            -225.8
+          ],
+          "label": "行政楼南立面草坡前",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "红墙绿檐主楼立面、草坡与右侧疏林草坪清晰，蓝天通透"
+        },
+        {
+          "t_sec": 220.0,
+          "xy": [
+            -484.4,
+            -225.8
+          ],
+          "label": "行政楼南广场石球与大台阶",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "花岗岩广场、圆球形石桩与宽幅台阶清楚，无明显遮挡"
+        },
+        {
+          "t_sec": 225.0,
+          "xy": [
+            -445.7,
+            -225.9
+          ],
+          "label": "行政楼南侧东翼草坪段",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "左侧红墙东翼部分入镜，右侧林荫草坪与黄边混凝土路面整齐"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 11,
+      "t_start": 230.0,
+      "t_end": 240.0,
+      "road": {
+        "osm_id": 859118666,
+        "part": 0,
+        "segment_key": "roads:859118666:0",
+        "road_name": "未命名",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "ZX-004",
+          "name": "校行政办公大楼",
+          "side": "left",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "在行政楼东南角左转北行沿东端支路通过，左侧紧贴红墙东台阶，右侧为树荫停车带。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "混凝土支路设黄色边缘线，树影较密",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 235.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "左侧见行政楼东端红墙体量与室外石砌台阶",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 235.0
+        },
+        {
+          "category": "greenery",
+          "detail": "道路两侧茂密乔木形成浓荫，下部树干刷白",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 230.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "右侧路沿停放多辆机动车，左侧台阶旁临停电动三轮车",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "temp",
+          "t_sec": 235.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 235.0,
+          "xy": [
+            -414.7,
+            -189.1
+          ],
+          "label": "行政楼东端台阶与停车带",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "左侧红墙与室外台阶可见，右侧停放机动车较密"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 12,
+      "t_start": 240.0,
+      "t_end": 264.0,
+      "road": {
+        "osm_id": 614119171,
+        "part": 0,
+        "segment_key": "roads:614119171:0",
+        "road_name": "未命名",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "ZX-004",
+          "name": "校行政办公大楼",
+          "side": "left",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "ZX-006",
+          "name": "丁颖旧居（丁颖故居）",
+          "side": "right",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "沿校行政办公大楼北侧后场停车通道西行，左侧完整经后楼红墙立面与绿色琉璃瓦门廊，右侧分布露天停车位与林木绿坡。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "宽阔混凝土车行道兼后场停车场通道，划黄线边界",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 250.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "左侧连续可见行政楼北立面红砖规整开窗与绿色坡檐门廊",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 255.0
+        },
+        {
+          "category": "entrance",
+          "detail": "250s–255s处左侧见行政楼北入口绿色檐顶门廊、石砌踏步与石基平台",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 255.0
+        },
+        {
+          "category": "greenery",
+          "detail": "右侧停车带外缘为连续草坡与高大乔木，门廊两侧植低矮绿化",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 245.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "通道两侧划设停车位并停放成排机动车，门廊前摆有锥形交通桶",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "temp",
+          "t_sec": 250.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 245.0,
+          "xy": [
+            -449.8,
+            -149.0
+          ],
+          "label": "行政楼东北后场停车弯道",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "混凝土通道宽敞，两侧停放车辆排列整齐，右前方林坡清楚"
+        },
+        {
+          "t_sec": 255.0,
+          "xy": [
+            -508.7,
+            -149.3
+          ],
+          "label": "行政楼北入口绿色门廊",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "左侧红砖后立面、绿色檐口门廊与花岗岩平台极清楚"
+        },
+        {
+          "t_sec": 260.0,
+          "xy": [
+            -545.2,
+            -149.5
+          ],
+          "label": "行政楼西北停车出口段",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "路面清晰，右侧停车区与绿树背景明亮"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 13,
+      "t_start": 264.0,
+      "t_end": 275.0,
+      "road": {
+        "osm_id": 859118663,
+        "part": 0,
+        "segment_key": "roads:859118663:0",
+        "road_name": "未命名",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "fair",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "ZX-004",
+          "name": "校行政办公大楼",
+          "side": "left",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "自行政楼西北角下坡南行经西侧毛石挡墙与铁艺围栏下，于275s处经西引坡（roads:614119170:0）斑马线右转汇回粤汉路。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "混凝土单幅下坡支路划黄色边线，275s出口处标示白色左右转箭头并接粤汉路斑马线",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 275.0
+        },
+        {
+          "category": "elevation",
+          "detail": "沿西侧高台毛石挡墙缓降下行，顺利衔接粤汉路主干坡面",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 270.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "左侧持续为毛石挡墙、铁艺围栏与修剪绿篱，右侧配置黑色复古路灯杆",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 270.0
+        },
+        {
+          "category": "greenery",
+          "detail": "弯道右侧草坡与乔木郁闭，树影投射混凝土路面",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 265.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 265.0,
+          "xy": [
+            -573.2,
+            -162.6
+          ],
+          "label": "行政楼西北弯道入口",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "混凝土弯道黄边清晰，左侧草坡绿篱与黑色路灯杆清楚"
+        },
+        {
+          "t_sec": 270.0,
+          "xy": [
+            -573.4,
+            -188.9
+          ],
+          "label": "行政楼西挡墙下坡段",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "毛石挡墙、黑铁艺栏杆与绿篱清晰，右前方存在逆光眩光"
+        },
+        {
+          "t_sec": 275.0,
+          "xy": [
+            -573.5,
+            -209.9
+          ],
+          "label": "汇回粤汉路西引坡斑马线口",
+          "certainty": "observed",
+          "rating": "fair",
+          "scenery_note": "白箭头与粤汉路斑马线清晰，左上方镜头眩光明显"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 14,
+      "t_start": 275.0,
+      "t_end": 296.0,
+      "road": {
+        "osm_id": 857432473,
+        "part": 0,
+        "segment_key": "roads:857432473:0",
+        "road_name": "粤汉路",
+        "direction": "reverse"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "excellent",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "LS-012",
+          "name": "十四号楼",
+          "side": "left",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "ZX-004",
+          "name": "校行政办公大楼",
+          "side": "right",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "自行政楼西引坡口右转重返粤汉路北上，顺光极其清晰；经减速带、行道树夹道段与左侧红砖楼群，至华农珠江路口黄底警告牌。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "沥青双向车道标线鲜明，含黄色减速带、白色斑马线及黄色双边线",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 280.0
+        },
+        {
+          "category": "signage",
+          "detail": "295s处右侧立黄底双三角警示牌，提示注意行人减速慢行",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 295.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "290s–295s处左侧隔树带可见十四号楼方向多层红砖立面体量",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 295.0
+        },
+        {
+          "category": "greenery",
+          "detail": "双侧挺直高干行道树成排夹道，树干下部刷白整齐",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 285.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "右侧浅灰砖人行道配金属垃圾箱与路灯旗幡，290s处可见多辆非机动车正常通行",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 290.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 280.0,
+          "xy": [
+            -592.3,
+            -178.2
+          ],
+          "label": "行政楼北侧粤汉路减速带",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "顺光极清晰，减速带、黄色边线与右侧宽阔砖铺人行道均清楚"
+        },
+        {
+          "t_sec": 290.0,
+          "xy": [
+            -591.3,
+            -118.5
+          ],
+          "label": "粤汉路中南段林荫大道",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "双侧高干树列与左侧红砖楼轮廓清晰，色彩通透"
+        },
+        {
+          "t_sec": 295.0,
+          "xy": [
+            -590.6,
+            -82.7
+          ],
+          "label": "华农珠江路口黄牌与斑马线",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "黄底警告牌、斑马线及左侧红砖建筑清楚无遮挡"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 15,
+      "t_start": 296.0,
+      "t_end": 309.0,
+      "road": {
+        "osm_id": 857432475,
+        "part": 0,
+        "segment_key": "roads:857432475:0",
+        "road_name": "粤汉路",
+        "direction": "reverse"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "excellent",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "LS-017",
+          "name": "十七号楼（公共管理学院）",
+          "side": "left",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "ZX-001",
+          "name": "图书馆总馆",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "ZX-002",
+          "name": "图书馆信息楼",
+          "side": "right",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "自华农珠江路口北上爬坡，左侧紧邻十七号楼红砖台地及石砌挡墙，右侧经斑马线与共享单车停放区接林荫绿坡。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "沥青路面施划白色斑马线、黄色中心虚线与直行箭头",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 300.0
+        },
+        {
+          "category": "elevation",
+          "detail": "保持连续北向上坡，右侧305s处见通往林坡台地的室外石砌台阶",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 305.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "左侧完整露出十七号楼多层红砖立面及下方毛石护坡",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 300.0
+        },
+        {
+          "category": "greenery",
+          "detail": "双侧高干行道树与绿篱连续分布，右侧坡地树荫浓密",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 305.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "300s处右侧设交通监控立杆及共享单车停放区",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 300.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 300.0,
+          "xy": [
+            -590.2,
+            -56.7
+          ],
+          "label": "十七号楼东侧斑马线与监控杆",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "左侧红砖楼与毛石挡墙、右侧共享单车区与清晰蓝天完整呈现"
+        },
+        {
+          "t_sec": 305.0,
+          "xy": [
+            -589.6,
+            -21.6
+          ],
+          "label": "图书馆西侧石阶绿坡前",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "顺光极清晰，右侧上山石阶与左侧红砖楼细节丰富"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 16,
+      "t_start": 309.0,
+      "t_end": 326.0,
+      "road": {
+        "osm_id": 852603766,
+        "part": 0,
+        "segment_key": "roads:852603766:0",
+        "road_name": "粤汉路",
+        "direction": "reverse"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "excellent",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "LS-026",
+          "name": "第三教学楼（二十号楼）",
+          "side": "left",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "ZX-003",
+          "name": "图书馆后座（档案楼）",
+          "side": "right",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "沿粤汉路高干行道树陡坡持续北上至教三东侧路口，两侧绿坡茂密，325s处右侧立蓝底分道导向标志牌。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "宽阔整洁沥青双向两车道，黄线与白色直行箭头鲜明",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 320.0
+        },
+        {
+          "category": "elevation",
+          "detail": "明显上坡接顶部缓坡段，两侧均见毛石护脚边坡",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 315.0
+        },
+        {
+          "category": "signage",
+          "detail": "325s处右侧人行道立蓝底车道方向标志牌",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 325.0
+        },
+        {
+          "category": "greenery",
+          "detail": "双侧挺直高干行道树列整齐通透，下部树干刷白一致",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 315.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 315.0,
+          "xy": [
+            -593.1,
+            50.0
+          ],
+          "label": "高干行道树夹道上坡段",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "顺光通透，树列、沥青路面与左侧石阶绿坡清晰"
+        },
+        {
+          "t_sec": 325.0,
+          "xy": [
+            -599.1,
+            115.0
+          ],
+          "label": "蓝底导向牌与教三东口南侧",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "蓝色指路牌、左侧红砖教学楼远景与双侧绿荫均清晰"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 17,
+      "t_start": 326.0,
+      "t_end": 334.0,
+      "road": {
+        "osm_id": 852603767,
+        "part": 0,
+        "segment_key": "roads:852603767:0",
+        "road_name": "粤汉路",
+        "direction": "reverse"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "excellent",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "HS-037",
+          "name": "食品学院楼",
+          "side": "left",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "北上抵小环岛南口，左前方清晰展现食品学院楼白基座红砖弧形体量，路侧绿化与车辆清晰。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "接近环岛处沥青路面逐渐加宽，黄色边线与斑马线明朗",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 330.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "左前方食品学院楼多层红砖主体与白色圆弧底裙完整可见",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 330.0
+        },
+        {
+          "category": "greenery",
+          "detail": "右侧保持行道树列与低矮草坪，视野开阔",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 330.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 330.0,
+          "xy": [
+            -600.9,
+            168.1
+          ],
+          "label": "小环岛南侧食品学院楼前",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "顺光极清晰，食品学院楼弧形红砖立面与环岛花坛完整呈现"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 18,
+      "t_start": 334.0,
+      "t_end": 338.0,
+      "road": {
+        "osm_id": 857432463,
+        "part": 0,
+        "segment_key": "roads:857432463:0",
+        "road_name": "未命名",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "HS-037",
+          "name": "食品学院楼",
+          "side": "left",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "绕粤汉路小环岛东弧逆时针北出，左侧近景完整呈现食品学院楼红砖弧墙，中央圆形花坛及斑马线清晰。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "环岛东弧宽幅沥青路面设白色斑马线及花砖弧形人行转角",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 335.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "左侧食品学院楼弧形红砖幕墙与白色底层结构极清晰",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 335.0
+        },
+        {
+          "category": "signage",
+          "detail": "335s处右侧见蓝底环岛导向监控提示牌",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 335.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 335.0,
+          "xy": [
+            -590.7,
+            189.6
+          ],
+          "label": "粤汉路小环岛东弧北出",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "顺光清晰，中央花坛、斑马线、右侧蓝牌与食品学院楼俱全"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 19,
+      "t_start": 338.0,
+      "t_end": 373.0,
+      "road": {
+        "osm_id": 857432471,
+        "part": 0,
+        "segment_key": "roads:857432471:0",
+        "road_name": "粤汉路",
+        "direction": "reverse"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "excellent",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "LS-027",
+          "name": "二十四号楼（陈瑞球林满珍伉俪大楼，艺术学院）",
+          "side": "left",
+          "certainty": "observed"
+        },
+        {
+          "building_id": "YS-010",
+          "name": "艺术楼（音乐楼）",
+          "side": "left",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "沿粤汉路北段顺光北返，依次经二十四号楼、地面“测速”字样与限速30电子屏，至华农紫薇西路口斑马线及左前方艺术楼（音乐楼）。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "沥青与混凝土衔接宽幅道路，355s处地面清晰喷涂白色“测速”提示字样，370s处设白色直行左转箭头与斑马线",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 355.0
+        },
+        {
+          "category": "signage",
+          "detail": "355s处设跨路龙门架悬限速30圆形标志与绿色LED测速屏；370s处右侧立黄底注意警示牌",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 355.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "340s–345s左侧经多层红砖二十四号楼；370s左前方完整呈现艺术楼（音乐楼）浅粉米色圆角竖向格栅与平挑屋檐立面",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 370.0
+        },
+        {
+          "category": "greenery",
+          "detail": "中段双侧乔木树干刷白且右侧见开阔草坪，树影柔和",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 360.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "350s–355s处中心黄线沿线临时插设红白警示软柱",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "temp",
+          "t_sec": 355.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 340.0,
+          "xy": [
+            -595.6,
+            213.1
+          ],
+          "label": "二十四号楼东南侧斑马线",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "顺光极清晰，左侧红砖楼、斑马线与右侧树荫绿地层次分明"
+        },
+        {
+          "t_sec": 355.0,
+          "xy": [
+            -596.1,
+            304.2
+          ],
+          "label": "测速龙门架与地面测速字样",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "限速30圆牌、绿色LED屏、地面“测速”字样及中心软柱清晰可读"
+        },
+        {
+          "t_sec": 365.0,
+          "xy": [
+            -596.5,
+            378.5
+          ],
+          "label": "东侧绿地开阔段北望",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "顺光清晰，路面平直宽敞，右侧露出高楼红砖边角"
+        },
+        {
+          "t_sec": 370.0,
+          "xy": [
+            -596.8,
+            428.8
+          ],
+          "label": "华农紫薇西路口与艺术楼",
+          "certainty": "observed",
+          "rating": "excellent",
+          "scenery_note": "左前方艺术楼（音乐楼）浅色圆角竖百叶立面极完整，斑马线与箭头清楚"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 20,
+      "t_start": 373.0,
+      "t_end": 392.0,
+      "road": {
+        "osm_id": 613986257,
+        "part": 0,
+        "segment_key": "roads:613986257:0",
+        "road_name": "未命名",
+        "direction": "reverse"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "YS-010",
+          "name": "艺术楼（音乐楼）",
+          "side": "left",
+          "certainty": "estimated"
+        }
+      ],
+      "permanent_summary": "自华农紫薇西路口北返沿红砖围墙段行驶，左侧连续红砖围墙与临时停车带，右侧转入浅灰基座黑色铁艺围栏。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "宽幅水泥混凝土路面，边角见接缝与局部修补痕",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 385.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "左侧375s–385s连续为红砖围墙并停放机动车，右侧390s处为白石基座黑色铁艺围栏",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 385.0
+        },
+        {
+          "category": "greenery",
+          "detail": "双侧行道乔木高大挺拔，树冠在东侧形成明显遮阴",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 380.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 380.0,
+          "xy": [
+            -595.5,
+            469.9
+          ],
+          "label": "红砖围墙北返中段",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "顺光清晰，左侧连续红砖围墙及路侧车辆、右侧行道树清楚"
+        },
+        {
+          "t_sec": 390.0,
+          "xy": [
+            -584.1,
+            512.8
+          ],
+          "label": "铁艺围栏北返接引道口",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "右侧白色墙基黑色铁艺围栏清楚，远景露出白色多层建筑"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 21,
+      "t_start": 392.0,
+      "t_end": 432.0,
+      "road": {
+        "osm_id": 613986258,
+        "part": 0,
+        "segment_key": "roads:613986258:0",
+        "road_name": "未命名",
+        "direction": "reverse"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "YS-016",
+          "name": "校医院（北门新院）",
+          "side": "right",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "沿北门引道北上返回华农大北门，左侧持续为高耸毛石挡土墙，右侧依次经校医院石质景墙标识与主体建筑，425s–430s抵蓝色顶棚北门门岗。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "沥青双向车道设黄色中心虚线、白色直行箭头及门岗前左转箭头",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 425.0
+        },
+        {
+          "category": "elevation",
+          "detail": "405s–425s左侧连续为高耸毛石挡土墙，形成鲜明西高东低台地高差",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 410.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "右侧中后段为浅米色现代校医院（北门新院）体量与出入口",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 415.0
+        },
+        {
+          "category": "signage",
+          "detail": "415s处右侧见深色石质医院景墙标识；430s处门岗玻璃窗标示“华农大北门”",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 430.0
+        },
+        {
+          "category": "greenery",
+          "detail": "左侧挡墙顶及右侧人行道连续栽植行道乔木",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 405.0
+        },
+        {
+          "category": "roadside_facility",
+          "detail": "425s–430s为蓝色钢结构透明顶棚北门门岗与道闸，前方摆红白注水隔离墩（印有“华农 保卫”）",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "temp",
+          "t_sec": 430.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 395.0,
+          "xy": [
+            -570.0,
+            553.9
+          ],
+          "label": "北门引道南口道闸与蓝牌",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "右侧道闸与蓝色指示牌清晰，远端白色楼宇轮廓清楚"
+        },
+        {
+          "t_sec": 405.0,
+          "xy": [
+            -571.5,
+            631.9
+          ],
+          "label": "高耸毛石挡墙北返中段",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "左侧连续毛石挡土墙与右侧成排共享单车清晰"
+        },
+        {
+          "t_sec": 415.0,
+          "xy": [
+            -602.0,
+            718.2
+          ],
+          "label": "校医院（北门新院）石质标识",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "右侧医院石质景墙与门前广场、左侧高挡墙清晰"
+        },
+        {
+          "t_sec": 430.0,
+          "xy": [
+            -636.0,
+            813.4
+          ],
+          "label": "华农大北门蓝色钢棚门岗",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "蓝色顶棚门岗、“华农大北门”窗贴及红白隔离墩均清晰可读"
+        }
+      ],
+      "review_status": "unverified"
+    },
+    {
+      "seg_idx": 22,
+      "t_start": 432.0,
+      "t_end": 440.4,
+      "road": {
+        "osm_id": 613986258,
+        "part": 0,
+        "segment_key": "roads:613986258:0",
+        "road_name": "未命名",
+        "direction": "forward"
+      },
+      "time_of_day": "day",
+      "quality": "day_clear",
+      "rating": "good",
+      "night_degraded": false,
+      "visible_buildings": [
+        {
+          "building_id": "YS-016",
+          "name": "校医院（北门新院）",
+          "side": "left",
+          "certainty": "observed"
+        }
+      ],
+      "permanent_summary": "于华农大北门内调头南返收尾，左侧近景完整展现校医院（北门新院）棕色竖格栅立面及远端红砖坡屋顶建筑，右侧回归毛石挡墙。",
+      "observations": [
+        {
+          "category": "road_surface",
+          "detail": "沥青双向车道黄线清晰，两侧停满非机动车",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 435.0
+        },
+        {
+          "category": "building_mass",
+          "detail": "左侧近景完整呈现校医院（北门新院）棕褐色竖向格栅与浅米色底裙立面，远端见未登记红砖坡屋顶楼",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 435.0
+        },
+        {
+          "category": "elevation",
+          "detail": "右侧恢复高耸毛石挡土墙及顶部密林",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 435.0
+        },
+        {
+          "category": "greenery",
+          "detail": "左侧人行道列植整齐行道乔木，右侧挡墙顶树冠连续",
+          "certainty": "observed",
+          "basis": "video_frame",
+          "permanence": "permanent",
+          "t_sec": 435.0
+        }
+      ],
+      "anchors": [
+        {
+          "t_sec": 435.0,
+          "xy": [
+            -625.8,
+            783.5
+          ],
+          "label": "北门内南返收尾帧",
+          "certainty": "observed",
+          "rating": "good",
+          "scenery_note": "左侧校医院（北门新院）现代格栅立面与右侧高毛石挡墙清晰，天空晴朗"
+        }
+      ],
+      "review_status": "unverified"
+    }
+  ],
+  "sources_and_license": {
+    "road_basis": "src/campus/terrain74/inputs/geo/base.json + docs/progress/districts/roads.csv",
+    "license": "CC-BY-4.0"
+  }
+}
