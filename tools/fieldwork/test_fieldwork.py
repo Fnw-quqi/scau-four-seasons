@@ -584,6 +584,318 @@ class ValidateRouteTest(unittest.TestCase):
             "anchors[0].scenery_note" in m and "非空文本" in m for m in errors
         ), errors)
 
+    def _make_seg(self, seg_idx: int, road: dict | None, direction: str = "forward",
+                  xy: list[float] | None = None, name_override: str | None = None) -> dict:
+        t0 = seg_idx * 10.0
+        t1 = t0 + 10.0
+        if road is None:
+            road_obj = None
+            pt = xy or [0.0, 0.0]
+        else:
+            road_obj = {
+                "osm_id": road["osm_id"],
+                "part": road["part"],
+                "segment_key": road["segment_key"],
+                "road_name": name_override if name_override is not None else road["name"],
+                "direction": direction,
+            }
+            pt = xy or [round(road["xy"][0][0], 1), round(road["xy"][0][1], 1)]
+        return {
+            "seg_idx": seg_idx,
+            "t_start": t0,
+            "t_end": t1,
+            "road": road_obj,
+            "quality": "day_clear",
+            "night_degraded": False,
+            "visible_buildings": [],
+            "permanent_summary": "对称性测试路段。",
+            "observations": [],
+            "anchors": [{
+                "t_sec": t0,
+                "xy": pt,
+                "label": f"锚点{seg_idx}",
+                "certainty": "observed",
+            }],
+            "review_status": "unverified",
+        }
+
+    def _pick_roads(self, count: int) -> list[dict]:
+        return list(self.catalog["roads_by_id"].values())[:count]
+
+    def _write_and_validate(self, routes: list[dict], strict: bool = False):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for route in routes:
+                common.write_json_lf(root / f"{route['video_id']}.json", route)
+            errors, warnings = validate.validate_routes_dir(root, self.catalog)
+            if strict:
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    code = validate.main(["--routes", str(root), "--strict-warnings"])
+                return errors, warnings, code, buf.getvalue()
+            return errors, warnings
+
+    def test_paired_routes_symmetry_passes_with_dual_carriageway_tolerance(self):
+        roads = self._pick_roads(7)
+        common_roads = roads[:5]
+        extra_a, extra_b = roads[5], roads[6]
+        districts = sorted({r["district_id"] for r in roads})
+
+        route_a = make_route(self.catalog, "vid-202612-demo-n2s-01")
+        route_a["districts"] = list(districts)
+        route_a["duration_sec"] = 80.0
+        route_a["segments"] = [
+            self._make_seg(i, r, "forward") for i, r in enumerate(common_roads)
+        ] + [
+            self._make_seg(5, extra_a, "forward"),
+            self._make_seg(6, None, xy=[100.0, 100.0]),
+        ]
+
+        route_b = make_route(self.catalog, "vid-202612-demo-s2n-01")
+        route_b["districts"] = list(reversed(districts))
+        route_b["duration_sec"] = 80.0
+        route_b["segments"] = [
+            self._make_seg(0, extra_b, "reverse"),
+        ] + [
+            self._make_seg(i + 1, r, "reverse")
+            for i, r in enumerate(reversed(common_roads))
+        ] + [
+            self._make_seg(6, None, xy=[100.0, 100.0]),
+        ]
+
+        errors, warnings, code, _ = self._write_and_validate(
+            [route_a, route_b], strict=True)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+        self.assertEqual(code, 0)
+
+    def test_paired_routes_detects_district_segment_and_null_mismatch(self):
+        roads = self._pick_roads(8)
+        base_roads = roads[:4]
+        wrong_roads = roads[4:7]
+        districts = sorted({r["district_id"] for r in base_roads})
+        other_district = next(
+            d for d in sorted(common.VALID_DISTRICTS) if d not in districts
+        )
+
+        # Case 1: Extra wrong roads + extra unrelated district on one side
+        route_a = make_route(self.catalog, "vid-202612-bad-n2s-01")
+        route_a["districts"] = list(districts)
+        route_a["duration_sec"] = 80.0
+        route_a["segments"] = [
+            self._make_seg(i, r, "forward") for i, r in enumerate(base_roads)
+        ]
+        route_b = make_route(self.catalog, "vid-202612-bad-s2n-01")
+        route_b["districts"] = list(districts) + [other_district]
+        route_b["duration_sec"] = 80.0
+        route_b["segments"] = [
+            self._make_seg(i, r, "reverse")
+            for i, r in enumerate(base_roads + wrong_roads)
+        ]
+        errors, warnings, code, out = self._write_and_validate(
+            [route_a, route_b], strict=True)
+        self.assertEqual(errors, [])
+        self.assertTrue(any("片区不一致" in w and other_district in w for w in warnings), warnings)
+        self.assertTrue(
+            any("绑路集合不对称" in w and wrong_roads[0]["segment_key"] in w for w in warnings),
+            warnings,
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("警告升级", out)
+
+        # Case 2: Excessive road: null imbalance on one side
+        null_a = make_route(self.catalog, "vid-202612-null-n2s-01")
+        null_a["districts"] = list(districts)
+        null_a["duration_sec"] = 80.0
+        null_a["segments"] = [
+            self._make_seg(i, r, "forward") for i, r in enumerate(base_roads)
+        ]
+        null_b = make_route(self.catalog, "vid-202612-null-s2n-01")
+        null_b["districts"] = list(districts)
+        null_b["duration_sec"] = 80.0
+        null_b["segments"] = [
+            self._make_seg(0, base_roads[0], "reverse"),
+            self._make_seg(1, base_roads[1], "reverse"),
+            self._make_seg(2, None, xy=[10.0, 10.0]),
+            self._make_seg(3, None, xy=[20.0, 20.0]),
+        ]
+        errors, warnings, code, _ = self._write_and_validate(
+            [null_a, null_b], strict=True)
+        self.assertEqual(errors, [])
+        self.assertTrue(any("未绑路(road: null)比例失衡" in w for w in warnings), warnings)
+        self.assertEqual(code, 1)
+
+    def test_single_file_rt_valid_out_and_back_and_closed_loop_pass(self):
+        roads = self._pick_roads(4)
+        # Standard out-and-back
+        rt = make_route(self.catalog, "vid-202612-demo-rt-01")
+        rt["districts"] = sorted({r["district_id"] for r in roads[:2]})
+        rt["duration_sec"] = 60.0
+        rt["segments"] = [
+            self._make_seg(0, roads[0], "forward"),
+            self._make_seg(1, roads[1], "forward"),
+            self._make_seg(2, roads[1], "reverse"),
+            self._make_seg(3, roads[0], "reverse"),
+        ]
+        errors, warnings, code, _ = self._write_and_validate([rt], strict=True)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+        self.assertEqual(code, 0)
+
+        # Closed-loop parallel carriageway (same named road + same stem at start/end)
+        loop = make_route(self.catalog, "vid-202612-loop-rt-01")
+        loop["districts"] = sorted({r["district_id"] for r in roads[:3]})
+        loop["duration_sec"] = 60.0
+        loop["segments"] = [
+            self._make_seg(0, roads[0], "reverse", xy=[0.0, 0.0]),
+            self._make_seg(1, roads[1], "forward", xy=[10.0, -50.0], name_override="环湖路"),
+            self._make_seg(2, roads[2], "forward", xy=[20.0, -50.0], name_override="环湖路"),
+            self._make_seg(3, roads[0], "reverse", xy=[5.0, 2.0]),
+        ]
+        errors, warnings, code, _ = self._write_and_validate([loop], strict=True)
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+        self.assertEqual(code, 0)
+
+    def test_single_file_rt_missing_direction_or_disjoint_warns(self):
+        roads = self._pick_roads(4)
+        # Missing reverse direction (stationary is ignored)
+        one_way = make_route(self.catalog, "vid-202612-oneway-rt-01")
+        one_way["districts"] = sorted({r["district_id"] for r in roads[:2]})
+        one_way["duration_sec"] = 60.0
+        one_way["segments"] = [
+            self._make_seg(0, roads[0], "forward"),
+            self._make_seg(1, roads[1], "forward"),
+            self._make_seg(2, roads[1], "stationary"),
+        ]
+        errors, warnings, code, _ = self._write_and_validate([one_way], strict=True)
+        self.assertEqual(errors, [])
+        self.assertTrue(any("缺少折返方向" in w and "reverse" in w for w in warnings), warnings)
+        self.assertEqual(code, 1)
+
+        # Disjoint forward/reverse bindings (different road names and far endpoints)
+        disjoint = make_route(self.catalog, "vid-202612-disjoint-rt-01")
+        disjoint["districts"] = sorted({r["district_id"] for r in roads[:2]})
+        disjoint["duration_sec"] = 60.0
+        disjoint["segments"] = [
+            self._make_seg(0, roads[0], "forward", xy=[0.0, 0.0], name_override="甲路"),
+            self._make_seg(1, roads[1], "reverse", xy=[400.0, 400.0], name_override="乙路"),
+        ]
+        errors, warnings, code, _ = self._write_and_validate([disjoint], strict=True)
+        self.assertEqual(errors, [])
+        self.assertTrue(any("去回程绑路覆盖脱节" in w for w in warnings), warnings)
+        self.assertEqual(code, 1)
+
+    def test_paired_routes_cross_version_and_multi_same_direction(self):
+        roads = self._pick_roads(8)
+        base_roads = roads[:4]
+        wrong_roads = roads[4:7]
+        districts = sorted({r["district_id"] for r in base_roads})
+
+        # ① 跨版本对向配对（-n2s-01 vs -s2n-02）错绑必触发 WARN 且 strict 退出码为 1
+        cross_a = make_route(self.catalog, "vid-202612-cross-n2s-01")
+        cross_a["districts"] = list(districts)
+        cross_a["duration_sec"] = 80.0
+        cross_a["segments"] = [
+            self._make_seg(i, r, "forward") for i, r in enumerate(base_roads)
+        ]
+        cross_b = make_route(self.catalog, "vid-202612-cross-s2n-02")
+        cross_b["districts"] = list(districts)
+        cross_b["duration_sec"] = 80.0
+        cross_b["segments"] = [
+            self._make_seg(i, r, "reverse")
+            for i, r in enumerate(base_roads[:1] + wrong_roads)
+        ]
+        errors, warnings, code, _ = self._write_and_validate(
+            [cross_a, cross_b], strict=True)
+        self.assertEqual(errors, [])
+        self.assertTrue(
+            any(
+                "vid-202612-cross-n2s-01" in w
+                and "vid-202612-cross-s2n-02" in w
+                and "绑路集合不对称" in w
+                for w in warnings
+            ),
+            warnings,
+        )
+        self.assertEqual(code, 1)
+
+        # ② 同前缀 3 文件（两个 n2s + 一个 s2n）：同 suffix 先配对，多出项也不静默丢弃
+        tri_n1 = make_route(self.catalog, "vid-202612-tri-n2s-01")
+        tri_n1["districts"] = list(districts)
+        tri_n1["duration_sec"] = 80.0
+        tri_n1["segments"] = [
+            self._make_seg(i, r, "forward") for i, r in enumerate(base_roads)
+        ]
+        tri_s1 = make_route(self.catalog, "vid-202612-tri-s2n-01")
+        tri_s1["districts"] = list(districts)
+        tri_s1["duration_sec"] = 80.0
+        tri_s1["segments"] = [
+            self._make_seg(i, r, "reverse") for i, r in enumerate(reversed(base_roads))
+        ]
+        tri_n2 = make_route(self.catalog, "vid-202612-tri-n2s-02")
+        tri_n2["districts"] = list(districts)
+        tri_n2["duration_sec"] = 80.0
+        tri_n2["segments"] = [
+            self._make_seg(i, r, "forward") for i, r in enumerate(wrong_roads)
+        ]
+        errors, warnings, code, _ = self._write_and_validate(
+            [tri_n1, tri_s1, tri_n2], strict=True)
+        self.assertEqual(errors, [])
+        self.assertFalse(any("vid-202612-tri-n2s-01" in w for w in warnings), warnings)
+        self.assertTrue(
+            any(
+                "vid-202612-tri-n2s-02" in w
+                and "vid-202612-tri-s2n-01" in w
+                and "绑路集合不对称" in w
+                for w in warnings
+            ),
+            warnings,
+        )
+        self.assertEqual(code, 1)
+
+    def test_single_file_rt_length_imbalance_and_tiny_loop_warn(self):
+        roads = self._pick_roads(10)
+        # ③ forward 1 段 vs reverse 10 段（仅共 1 段，Jaccard=0.10）必须报警
+        imbalanced = make_route(self.catalog, "vid-202612-imbal-rt-01")
+        imbalanced["districts"] = sorted({r["district_id"] for r in roads})
+        imbalanced["duration_sec"] = 120.0
+        imbalanced["segments"] = [
+            self._make_seg(0, roads[0], "forward", xy=[0.0, 0.0], name_override="去程路")
+        ] + [
+            self._make_seg(
+                i + 1,
+                road,
+                "reverse",
+                xy=[(i + 1) * 80.0, 0.0],
+                name_override="回程路",
+            )
+            for i, road in enumerate(roads)
+        ]
+        errors, warnings, code, _ = self._write_and_validate([imbalanced], strict=True)
+        self.assertEqual(errors, [])
+        self.assertTrue(
+            any("去回程绑路覆盖脱节" in w and "1/10=0.10" in w for w in warnings),
+            warnings,
+        )
+        self.assertEqual(code, 1)
+
+        # ④ 仅 2 段的误绑伪闭环（同名近点但每半程不足 2 个有向绑路段）不得豁免
+        tiny_loop = make_route(self.catalog, "vid-202612-tiny-rt-01")
+        tiny_loop["districts"] = sorted({r["district_id"] for r in roads[:2]})
+        tiny_loop["duration_sec"] = 30.0
+        tiny_loop["segments"] = [
+            self._make_seg(0, roads[0], "forward", xy=[0.0, 0.0], name_override="同名路"),
+            self._make_seg(1, roads[1], "reverse", xy=[5.0, 0.0], name_override="同名路"),
+        ]
+        errors, warnings, code, _ = self._write_and_validate([tiny_loop], strict=True)
+        self.assertEqual(errors, [])
+        self.assertTrue(
+            any("去回程绑路覆盖脱节" in w and "0/2=0.00" in w for w in warnings),
+            warnings,
+        )
+        self.assertEqual(code, 1)
+
 
 class BuildTest(unittest.TestCase):
     @classmethod

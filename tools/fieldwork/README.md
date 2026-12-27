@@ -14,7 +14,7 @@
 | `common.py` | 十区、光照时段（`time_of_day`: `day`/`night`/`mixed`）、五档评级（`excellent`/`good`/`fair`/`poor` 与未拍 `uncovered`）及观察类别常量（含 `greenery` 行道树绿化与 `roadside_facility` 路侧设施）、UTF-8 BOM 安全 CSV 读取、[base.json](../../src/campus/terrain74/inputs/geo/base.json) 与进度表映射（606 逻辑路 / 628 折线段、主要道路 `road_tier` 分级、372 栋登记楼 / 235 轮廓 / 6 处共享轮廓 / 128 栋未定位楼栋）、校内平面坐标校验与周边候选查询 |
 | `extract_l1.py` | 0-token L1 预处理：调用 `ffprobe`/`ffmpeg` 读基础元信息（丢弃设备型号与原始 GPS），按 `0.2 fps`（短片 `0.5 fps`）生成带时间戳的 3×3 九宫格联系表、缩略图、本机 `manifest.local.json`、周边候选清单与含 `time_of_day`/`rating`/`scenery_note` 示例的 `.draft.json` 草稿 |
 | `extract_l2.py` | L2 开工按需精抽：按 `video_id` 与起止秒从本机原片截取原分辨率高清帧到 `<local-dir>/l2_frames/<site-id>/`，用于具体楼栋或路段精修前建档 |
-| `validate.py` | 确定性门禁校验器：检查 [route.v1.schema.json](../../docs/progress/fieldwork/schema/route.v1.schema.json) 结构（向后兼容旧版路书，支持 `time_of_day`、五档 `rating`、锚点 `scenery_note`）、底图道路与楼栋主键、三态事实、夜景/晃动防脑补规则与夜景 `excellent` 提示、校内坐标边界及隐私脱敏正则 |
+| `validate.py` | 确定性门禁校验器：检查 [route.v1.schema.json](../../docs/progress/fieldwork/schema/route.v1.schema.json) 结构（向后兼容旧版路书，支持 `time_of_day`、五档 `rating`、锚点 `scenery_note`）、底图道路与楼栋主键、三态事实、夜景/晃动防脑补规则与夜景 `excellent` 提示、校内坐标边界、隐私脱敏正则，以及跨文件对向配对与单文件往返（`-rt-`）双向绑路对称性告警 |
 | `build.py` | 编译期裁瘦底图（保留 `width_m` 与 `road_tier` 主要道路分级）并合并 [roads.csv](../../docs/progress/districts/roads.csv)、[exteriors.csv](../../docs/progress/districts/exteriors.csv)、[buildings.csv](../../docs/progress/districts/buildings.csv) 与已校验 L1 路书，生成日/夜分桶统计与 `road_spans` 道路逐处子段评级，输出静态站点到 `.wushan-parts/fieldwork/`（不进 Git），支持 `--serve` 与 `--local-dir` 仅本机只读预览 |
 | `test_fieldwork.py` | 标准库 `unittest` 回归测试：覆盖真实底图与 `road_tier` 分级、`road_spans` 投影切分、`/ __local__/` 白名单与 HTTP 206 Range 流，以及多类隐私泄露、时段矛盾、夜景强填细部、非法引用反例的自动拦截 |
 | `web/` | 零构建纯静态 Canvas 2D 覆盖地图前端（`index.html`、`app.css`、`map.js`、`sidebar.js`、`local_mount.js`、`compare.js`、`app.js`），含独立严格 CSP，适配桌面与触屏 |
@@ -41,6 +41,11 @@ python3 -I tools/fieldwork/extract_l1.py \
 ```sh
 python3 -I tools/fieldwork/validate.py --routes docs/progress/fieldwork/routes
 ```
+
+追加 `--strict-warnings` 可将警告升级为失败退出码。目录校验内置两类双向绑路对称性提醒（`WARN`，允许合理双幅/环线差异而不误杀）：
+
+- **跨文件对向配对**（`n2s`↔`s2n`、`e2w`↔`w2e`、`cw`↔`ccw`、`in`↔`out`）：按 `(prefix, 方向轴)` 分组（支持跨版本后缀配对，不静默丢弃同向多文件；优先按相同后缀一一配对，剩余跨版本及单边多出文件与对端继续逐对校验），核对 `districts` 一致性、`segment_key` 集合重合度（Jaccard ≥ `0.6` 且单边独有 ≤ `2` 段）与 `road: null` 比例差（差值 ≥ `0.25` 且数量差 ≥ `2` 段时告警）。
+- **单文件往返**（`-rt-` 且无跨文件配对）：核对非空绑路同时覆盖 `forward` 与 `reverse`（忽略 `stationary`），以及去回程 `segment_key` 集合 Jaccard 重合度（重合度 < `0.5` 且不满足合法闭合环线特征——前后半程各至少 `2` 个有向绑路段、跨半程共享非“未命名”路名且首尾同段或端点距离 ≤ `150m`——时告警）。
 
 ### 3. 构建覆盖地图并启动本地预览
 

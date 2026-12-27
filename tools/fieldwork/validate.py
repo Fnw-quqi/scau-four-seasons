@@ -67,6 +67,37 @@ PHONE_RE = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
 STUDENT_RE = re.compile(r"(?<!\d)20[12]\d{9}(?!\d)")
 GPS_FIELD_NAMES = {"lat", "lon", "lng", "gps_raw"}
 NIGHT_QUALITIES = {"night", "backlight_shaky"}
+OPPOSITE_DIRECTIONS = {
+    "n2s": "s2n",
+    "s2n": "n2s",
+    "e2w": "w2e",
+    "w2e": "e2w",
+    "cw": "ccw",
+    "ccw": "cw",
+    "in": "out",
+    "out": "in",
+}
+PAIR_CANONICAL_DIRS = {
+    "n2s": "ns",
+    "s2n": "ns",
+    "e2w": "ew",
+    "w2e": "ew",
+    "cw": "ring",
+    "ccw": "ring",
+    "in": "io",
+    "out": "io",
+}
+PAIR_VIDEO_ID_RE = re.compile(
+    r"^(?P<prefix>.+)-(?P<dir>n2s|s2n|e2w|w2e|cw|ccw|in|out)(?P<suffix>(?:-[a-z0-9]+)*)$"
+)
+RT_VIDEO_ID_RE = re.compile(r"-rt(?:-|$)")
+PAIR_MIN_SEGMENT_JACCARD = 0.6
+PAIR_MAX_UNIQUE_SEGMENTS_PER_SIDE = 2
+PAIR_MAX_NULL_RATIO_DIFF = 0.25
+PAIR_MIN_NULL_COUNT_DIFF = 2
+RT_MIN_DIRECTION_JACCARD = 0.5
+RT_LOOP_MIN_BOUND_PER_HALF = 2
+RT_LOOP_MAX_ENDPOINT_DIST_M = 150.0
 
 
 def _is_int(value) -> bool:
@@ -476,6 +507,271 @@ def _route_files(routes_path) -> list[Path]:
     return []
 
 
+def _route_road_stats(data: dict) -> dict:
+    raw_segments = data.get("segments")
+    segments = [s for s in raw_segments if isinstance(s, dict)] if isinstance(raw_segments, list) else []
+    raw_districts = data.get("districts")
+    districts = {d for d in raw_districts if isinstance(d, str)} if isinstance(raw_districts, list) else set()
+    null_count = 0
+    bound_keys: set[str] = set()
+    forward_keys: set[str] = set()
+    reverse_keys: set[str] = set()
+    for seg in segments:
+        road = seg.get("road")
+        if road is None:
+            null_count += 1
+            continue
+        if not isinstance(road, dict):
+            continue
+        seg_key = road.get("segment_key")
+        if not isinstance(seg_key, str):
+            continue
+        bound_keys.add(seg_key)
+        direction = road.get("direction")
+        if direction == "forward":
+            forward_keys.add(seg_key)
+        elif direction == "reverse":
+            reverse_keys.add(seg_key)
+    return {
+        "segments": segments,
+        "districts": districts,
+        "total_segs": len(segments),
+        "null_count": null_count,
+        "bound_keys": bound_keys,
+        "forward_keys": forward_keys,
+        "reverse_keys": reverse_keys,
+    }
+
+
+def _named_roads(segments: list[dict]) -> set[str]:
+    names: set[str] = set()
+    for seg in segments:
+        road = seg.get("road")
+        if not isinstance(road, dict):
+            continue
+        name = road.get("road_name")
+        if isinstance(name, str):
+            stripped = name.strip()
+            if stripped and stripped != "未命名":
+                names.add(stripped)
+    return names
+
+
+def _road_key_at(segment: dict) -> str | None:
+    road = segment.get("road")
+    if isinstance(road, dict) and isinstance(road.get("segment_key"), str):
+        return road["segment_key"]
+    return None
+
+
+def _anchor_xy(segment: dict, index: int) -> tuple[float, float] | None:
+    anchors = segment.get("anchors")
+    if not isinstance(anchors, list) or not anchors:
+        return None
+    anchor = anchors[index]
+    if not isinstance(anchor, dict):
+        return None
+    xy = anchor.get("xy")
+    if (isinstance(xy, list) and len(xy) == 2
+            and _is_number(xy[0]) and _is_number(xy[1])
+            and common.is_campus_xy(xy)):
+        return (float(xy[0]), float(xy[1]))
+    return None
+
+
+def _directed_bound_keys(segments: list[dict]) -> set[str]:
+    keys: set[str] = set()
+    for seg in segments:
+        road = seg.get("road")
+        if not isinstance(road, dict):
+            continue
+        seg_key = road.get("segment_key")
+        if (isinstance(seg_key, str)
+                and road.get("direction") in {"forward", "reverse"}):
+            keys.add(seg_key)
+    return keys
+
+
+def _is_closed_loop_rt(segments: list[dict]) -> bool:
+    if len(segments) < RT_LOOP_MIN_BOUND_PER_HALF * 2:
+        return False
+    mid = len(segments) // 2
+    first_half = segments[:mid]
+    second_half = segments[mid:]
+    if (len(_directed_bound_keys(first_half)) < RT_LOOP_MIN_BOUND_PER_HALF
+            or len(_directed_bound_keys(second_half)) < RT_LOOP_MIN_BOUND_PER_HALF):
+        return False
+    shared_names = _named_roads(first_half) & _named_roads(second_half)
+    if not shared_names:
+        return False
+    first_key = _road_key_at(segments[0])
+    last_key = _road_key_at(segments[-1])
+    if first_key is not None and first_key == last_key:
+        return True
+    p_start = _anchor_xy(segments[0], 0)
+    p_end = _anchor_xy(segments[-1], -1)
+    if p_start is not None and p_end is not None:
+        dist = math.hypot(p_end[0] - p_start[0], p_end[1] - p_start[1])
+        return dist <= RT_LOOP_MAX_ENDPOINT_DIST_M
+    return False
+
+
+def _build_pair_candidates(
+    pair_groups: dict[tuple[str, str], dict[str, list[tuple[Path, str, dict, str]]]]
+) -> list[tuple[tuple[Path, str, dict, str], tuple[Path, str, dict, str]]]:
+    pairs: list[tuple[tuple[Path, str, dict, str], tuple[Path, str, dict, str]]] = []
+    seen_pairs: set[tuple[str, str, str, str]] = set()
+
+    def add_pair(
+        item_a: tuple[Path, str, dict, str],
+        item_b: tuple[Path, str, dict, str],
+    ) -> None:
+        key = (str(item_a[0]), item_a[1], str(item_b[0]), item_b[1])
+        if key in seen_pairs:
+            return
+        seen_pairs.add(key)
+        pairs.append((item_a, item_b))
+
+    for group_key in sorted(pair_groups):
+        members = pair_groups[group_key]
+        dirs = sorted(members)
+        if len(dirs) != 2 or OPPOSITE_DIRECTIONS[dirs[0]] != dirs[1]:
+            continue
+        list_a = sorted(
+            members[dirs[0]], key=lambda item: (item[3], item[1], str(item[0]))
+        )
+        list_b = sorted(
+            members[dirs[1]], key=lambda item: (item[3], item[1], str(item[0]))
+        )
+        if not list_a or not list_b:
+            continue
+        matched_a: set[int] = set()
+        matched_b: set[int] = set()
+        # 优先按相同 suffix 一一配对
+        for i, item_a in enumerate(list_a):
+            for j, item_b in enumerate(list_b):
+                if j in matched_b:
+                    continue
+                if item_a[3] == item_b[3]:
+                    add_pair(item_a, item_b)
+                    matched_a.add(i)
+                    matched_b.add(j)
+                    break
+        # 剩余未匹配的跨版本对向文件逐对校验
+        rem_a = [item for i, item in enumerate(list_a) if i not in matched_a]
+        rem_b = [item for j, item in enumerate(list_b) if j not in matched_b]
+        shared = min(len(rem_a), len(rem_b))
+        for k in range(shared):
+            add_pair(rem_a[k], rem_b[k])
+        # 单边多出同向文件时与对端最新同组文件配对校验，不静默丢弃
+        for item_a in rem_a[shared:]:
+            add_pair(item_a, list_b[-1])
+        for item_b in rem_b[shared:]:
+            add_pair(list_a[-1], item_b)
+    return pairs
+
+
+def check_route_symmetry(entries: list[tuple[Path, dict]]) -> list[str]:
+    """检查跨文件对向路线配对与单文件往返(-rt-)路线的绑路对称性。"""
+    warnings: list[str] = []
+    pair_groups: dict[
+        tuple[str, str], dict[str, list[tuple[Path, str, dict, str]]]
+    ] = {}
+    for file_path, data in entries:
+        video_id = data.get("video_id")
+        if not isinstance(video_id, str):
+            continue
+        match = PAIR_VIDEO_ID_RE.match(video_id)
+        if not match:
+            continue
+        direction = match.group("dir")
+        group_key = (
+            match.group("prefix"),
+            PAIR_CANONICAL_DIRS[direction],
+        )
+        pair_groups.setdefault(group_key, {}).setdefault(direction, []).append(
+            (file_path, video_id, data, match.group("suffix"))
+        )
+
+    paired_video_ids: set[str] = set()
+    for item_a, item_b in _build_pair_candidates(pair_groups):
+        file_a, vid_a, data_a, _ = item_a
+        file_b, vid_b, data_b, _ = item_b
+        paired_video_ids.add(vid_a)
+        paired_video_ids.add(vid_b)
+
+        stats_a = _route_road_stats(data_a)
+        stats_b = _route_road_stats(data_b)
+
+        only_da = sorted(stats_a["districts"] - stats_b["districts"])
+        only_db = sorted(stats_b["districts"] - stats_a["districts"])
+        if only_da or only_db:
+            warnings.append(
+                f"{file_a}: 双向对向配对({vid_a} ↔ {vid_b}) 片区不一致；"
+                f"仅 {vid_a} 含 {only_da}，仅 {vid_b} 含 {only_db}"
+            )
+
+        keys_a = stats_a["bound_keys"]
+        keys_b = stats_b["bound_keys"]
+        union = keys_a | keys_b
+        if union:
+            inter = keys_a & keys_b
+            only_a = sorted(keys_a - keys_b)
+            only_b = sorted(keys_b - keys_a)
+            jaccard = len(inter) / len(union)
+            if (jaccard < PAIR_MIN_SEGMENT_JACCARD
+                    or len(only_a) > PAIR_MAX_UNIQUE_SEGMENTS_PER_SIDE
+                    or len(only_b) > PAIR_MAX_UNIQUE_SEGMENTS_PER_SIDE):
+                warnings.append(
+                    f"{file_a}: 双向对向配对({vid_a} ↔ {vid_b}) 绑路集合不对称"
+                    f"（重合度 {len(inter)}/{len(union)}={jaccard:.2f}）；"
+                    f"仅 {vid_a} 独有 {only_a}，仅 {vid_b} 独有 {only_b}"
+                )
+
+        if stats_a["total_segs"] > 0 and stats_b["total_segs"] > 0:
+            ratio_a = stats_a["null_count"] / stats_a["total_segs"]
+            ratio_b = stats_b["null_count"] / stats_b["total_segs"]
+            if (abs(ratio_a - ratio_b) >= PAIR_MAX_NULL_RATIO_DIFF
+                    and abs(stats_a["null_count"] - stats_b["null_count"]) >= PAIR_MIN_NULL_COUNT_DIFF):
+                warnings.append(
+                    f"{file_a}: 双向对向配对({vid_a} ↔ {vid_b}) 未绑路(road: null)比例失衡"
+                    f"（{vid_a}: {stats_a['null_count']}/{stats_a['total_segs']}={ratio_a:.2f}，"
+                    f"{vid_b}: {stats_b['null_count']}/{stats_b['total_segs']}={ratio_b:.2f}）"
+                )
+
+    for file_path, data in entries:
+        video_id = data.get("video_id")
+        if (not isinstance(video_id, str)
+                or video_id in paired_video_ids
+                or not RT_VIDEO_ID_RE.search(video_id)):
+            continue
+        stats = _route_road_stats(data)
+        forward_keys = stats["forward_keys"]
+        reverse_keys = stats["reverse_keys"]
+        if not forward_keys and not reverse_keys:
+            continue
+        if not forward_keys or not reverse_keys:
+            present = "forward" if forward_keys else "reverse"
+            missing = "reverse" if forward_keys else "forward"
+            warnings.append(
+                f"{file_path}: 单文件往返({video_id}) 缺少折返方向"
+                f"（仅见 {present}，缺少 {missing}）"
+            )
+            continue
+        inter = forward_keys & reverse_keys
+        union = forward_keys | reverse_keys
+        jaccard = len(inter) / len(union)
+        if jaccard < RT_MIN_DIRECTION_JACCARD and not _is_closed_loop_rt(stats["segments"]):
+            only_fwd = sorted(forward_keys - reverse_keys)
+            only_rev = sorted(reverse_keys - forward_keys)
+            warnings.append(
+                f"{file_path}: 单文件往返({video_id}) 去回程绑路覆盖脱节"
+                f"（重合度 {len(inter)}/{len(union)}={jaccard:.2f}）；"
+                f"仅 forward 独有 {only_fwd}，仅 reverse 独有 {only_rev}"
+            )
+    return warnings
+
+
 def validate_routes_dir(routes_path, catalog=None) -> tuple[list[str], list[str]]:
     catalog = catalog or common.load_campus_catalog()
     path = Path(routes_path)
@@ -485,6 +781,7 @@ def validate_routes_dir(routes_path, catalog=None) -> tuple[list[str], list[str]
         warnings.append(f"{path}: 路书路径不存在，按空集合处理")
         return errors, warnings
     seen: dict[str, Path] = {}
+    parsed_entries: list[tuple[Path, dict]] = []
     for file_path in _route_files(path):
         try:
             data = common.load_json_strict(file_path)
@@ -492,6 +789,7 @@ def validate_routes_dir(routes_path, catalog=None) -> tuple[list[str], list[str]
             errors.append(f"{file_path}: 无法解析 JSON：{exc}")
             continue
         if isinstance(data, dict):
+            parsed_entries.append((file_path, data))
             video_id = data.get("video_id")
             if isinstance(video_id, str):
                 if file_path.stem != video_id:
@@ -504,6 +802,7 @@ def validate_routes_dir(routes_path, catalog=None) -> tuple[list[str], list[str]
         route_errors, route_warnings = validate_route(data, catalog)
         errors.extend(f"{file_path}: {message}" for message in route_errors)
         warnings.extend(f"{file_path}: {message}" for message in route_warnings)
+    warnings.extend(check_route_symmetry(parsed_entries))
     return errors, warnings
 
 
