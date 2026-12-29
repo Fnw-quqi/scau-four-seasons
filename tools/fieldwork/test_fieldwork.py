@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build
 import common
+import engine_overlay
 import extract_l1
 import extract_l2
 import render_daemon
@@ -41,7 +42,7 @@ FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
 SPDX_LINE = b"# SPDX-License-Identifier: MIT\n"
 SOURCE_FILES = (
-    "common.py", "extract_l1.py", "extract_l2.py", "snap_route.py",
+    "common.py", "engine_overlay.py", "extract_l1.py", "extract_l2.py", "snap_route.py",
     "validate.py", "build.py", "render_daemon.py",
     "blender_streetview_worker.py", "sync_catalog.py", "test_fieldwork.py",
 )
@@ -3820,10 +3821,322 @@ class SyncCatalogTest(unittest.TestCase):
 
     def test_sync_catalog_source_contains_no_private_paths(self):
         base = Path(__file__).resolve().parent
-        for fname in ("sync_catalog.py", "render_daemon.py", "build.py"):
+        for fname in ("sync_catalog.py", "render_daemon.py", "build.py", "engine_overlay.py"):
             src = (base / fname).read_text(encoding="utf-8")
             self.assertIsNone(re.search(r"(?<![A-Za-z])[A-Za-z]:[/\\]", src), fname)
             self.assertNotIn("".join(("One", "Drive")), src, fname)
+
+
+class EngineOverlayTest(unittest.TestCase):
+    @staticmethod
+    def _write_fake_glb_gz(path: Path, gltf: dict):
+        import gzip
+        import struct
+
+        path.parent.mkdir(parents=True, exist_ok=True)
+        body = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
+        pad = (4 - (len(body) % 4)) % 4
+        body += b" " * pad
+        total = 12 + 8 + len(body)
+        glb = struct.pack("<III", 0x46546C67, 2, total) + struct.pack("<II", len(body), 0x4E4F534A) + body
+        path.write_bytes(gzip.compress(glb))
+
+    @staticmethod
+    def _load_worker_module():
+        import importlib.util
+        import types
+
+        fake_bpy = types.SimpleNamespace(data=types.SimpleNamespace(), ops=types.SimpleNamespace(), context=types.SimpleNamespace())
+        fake_mathutils = types.SimpleNamespace(Vector=object, Matrix=object)
+        worker_path = Path(__file__).resolve().with_name("blender_streetview_worker.py")
+        spec = importlib.util.spec_from_file_location("_test_sv_worker", worker_path)
+        mod = importlib.util.module_from_spec(spec)
+        with mock.patch.dict(sys.modules, {"bpy": fake_bpy, "mathutils": fake_mathutils}):
+            spec.loader.exec_module(mod)
+        return mod
+
+    def test_coord_yaw_bounds_and_quantized_glb(self):
+        self.assertEqual(engine_overlay.engine_to_blender_pos([0.0, -6.13, 0.0]), [0.0, 0.0, 0.0])
+        self.assertEqual(engine_overlay.engine_to_blender_pos([0.0, 0.0, 0.0]), [0.0, 0.0, 6.13])
+        self.assertEqual(engine_overlay.engine_to_blender_pos([433, 2.5, 482]), [433.0, -482.0, 8.63])
+        self.assertEqual(
+            engine_overlay.engine_bounds_to_blender_xy([[625.0, 1.0, 492.0], [806.0, 29.0, 550.0]]),
+            [625.0, -550.0, 806.0, -492.0],
+        )
+        self.assertEqual(
+            engine_overlay.engine_bounds_to_blender_xy([10, 20, 30, 40]),
+            [10.0, -40.0, 30.0, -20.0],
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            glb = Path(temp) / "quant.glb.gz"
+            self._write_fake_glb_gz(glb, {
+                "asset": {"version": "2.0"},
+                "scene": 0,
+                "scenes": [{"nodes": [0]}],
+                "nodes": [{"mesh": 0, "scale": [10, 20, 30], "translation": [5, 0, -4]}],
+                "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+                "accessors": [{
+                    "componentType": 5122,
+                    "normalized": True,
+                    "min": [-32767, 0, -32767],
+                    "max": [32767, 32767, 32767],
+                }],
+            })
+            local = engine_overlay.compute_glb_local_bounds(glb)
+            self.assertIsNotNone(local)
+            self.assertAlmostEqual(local[0][0], -5.0, places=3)
+            self.assertAlmostEqual(local[1][0], 15.0, places=3)
+            bxy = engine_overlay.local_glb_bounds_to_blender_xy(local, [100.0, 0.0, 50.0], yaw_rad=0.003)
+            self.assertLess(bxy[0], 96.0)
+            self.assertGreater(bxy[2], 114.0)
+
+    def test_exclusions_base_skip_and_deterministic_fingerprint(self):
+        for bad in ("workshop", "blue", "yellow", "cycle", "moped", "coach", "wagon",
+                    "fastback", "hatch", "sedan", "so7", "hsCanopyTrike", "hsCanopyTrikeNear",
+                    "wear-cen", "f76Arrow", "f76ArrowNear", "cove", "hn001", "bird", "huizeDetail"):
+            self.assertTrue(engine_overlay.is_excluded_asset(bad), bad)
+        for good in ("eastlab", "zijingspan", "eastapproach", "tsexpress", "zhuyuan", "hs17", "jsrf", "hsarch"):
+            self.assertFalse(engine_overlay.is_excluded_asset(good), good)
+
+        def build_fixture(root: Path) -> tuple[Path, Path]:
+            eng = root / "engine"
+            (eng / "public/models").mkdir(parents=True)
+            (eng / "content/packs").mkdir(parents=True)
+            (eng / "content/authoring/districts").mkdir(parents=True)
+            (eng / "content/authoring/blender").mkdir(parents=True)
+            (eng / "content/authoring/shop").mkdir(parents=True)
+            kit = root / "Wushan-kit/Wushan"
+            (kit / "r79").mkdir(parents=True)
+            (kit / "r78").mkdir(parents=True)
+            for name in ("huarui", "eastlab", "zijingspan", "eastapproach", "tsexpress",
+                         "zhuyuan", "infobldg", "northfield", "ts13", "sichuang36", "blue", "hn001", "hs17"):
+                self._write_fake_glb_gz(eng / "public/models" / f"{name}.glb.gz", {
+                    "asset": {"version": "2.0"},
+                    "scenes": [{"nodes": [0]}],
+                    "nodes": [{"mesh": 0}],
+                    "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+                    "accessors": [{"min": [-2, 0, -2], "max": [2, 3, 2]}],
+                })
+            common.write_json_lf(eng / "content/packs/campus.demo.json", {
+                "id": "campus.demo",
+                "models": {n: f"models/{n}.glb.gz" for n in (
+                    "huarui", "eastlab", "zijingspan", "eastapproach", "tsexpress",
+                    "zhuyuan", "infobldg", "northfield", "ts13", "sichuang36", "blue", "hn001", "hs17")},
+                "entities": [
+                    {"id": "d.huarui", "p": [-509, 0, 314], "view": {"kind": "model", "asset": "huarui"}},
+                    {"id": "d.eastlab", "p": [0, 0, 0], "view": {"kind": "model", "asset": "eastlab"}},
+                    {"id": "d.zijing", "p": [433, 0, 482], "view": {"kind": "model", "asset": "zijingspan"}},
+                    {"id": "d.eastapproach", "p": [670, 0, 481], "view": {"kind": "model", "asset": "eastapproach"}},
+                    {"id": "d.tsexpress", "p": [1102, 0, 645], "view": {"kind": "model", "asset": "tsexpress"}},
+                    {"id": "d.zhuyuan", "p": [-212, 8, 283], "view": {"kind": "model", "asset": "zhuyuan"}},
+                    {"id": "d.infobldg", "p": [-532, 10, 41], "view": {"kind": "model", "asset": "infobldg"}},
+                    {"id": "d.northfield", "p": [618, 0, 265], "view": {"kind": "model", "asset": "northfield"}},
+                    {"id": "d.ts13", "p": [0, 0, 0], "view": {"kind": "model", "asset": "ts13"}},
+                    {"id": "d.sichuang36", "p": [895, -5, -223], "view": {"kind": "model", "asset": "sichuang36"}},
+                    {"id": "d.hs17", "p": [-1039, 6.5, -384], "yaw": 0.003, "view": {"kind": "model", "asset": "hs17"}},
+                    {"id": "v.blue", "p": [0, 0, 0], "ride": {}, "view": {"kind": "vehicle", "asset": "blue"}},
+                    {"id": "p.hn001", "p": [87, 0.1, 468], "view": {"kind": "model", "asset": "hn001"}},
+                ],
+            })
+            common.write_json_lf(eng / "content/authoring/districts/index.json", {
+                "schema": 1,
+                "sites": [
+                    {"id": "south-huarui", "asset": "huarui", "codes": ["NQ-023"], "parcel": "693383712", "source": "00 · R79"},
+                    {"id": "center-zhuyuan", "asset": "zhuyuan", "parcel": "986109451", "source": "校核.blend / R80 / 竹园"},
+                    {"id": "center-info-building", "asset": "infobldg", "parcel": "614119185", "source": "infobldg_local.blend", "glbSHA256": "stale-index-sha"},
+                    {"id": "taishan-northfield", "asset": "northfield", "codes": ["TS-013"], "source": "Fnw-quqi #59"},
+                    {"id": "taishan-eastlab", "asset": "eastlab", "parcel": "205381523", "bounds": [[625, 1, 492], [806, 29, 550]]},
+                    {"id": "qilin-sichuang36", "asset": "sichuang36", "parcel": "1159609640"},
+                    {"id": "huashan-dorm-12-13", "asset": "hs17", "parcel": "613986275"},
+                ],
+            })
+            common.write_json_lf(eng / "content/authoring/shop/index.json", {
+                "schema": 1,
+                "sites": [{"id": "ts-shop-13", "asset": "ts13", "parcel": "205502524"}],
+            })
+            common.write_json_lf(kit / "r79/Campus.json", {
+                "base": "00 · R78 四区现场巡看",
+                "zones": {"south": {"sites": ["south-huarui"]}, "taishan": {"sites": ["TS-013"]}},
+            })
+            common.write_json_lf(kit / "r78/Campus.json", {
+                "sites": [
+                    {"id": "center-zhuyuan", "pad": "986109451"},
+                    {"id": "center-lib-info", "pad": "614119185"},
+                    {"id": "ts-shop-13", "pad": "205502524"},
+                ],
+            })
+            blend = kit / "r79/Campus.blend"
+            blend.write_bytes(b"FAKE")
+            return eng, blend
+
+        with tempfile.TemporaryDirectory() as t1, tempfile.TemporaryDirectory() as t2:
+            eng1, blend1 = build_fixture(Path(t1) / "a")
+            eng2, blend2 = build_fixture(Path(t2) / "b")
+            m1 = engine_overlay.build_overlay_manifest(eng1, blend1)
+            m2 = engine_overlay.build_overlay_manifest(eng2, blend2)
+            self.assertEqual(m1["fingerprint"], m2["fingerprint"])
+            assets = {e["asset"] for e in m1["entries"]}
+            self.assertTrue({"zijingspan", "eastapproach", "tsexpress", "zhuyuan", "sichuang36", "hs17"}.issubset(assets))
+            self.assertNotIn("eastlab", assets)
+            self.assertNotIn("infobldg", assets)
+            self.assertNotIn("huarui", assets)
+            self.assertNotIn("northfield", assets)
+            self.assertNotIn("ts13", assets)
+            self.assertNotIn("blue", assets)
+            self.assertNotIn("hn001", assets)
+            skipped_by_asset = {s["asset"]: s["reason"] for s in m1["skipped"]}
+            self.assertEqual(skipped_by_asset["eastlab"], "base>=R60_contains:eastlab")
+            self.assertEqual(skipped_by_asset["infobldg"], "in_prev_base_pad:614119185")
+
+            # 无同名 .json 的文件名版本解析（如 Wushan-R74.4.blend -> base_rev=74）亦跳过 eastlab
+            r74_blend = blend1.parent.parent / "Wushan-R74.4.blend"
+            r74_blend.write_bytes(b"FAKE74")
+            m_r74 = engine_overlay.build_overlay_manifest(eng1, r74_blend)
+            self.assertEqual(m_r74["base_rev"], 74)
+            self.assertNotIn("eastlab", {e["asset"] for e in m_r74["entries"]})
+
+            # R78 底本直接通过 current_pads 跳过 infobldg，但仍保留 R80 center-zhuyuan
+            r78_blend = blend1.parent.parent / "r78/Campus.blend"
+            r78_blend.write_bytes(b"FAKE78")
+            m_r78 = engine_overlay.build_overlay_manifest(eng1, r78_blend)
+            self.assertNotIn("infobldg", {e["asset"] for e in m_r78["entries"]})
+            self.assertIn("zhuyuan", {e["asset"] for e in m_r78["entries"]})
+
+            # 真实磁盘 GLB 内容改动（即使索引 glbSHA256 未更新）必须改变指纹
+            self._write_fake_glb_gz(eng1 / "public/models/zijingspan.glb.gz", {
+                "asset": {"version": "2.0"},
+                "scenes": [{"nodes": [0]}],
+                "nodes": [{"mesh": 0}],
+                "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+                "accessors": [{"min": [-3, 0, -2], "max": [3, 4, 2]}],
+            })
+            m1_changed = engine_overlay.build_overlay_manifest(eng1, blend1)
+            self.assertNotEqual(m1["fingerprint"], m1_changed["fingerprint"])
+
+            by_asset = {e["asset"]: e for e in m1["entries"]}
+            self.assertEqual(by_asset["hs17"]["yaw_rad"], 0.003)
+            self.assertTrue(by_asset["sichuang36"]["skip_parcel_hide"])
+
+            # Hard protection & explicit hide checks
+            self.assertTrue(engine_overlay.should_hide_object("紫荆桥 · 188244779", ["R79 · 桥隧与快速路"], 243.6, by_asset["zijingspan"]))
+            self.assertFalse(engine_overlay.should_hide_object("华南快速 · 12", ["R79 · 桥隧与快速路"], 400.0, by_asset["zijingspan"]))
+            self.assertFalse(engine_overlay.should_hide_object("紫荆桥 · 188244779", ["EngineOverlay · district.zijing.span"], 243.6, by_asset["zijingspan"]))
+            self.assertFalse(engine_overlay.should_hide_object("校园车行道", ["R74 · 道路"], 3260.0, by_asset["zijingspan"]))
+            self.assertFalse(engine_overlay.should_hide_object("住宅 ｜ 1159609640", ["现场 / 启林南 36 栋"], 60.0, by_asset["sichuang36"]))
+            self.assertTrue(engine_overlay.should_hide_object("屋面25 ｜ 住宅 ｜ 613986275", ["默认"], 30.0, by_asset["hs17"]))
+
+    def test_hysteresis_load_unload_and_hide_ref_tracker(self):
+        self.assertEqual(engine_overlay.DEFAULT_RADIUS_M, 350.0)
+        self.assertEqual(engine_overlay.DEFAULT_UNLOAD_RADIUS_M, 500.0)
+        self.assertEqual(engine_overlay.parse_revision_from_filename("Wushan-R74.4"), 74)
+        self.assertEqual(engine_overlay.parse_revision_from_filename("campus_r78"), 78)
+        entries = [
+            {"id": "a", "bounds_xy": [-10, -10, 10, 10]},
+            {"id": "b", "bounds_xy": [420, -10, 440, 10]},
+        ]
+        # 340m 内加载 a，410m 外暂不加载 b
+        to_load, to_unload = engine_overlay.plan_overlay_changes(entries, {}, 0.0, 0.0)
+        self.assertEqual([e["id"] for e in to_load], ["a"])
+        self.assertEqual(to_unload, [])
+        loaded = {"a": entries[0]["bounds_xy"]}
+        # 位于 350~500m 滞回带（x=450，距 a 右沿 440m）：不卸载 a，加载 b
+        to_load, to_unload = engine_overlay.plan_overlay_changes(entries, loaded, 450.0, 0.0)
+        self.assertEqual([e["id"] for e in to_load], ["b"])
+        self.assertEqual(to_unload, [])
+        loaded["b"] = entries[1]["bounds_xy"]
+        # 超过 500m（x=520，距 a 右沿 510m）：卸载 a，保留 b
+        to_load, to_unload = engine_overlay.plan_overlay_changes(entries, loaded, 520.0, 0.0)
+        self.assertEqual(to_load, [])
+        self.assertEqual(to_unload, ["a"])
+
+        tracker = engine_overlay.HideRefTracker()
+        self.assertTrue(tracker.hide("a", "old_shared"))
+        self.assertTrue(tracker.hide("a", "old_only_a"))
+        self.assertFalse(tracker.hide("b", "old_shared"))
+        self.assertEqual(tracker.hidden_count, 2)
+        # 卸载 a 时仅恢复 old_only_a，old_shared 因 b 仍活跃保持隐藏
+        self.assertEqual(tracker.release("a"), ["old_only_a"])
+        self.assertTrue(tracker.is_hidden("old_shared"))
+        self.assertFalse(tracker.is_hidden("old_only_a"))
+        # 卸载 b 后 old_shared 引用归零恢复
+        self.assertEqual(tracker.release("b"), ["old_shared"])
+        self.assertEqual(tracker.hidden_count, 0)
+
+    def test_daemon_cache_fingerprint_cli_and_worker_ground(self):
+        params = {"x": 120.0, "y": -85.0, "yaw_deg": 45.0}
+        k_plain = render_daemon.render_cache_key(params)
+        self.assertEqual(k_plain, render_daemon.render_cache_key(params, scene_fingerprint=None))
+        self.assertEqual(k_plain, render_daemon.render_cache_key(params, scene_fingerprint=""))
+        k_a = render_daemon.render_cache_key(params, scene_fingerprint="fp-aaa")
+        k_b = render_daemon.render_cache_key(params, scene_fingerprint="fp-bbb")
+        self.assertNotEqual(k_plain, k_a)
+        self.assertNotEqual(k_a, k_b)
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            blend = root / "Campus.blend"
+            blend.write_bytes(b"BLENDER")
+            cache = root / "cache"
+            manifest = cache / "overlay_manifest.json"
+            common.write_json_lf(manifest, {
+                "schema_version": 1,
+                "fingerprint": "abc123def456",
+                "entry_count": 2,
+                "engine_dir": str(root / "engine"),
+                "entries": [],
+            })
+            daemon = render_daemon.StreetviewRenderDaemon(
+                blend, cache, blender_exe=sys.executable, overlay_manifest=manifest,
+            )
+            try:
+                st = daemon.status()
+                self.assertTrue(st["overlay_enabled"])
+                self.assertEqual(st["overlay_count"], 2)
+                self.assertEqual(st["overlay_fingerprint"], "abc123def456")
+                self.assertIsNotNone(daemon.scene_fingerprint)
+                captured = {}
+
+                def fake_popen(cmd, **kwargs):
+                    captured["cmd"] = cmd
+                    raise OSError("stop")
+
+                with mock.patch.object(render_daemon.subprocess, "Popen", side_effect=fake_popen):
+                    with self.assertRaises(OSError):
+                        daemon._session(daemon._stop_epoch)
+                self.assertIn("--engine-overlay", captured["cmd"])
+                self.assertIn(str(manifest.resolve()), captured["cmd"])
+            finally:
+                daemon.close()
+
+            out = root / "out"
+            routes = root / "routes"
+            with mock.patch.object(build, "_LocalHTTPServer") as server, redirect_stdout(io.StringIO()):
+                code = build.main([
+                    "--out", str(out), "--serve", "4387",
+                    "--routes", str(routes), "--routes-dir", str(routes),
+                    "--blend-file", str(blend),
+                    "--streetview-cache", str(cache),
+                    "--engine-overlay-dir", "",
+                ])
+            self.assertEqual(code, 0)
+            disabled_daemon = server.call_args.args[1].keywords["streetview_daemon"]
+            self.assertFalse(disabled_daemon.status()["overlay_enabled"])
+
+        worker = self._load_worker_module()
+        self.assertEqual(worker.parse_args(["blender", "--", "--engine-overlay", "m.json"])["engine_overlay"], "m.json")
+        self.assertIsNone(worker.parse_args(["blender", "--"])["engine_overlay"])
+        for ground_name in (
+            "zijing_0_mineral", "eastapproach_0_paving", "eastapproach_0_mineral",
+            "eastapproach_0_slope", "express_yard_matte", "express_hall_matte",
+            "hsarch-613986242-0", "hsarch-banks",
+        ):
+            self.assertTrue(worker.is_ground(type("O", (), {"name": ground_name})()), ground_name)
+        for non_ground in (
+            "zijing_0_foliage", "zijing_0_light", "zijing_0_steel", "zijing_0_enamel",
+            "eastapproach_0_metal", "eastapproach_0_brick", "express_tent_篷布",
+            "express_tent_遮光网", "hsbank", "archives", "华南农业大学档案馆",
+        ):
+            self.assertFalse(worker.is_ground(type("O", (), {"name": non_ground})()), non_ground)
 
 
 if __name__ == "__main__":

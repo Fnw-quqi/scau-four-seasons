@@ -20,9 +20,11 @@ import time
 
 if __package__:
     from .common import is_campus_xy
+    from . import engine_overlay
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from common import is_campus_xy
+    import engine_overlay
 
 
 WORKER = Path(__file__).resolve().with_name("blender_streetview_worker.py")
@@ -114,7 +116,29 @@ def validate_render_params(raw: dict) -> dict:
     return params
 
 
-def render_cache_key(params: dict) -> str:
+def compute_scene_fingerprint(
+    blend_file: str | Path | None,
+    overlay_fingerprint: str | None = None,
+) -> str | None:
+    """结合底本元数据（文件名、大小、mtime_ns）与增量清单指纹生成场景指纹。"""
+    blend_meta = None
+    if blend_file is not None:
+        bp = Path(blend_file)
+        if bp.is_file():
+            st = bp.stat()
+            blend_meta = {"name": bp.name, "size": st.st_size, "mtime_ns": st.st_mtime_ns}
+    if blend_meta is None and not overlay_fingerprint:
+        return None
+    payload = json.dumps(
+        {"blend": blend_meta, "overlay": overlay_fingerprint or None},
+        sort_keys=True,
+        ensure_ascii=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("ascii")).hexdigest()[:24]
+
+
+def render_cache_key(params: dict, scene_fingerprint: str | None = None) -> str:
     """只量化缓存桶。渲染仍用第一次传入的精确机位，正西两侧共用同一桶。"""
     values = validate_render_params(params)
     values.pop("force")
@@ -123,6 +147,8 @@ def render_cache_key(params: dict) -> str:
         bucket = math.floor(abs(value) + 0.5)
         values[name] = -bucket if value < 0 else bucket
     values["yaw_deg"] %= 180
+    if scene_fingerprint:
+        values["_scene_fingerprint"] = str(scene_fingerprint)
     payload = json.dumps(values, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode("ascii")).hexdigest()[:24]
 
@@ -163,13 +189,28 @@ def _send(process, message):
 class StreetviewRenderDaemon:
     """一个线程独占子进程。HTTP 线程可并发调用，队列只保留最后一个等待者。"""
 
-    def __init__(self, blend_file, cache_dir, blender_exe=None, idle_timeout_sec=900):
+    def __init__(
+        self,
+        blend_file,
+        cache_dir,
+        blender_exe=None,
+        idle_timeout_sec=900,
+        engine_overlay_dir=None,
+        overlay_manifest=None,
+        scene_fingerprint=None,
+    ):
         self.blend_file = Path(blend_file).resolve() if blend_file else None
         self.cache_dir = Path(cache_dir).resolve()
         self.blender_exe = find_blender(blender_exe)
         self.idle_timeout_sec = float(idle_timeout_sec)
         if not math.isfinite(self.idle_timeout_sec) or self.idle_timeout_sec <= 0:
             raise ValueError("闲置超时须为正数")
+        self.engine_overlay_dir = Path(engine_overlay_dir).resolve() if engine_overlay_dir else None
+        self.overlay_manifest = Path(overlay_manifest).resolve() if overlay_manifest else None
+        self.overlay_enabled = False
+        self.overlay_count = 0
+        self.overlay_fingerprint = None
+        self.scene_fingerprint = scene_fingerprint
         self._condition = threading.Condition()
         self._thread = None
         self._process = None
@@ -193,8 +234,40 @@ class StreetviewRenderDaemon:
             self.error = "未找到 Blender"
         elif not self.blend_file or not self.blend_file.is_file():
             self.error = "未找到校园 Blender 底本"
+        self._init_overlay()
         self.state = "disabled" if self.error else "idle"
         self._stage = "disabled" if self.error else "idle"
+
+    def _init_overlay(self):
+        if self.overlay_manifest is not None and self.overlay_manifest.is_file():
+            try:
+                manifest = json.loads(self.overlay_manifest.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                manifest = None
+            if isinstance(manifest, dict) and isinstance(manifest.get("entries"), list):
+                self.overlay_enabled = True
+                self.overlay_count = int(manifest.get("entry_count", len(manifest["entries"])))
+                self.overlay_fingerprint = manifest.get("fingerprint")
+        elif (
+            self.blend_file is not None
+            and self.blend_file.is_file()
+            and engine_overlay.is_engine_overlay_dir_available(self.engine_overlay_dir)
+        ):
+            dest = self.cache_dir / "overlay_manifest.json"
+            manifest = engine_overlay.build_overlay_manifest(
+                self.engine_overlay_dir,
+                blend_file=self.blend_file,
+                out_path=dest,
+            )
+            self.overlay_manifest = dest
+            self.overlay_enabled = True
+            self.overlay_count = int(manifest["entry_count"])
+            self.overlay_fingerprint = manifest["fingerprint"]
+        if not self.scene_fingerprint and self.blend_file is not None and self.blend_file.is_file():
+            if self.overlay_enabled:
+                self.scene_fingerprint = compute_scene_fingerprint(
+                    self.blend_file, self.overlay_fingerprint
+                )
 
     def _reset_progress_locked(self, stage: str, started_at: float | None = None):
         self._stage = stage
@@ -335,8 +408,16 @@ class StreetviewRenderDaemon:
         count = sum(1 for p in self.cache_dir.glob("*.jpg")
                     if CACHE_NAME.fullmatch(p.name) and p.is_file())
         with self._condition:
-            payload = {"available": self.state != "disabled", "state": self.state,
-                       "device": self.device, "error": self.error, "cache_count": count}
+            payload = {
+                "available": self.state != "disabled",
+                "state": self.state,
+                "device": self.device,
+                "error": self.error,
+                "cache_count": count,
+                "overlay_enabled": self.overlay_enabled,
+                "overlay_count": self.overlay_count,
+                "overlay_fingerprint": self.overlay_fingerprint,
+            }
             payload.update(self._progress_snapshot_locked())
             return payload
 
@@ -364,7 +445,7 @@ class StreetviewRenderDaemon:
     def render(self, params: dict, force: bool = False) -> dict:
         """同步等待当前请求，缓存和被替换的请求立即返回。"""
         params = validate_render_params(params)
-        key = render_cache_key(params)
+        key = render_cache_key(params, scene_fingerprint=self.scene_fingerprint)
         path = self.cache_dir / (key + ".jpg")
         refresh = params.pop("force") or force
         with self._condition:
@@ -505,6 +586,8 @@ class StreetviewRenderDaemon:
         """独占进程直到闲置、停止、关闭或协议异常。回收完成前不会启动下一个进程。"""
         command = [self.blender_exe, "--factory-startup", "-b", "--disable-autoexec",
                    str(self.blend_file), "--python-exit-code", "1", "-P", str(WORKER), "--"]
+        if self.overlay_enabled and self.overlay_manifest is not None:
+            command.extend(["--engine-overlay", str(self.overlay_manifest)])
         load_started = time.monotonic()
         with self._condition:
             if self._closed or self._stop_epoch != epoch:

@@ -1645,6 +1645,9 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
             sample = st.get("sample")
             total_samples = st.get("total_samples")
             first_frame_done = bool(st.get("first_frame_done", False))
+            overlay_enabled = bool(st.get("overlay_enabled", False))
+            overlay_count = int(st.get("overlay_count", 0))
+            overlay_fingerprint = st.get("overlay_fingerprint")
         else:
             available = False
             state = "disabled"
@@ -1659,6 +1662,9 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
             sample = None
             total_samples = None
             first_frame_done = False
+            overlay_enabled = False
+            overlay_count = 0
+            overlay_fingerprint = None
         return {
             "engine_available": engine_ok,
             "engine_url": "/_local/engine/index.html" if engine_ok else None,
@@ -1679,6 +1685,9 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
             "sample": sample,
             "total_samples": total_samples,
             "first_frame_done": first_frame_done,
+            "overlay_enabled": overlay_enabled,
+            "overlay_count": overlay_count,
+            "overlay_fingerprint": overlay_fingerprint,
         }
 
     def _serve_streetview_get(self, send_body: bool) -> None:
@@ -2036,7 +2045,8 @@ def _editor_versions(routes_dir):
 
 def _serve(out_dir, port: int, local_dir=None, baseline_dir: BaselineDirs = None,
            engine_dir=None, blend_file=None, blender_exe=None,
-           streetview_cache=None, routes_dir=DEFAULT_ROUTES_DIR, no_edit=False) -> int:
+           streetview_cache=None, routes_dir=DEFAULT_ROUTES_DIR, no_edit=False,
+           engine_overlay_dir=None) -> int:
     if not 0 < port < 65536:
         print("ERROR 端口必须在 1–65535", file=sys.stderr)
         return 1
@@ -2047,6 +2057,7 @@ def _serve(out_dir, port: int, local_dir=None, baseline_dir: BaselineDirs = None
         out_dir, local_dir=local_dir, streetview_cache=streetview_cache)
     blend_path = Path(blend_file) if blend_file else None
     blender_path = blender_exe if blender_exe else None
+    overlay_path = Path(engine_overlay_dir) if engine_overlay_dir else None
     routes_path = Path(routes_dir) if routes_dir else DEFAULT_ROUTES_DIR
     versions = _editor_versions(routes_path) if not no_edit else {}
     editable = bool(not no_edit and routes_path.is_dir()
@@ -2055,7 +2066,11 @@ def _serve(out_dir, port: int, local_dir=None, baseline_dir: BaselineDirs = None
     daemon = None
     if blend_path is not None and cache_path is not None:
         daemon = render_daemon.StreetviewRenderDaemon(
-            blend_path, cache_path, blender_exe=blender_path)
+            blend_path,
+            cache_path,
+            blender_exe=blender_path,
+            engine_overlay_dir=overlay_path,
+        )
     handler = functools.partial(
         _LocalHandler, directory=str(Path(out_dir).resolve()), local_dir=local_dir,
         baseline_dir=baseline_dir, engine_dir=engine_path,
@@ -2091,7 +2106,14 @@ def _serve(out_dir, port: int, local_dir=None, baseline_dir: BaselineDirs = None
             if daemon is not None:
                 st = daemon.status()
                 if st["available"]:
-                    print(f"本机 Cycles 街景渲染：就绪（已有 {st['cache_count']} 张缓存）", flush=True)
+                    overlay_note = (
+                        f"，热装增量模型 {st['overlay_count']} 个"
+                        if st.get("overlay_enabled") else "，未启用增量热装"
+                    )
+                    print(
+                        f"本机 Cycles 街景渲染：就绪（已有 {st['cache_count']} 张缓存{overlay_note}）",
+                        flush=True,
+                    )
                 else:
                     print(f"本机 Cycles 街景渲染：不可用（{st['error']}）", flush=True)
             else:
@@ -2150,6 +2172,10 @@ def main(argv=None) -> int:
         "--streetview-cache", default=None,
         help="Cycles 街景渲染缓存目录（默认 <local-dir>/streetview_renders 或构建目录同级缓存目录；传空字符串禁用）",
     )
+    parser.add_argument(
+        "--engine-overlay-dir", default=None,
+        help="engine 源码目录（含 public/models 与 content/authoring，用于 Cycles 按需热装增量静态模型；未传且启用 --blend-file 时自动探测，传空字符串禁用）",
+    )
     args = parser.parse_args(argv)
     code = build_site(args.routes, args.web_dir, args.out)
     if code or args.serve is None:
@@ -2161,6 +2187,16 @@ def main(argv=None) -> int:
             engine_dir = default_engine
     elif engine_dir == "":
         engine_dir = None
+    engine_overlay_dir = args.engine_overlay_dir
+    if engine_overlay_dir is None and args.blend_file:
+        default_overlay = common.REPO_ROOT / "engine"
+        if (
+            (default_overlay / "public" / "models").is_dir()
+            and (default_overlay / "content" / "authoring").is_dir()
+        ):
+            engine_overlay_dir = default_overlay
+    elif engine_overlay_dir == "":
+        engine_overlay_dir = None
     return _serve(
         args.out,
         args.serve,
@@ -2172,6 +2208,7 @@ def main(argv=None) -> int:
         streetview_cache=args.streetview_cache,
         routes_dir=args.routes_dir,
         no_edit=args.no_edit,
+        engine_overlay_dir=engine_overlay_dir,
     )
 
 
