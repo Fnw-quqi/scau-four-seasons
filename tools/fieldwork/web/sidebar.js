@@ -49,7 +49,7 @@ function ratingBadge(rating, prefix = '') {
 
 const tierBadge = tier => badge(ROAD_TIER_LABEL[tier] || '道路', `tier-${tier}`);
 const todBadge = tod => badge(timeText[tod] || timeText.day, `tod-${tod}`);
-const review = value => value === 'human_verified' ? badge('已人工复核', 'good') : badge('AI 初标待核', 'warm');
+const review = value => value === 'human_verified' ? badge('已核验', 'good') : badge('未核验', 'warm');
 const interval = seg => `${clock(seg.t_start, true)}–${clock(seg.t_end, true)}`;
 const certaintyTag = key => el('span', `tag cert-${key}`, certainty[key] || key);
 const permanenceTag = key => el('span', `tag perm-${key === 'temp' ? 'temp' : 'perm'}`, key === 'temp' ? '临时' : '永久');
@@ -71,6 +71,7 @@ export class Inspector {
     this.districts = new Map(data.districts.map(d => [d.id, d.name]));
     this.routes = new Map(bundle.routes.map(r => [r.video_id, r]));
     this.segments = new Map();
+    this.editorEnabled = false;
     this.drawer.onclick = () => this.expand(!this.aside.classList.contains('open'));
     for (const tab of this.tabs) tab.onclick = () => this.show(tab.dataset.tab);
     document.getElementById('unmapped-count').textContent = data.unmapped_buildings.all.length;
@@ -79,6 +80,17 @@ export class Inspector {
 
   setLocal(local) {
     this.local = local;
+  }
+
+  replaceBundle(bundle) {
+    this.bundle = bundle;
+    this.routes = new Map(bundle.routes.map(route => [route.video_id, route]));
+    this.refresh();
+  }
+
+  setEditorEnabled(enabled) {
+    this.editorEnabled = Boolean(enabled);
+    this.refresh();
   }
 
   expand(open) {
@@ -442,8 +454,22 @@ export class Inspector {
     return list;
   }
 
+  nearbyVideosSection() {
+    const items = this.state.nearbyVideos || [];
+    const section = el('section', 'nearby-videos', title('15 m 内实拍视频'));
+    section.append(hint(items.length + ' 条视频趟次 · 按距离排序，点一项跳到估算秒数'));
+    for (const item of items) {
+      const row = button('clip nearby-video', () => this.actions.openVideo(item.videoId, item.tSec, { passIdx: item.passIdx, worldPoint: item.worldPoint }));
+      row.append(el('b', '', clock(item.tSec, true) + ' · ' + item.title));
+      row.append(el('div', 'badges', badge('第 ' + (item.passIdx + 1) + ' 趟 · ' + (direction[item.direction] || '场地内')), ratingBadge(item.rating), review(item.reviewStatus), badge(item.distance.toFixed(1) + ' m')));
+      section.append(row);
+    }
+    return section;
+  }
+
   detail() {
     const { feature, filtered, timeMode, primaryOnly } = this.state;
+    if (this.state.nearbyVideos?.length) this.panel.append(this.nearbyVideosSection());
     if (!feature) {
       const { label, roads, buildings, byRating, gapBuildings, routes } = filtered;
       const metrics = el('div', 'metrics five');
@@ -469,17 +495,11 @@ export class Inspector {
     this.panel.append(button('link back-link', () => this.actions.select(null), '‹ 返回概览'));
     if (feature.segment_key) {
       const r = feature;
-      const area = this.districts.get(r.district_id);
+      const area = this.districts.get(r.district_id) || '校外衔接路';
       const coAreas = r.co_districts?.length
         ? `（协同：${r.co_districts.map(d => this.districts.get(d)).join('、')}）`
         : '';
       const tier = inferRoadTier(r);
-      const corridor = (this.data.corridors || []).find(
-        c => c.corridor_id === r.corridor_id || c.members?.some(m => m.segment_key === r.segment_key)
-      );
-      const corridorHint = corridor
-        ? `${corridor.name}（${corridor.kind === 'main' ? '主干' : '支路'} ${corridor.total_m >= 1000 ? `${(corridor.total_m / 1000).toFixed(2)} km` : `${Math.round(corridor.total_m)} m`}）`
-        : '';
       const spans = this.getRoadSpans(r, timeMode);
       let roadBest = 'uncovered';
       for (const s of spans) {
@@ -492,6 +512,7 @@ export class Inspector {
         }
       }
       const widthText = Number.isFinite(r.width_m) && r.width_m > 0 ? `实宽 ${r.width_m.toFixed(1)} m` : '实宽待核';
+      const lengthText = Number.isFinite(r.length_m) ? `线长 ${r.length_m.toFixed(1)} m` : '长度待核';
 
       this.panel.append(
         el('div', 'dossier-head',
@@ -501,12 +522,10 @@ export class Inspector {
             ratingBadge(roadBest, `${modeTitle[timeMode]}最优：`),
             badge(r.primary_in_csv ? '登记主段' : '跨界延伸')
           ),
-          hint(`${area}${coAreas} · ${widthText} · 线长 ${r.length_m.toFixed(1)} m`),
-          corridorHint ? hint(`所属走廊：${corridorHint}`) : null,
+          hint(`${area}${coAreas} · ${widthText} · ${lengthText}`),
           el('code', '', `OSM ${r.osm_id} · ${r.segment_key} · ${r.highway}`)
         ),
-        button('primary streetview-open', () => this.actions.streetview(r, this.state.hitInfo),
-          '🧭 打开整条走廊街景')
+        button('primary streetview-open', () => this.actions.streetview(r, this.state.hitInfo), '🧭 查看此道路街景')
       );
       if (this.state.viewMode === 'passes') {
         const passCard = this.renderRoadPasses(r);
@@ -515,7 +534,7 @@ export class Inspector {
       this.panel.append(
         this.renderRoadSpansSection(r),
         el('p', 'guide', `建模待办 · ${r.todo || '暂无'}`),
-        this.coverage(this.bundle.road_coverage[r.osm_id], r.segment_key)
+        this.coverage(this.bundle.road_coverage_by_segment?.[r.segment_key] || this.bundle.road_coverage[r.osm_id], r.segment_key)
       );
       return;
     }
@@ -548,8 +567,8 @@ export class Inspector {
   routeList() {
     const { filtered, timeMode } = this.state;
     const route = this.actions.activeRoute();
-    const list = filtered.routes;
-    this.panel.append(title(`${filtered.label} · ${list.length} 条${modeTitle[timeMode]}路线`));
+    const list = filtered.allRoutes || filtered.routes;
+    this.panel.append(title(filtered.label + ' · ' + list.length + ' 条视频'));
     if (!list.length) this.panel.append(hint(`当前${modeTitle[timeMode]}范围尚未收录 L1 路书。`));
     this.segments = new Map();
 
@@ -572,11 +591,18 @@ export class Inspector {
         el('div', 'badges',
           todBadge(rTod),
           ratingBadge(bestRouteRating, '最高：'),
-          review(r.review_status)
+          review(r.review_status),
+          r.physics_anomalies?.length ? badge('⚠ ' + r.physics_anomalies.length + ' 断跳', 'warm') : null
         )
       );
       routeButton.setAttribute('aria-pressed', String(r === route));
-      this.panel.append(routeButton);
+      const actions = el('div', 'editor-route-actions');
+      actions.append(button('primary', () => this.actions.openVideo(r.video_id, startSec, { passIdx: r.passes?.[0]?.pass_idx ?? 0 }), '▶ 进入一镜到底街景'));
+      const edit = button('editor-route-button', () => this.actions.editRoute(r), '✏️ 拉线纠偏');
+      edit.dataset.videoId = r.video_id;
+      edit.hidden = !this.editorEnabled;
+      actions.append(edit);
+      this.panel.append(routeButton, actions);
 
       if (r !== route) continue;
       if (r.gps_anchor_note) this.panel.append(hint(r.gps_anchor_note));
@@ -632,6 +658,7 @@ export class Inspector {
       title(`未定位楼栋 · ${count} 栋`),
       hint(`暂缺底图轮廓（当前按${modeTitle[timeMode]}筛选实拍记录）。点楼名看档案，点时间播实拍。`)
     );
+    if (this.state.nearbyVideos?.length) this.panel.append(this.nearbyVideosSection());
     let target;
     for (const { id, name } of this.data.districts) {
       if (district && district !== id) continue;

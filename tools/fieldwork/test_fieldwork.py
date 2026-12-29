@@ -9,6 +9,8 @@ import http.client
 import http.server
 import io
 import json
+import math
+import secrets
 import os
 import re
 import shutil
@@ -26,7 +28,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build
 import common
-import corridors
 import extract_l1
 import extract_l2
 import render_daemon
@@ -38,7 +39,7 @@ FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
 SPDX_LINE = b"# SPDX-License-Identifier: MIT\n"
 SOURCE_FILES = (
-    "common.py", "corridors.py", "extract_l1.py", "extract_l2.py", "validate.py",
+    "common.py", "extract_l1.py", "extract_l2.py", "validate.py",
     "build.py", "render_daemon.py", "blender_streetview_worker.py",
     "sync_catalog.py", "test_fieldwork.py",
 )
@@ -110,6 +111,17 @@ def make_route(catalog: dict, video_id: str = "vid-202612-ts-eastfield-01") -> d
             "license": "CC-BY-4.0",
         },
     }
+
+
+def make_v2(catalog, video_id="vid-202612-test-01"):
+    route = make_route(catalog, video_id)
+    segment = route["segments"][0]
+    del segment["road"], segment["anchors"]
+    segment["label"] = "路口至广场"
+    route.update(schema_version=2, track_source="human_edit", edit_version=1, track=[
+        {"t_sec": 0, "xy": [0, 0]}, {"t_sec": 20, "xy": [60, 0]},
+    ])
+    return route
 
 
 def observation(route: dict) -> dict:
@@ -603,7 +615,7 @@ class ValidateRouteTest(unittest.TestCase):
                 "road_name": name_override if name_override is not None else road["name"],
                 "direction": direction,
             }
-            pt = xy or [round(road["xy"][0][0], 1), round(road["xy"][0][1], 1)]
+            pt = xy or [seg_idx * 5.0, 0.0]
         return {
             "seg_idx": seg_idx,
             "t_start": t0,
@@ -652,7 +664,7 @@ class ValidateRouteTest(unittest.TestCase):
             self._make_seg(i, r, "forward") for i, r in enumerate(common_roads)
         ] + [
             self._make_seg(5, extra_a, "forward"),
-            self._make_seg(6, None, xy=[100.0, 100.0]),
+            self._make_seg(6, None, xy=[30.0, 0.0]),
         ]
 
         route_b = make_route(self.catalog, "vid-202612-demo-s2n-01")
@@ -664,7 +676,7 @@ class ValidateRouteTest(unittest.TestCase):
             self._make_seg(i + 1, r, "reverse")
             for i, r in enumerate(reversed(common_roads))
         ] + [
-            self._make_seg(6, None, xy=[100.0, 100.0]),
+            self._make_seg(6, None, xy=[30.0, 0.0]),
         ]
 
         errors, warnings, code, _ = self._write_and_validate(
@@ -752,8 +764,8 @@ class ValidateRouteTest(unittest.TestCase):
         loop["duration_sec"] = 60.0
         loop["segments"] = [
             self._make_seg(0, roads[0], "reverse", xy=[0.0, 0.0]),
-            self._make_seg(1, roads[1], "forward", xy=[10.0, -50.0], name_override="环湖路"),
-            self._make_seg(2, roads[2], "forward", xy=[20.0, -50.0], name_override="环湖路"),
+            self._make_seg(1, roads[1], "forward", xy=[10.0, -40.0], name_override="环湖路"),
+            self._make_seg(2, roads[2], "forward", xy=[20.0, -40.0], name_override="环湖路"),
             self._make_seg(3, roads[0], "reverse", xy=[5.0, 2.0]),
         ]
         errors, warnings, code, _ = self._write_and_validate([loop], strict=True)
@@ -901,6 +913,279 @@ class ValidateRouteTest(unittest.TestCase):
         self.assertEqual(code, 1)
 
 
+class TrackTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = common.load_campus_catalog()
+
+    def setUp(self):
+        self.route = make_v2(self.catalog)
+
+    def test_v2_semantic_segments_and_track_roundtrip(self):
+        route = self.route
+        route["track"][0].update(locked=True, t_end_sec=2, rating="fair", scenery_note="树荫")
+        route["track"][1]["break_before"] = True
+        self.assertEqual(validate.validate_route(route, self.catalog)[0], [])
+        bundled = build.build_routes_bundle([route], self.catalog)["routes"][0]
+        self.assertEqual(bundled["track"], route["track"])
+        self.assertEqual(bundled["segments"][0]["label"], "路口至广场")
+        self.assertNotIn("road", bundled["segments"][0])
+        self.assertNotIn("anchors", bundled["segments"][0])
+        self.assertEqual(bundled["physics_anomalies"][0]["t0"], 2)
+
+    def test_invalid_track_fields_and_private_gpx_path(self):
+        for field, value in (("locked", 1), ("break_before", "false"), ("t_end_sec", 21),
+                             ("rating", "uncovered"), ("scenery_note", "临时/" + "模拟.GPX")):
+            with self.subTest(field=field):
+                route = copy.deepcopy(self.route)
+                route["track"][0][field] = value
+                errors, _ = validate.validate_route(route, self.catalog)
+                self.assertIn("track[", str(errors))
+                if field == "scenery_note":
+                    self.assertIn(".gpx", str(errors))
+
+    def test_physics_modes_and_verification(self):
+        for mode, t, x, split, kind in (
+            ("walk", 0, 20, False, "SAME_TIME_JUMP"),
+            ("bike", 2, 60, False, "TELEPORT_JUMP"),
+            ("walk", 4, 18, False, None), ("walk", 4, 19, False, "OVERSPEED"),
+            ("bike", 2, 30, False, None), ("bike", 2, 31, False, "OVERSPEED"),
+            ("walk", 20, 60, True, "EXPLICIT_BREAK"),
+            ("walk", 20, 5000, True, "OUT_OF_BOUNDS"),
+        ):
+            with self.subTest(mode=mode, t=t, x=x, split=split):
+                route = copy.deepcopy(self.route)
+                route["capture_mode"] = mode
+                route["track"][1].update(t_sec=t, xy=[x, 0], break_before=split)
+                errors, warnings = validate.validate_route(route, self.catalog)
+                self.assertEqual(errors, [])
+                if kind is None:
+                    self.assertEqual(warnings, [])
+                    continue
+                self.assertIn(kind, str(warnings))
+                route["review_status"] = "human_verified"
+                errors, _ = validate.validate_route(route, self.catalog)
+                self.assertIn(kind, str(errors))
+
+    def test_strict_physics_cli_and_local_start_threshold(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            route = self.route
+            for x in (350, 351):
+                common.write_json_lf(root / "source_map.local.json", {
+                    "start_xy": {route["video_id"]: [x, 0]},
+                })
+                errors, warnings = validate.validate_route(route, self.catalog, local_dir=root)
+                self.assertEqual(errors, [])
+                self.assertEqual("350 m" in str(warnings), x > 350)
+            route["track"][0]["t_end_sec"] = 19
+            path = root / f"{route['video_id']}.json"
+            common.write_json_lf(path, route)
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(validate.main(["--routes", str(path), "--strict-physics"]), 1)
+            self.assertIn("TELEPORT_JUMP", output.getvalue())
+
+
+class GeometryTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = common.load_campus_catalog()
+
+    def setUp(self):
+        self.route = make_v2(self.catalog)
+        self.road = dict(segment_key="a", osm_id=1, xy=[[0, 0], [100, 0]],
+                         primary_in_csv=True, road_tier="primary")
+
+    def match(self, *other):
+        return build.match_track_to_roads(self.route, [self.road, *other],
+                                          validate.analyze_track_physics(self.route))
+
+    def test_lateral_heading_and_minimum_overlap(self):
+        a, b = self.route["track"]
+        for y, angle, length, expected in (
+            (4, 0, 12, True), (4.01, 0, 12, False), (0, 0, 11.99, False),
+            (-4, 30, 12, True), (-4, 30.01, 12, False),
+        ):
+            with self.subTest(y=y, angle=angle, length=length):
+                a["xy"] = [0, y]
+                b["xy"] = [length, y + length * math.tan(math.radians(angle))]
+                self.assertEqual(bool(self.match()["matched_roads"]), expected)
+        self.road["xy"][1] = [10, 0]
+        a["xy"] = [0, 0]
+        for length in (6.99, 7):
+            b["xy"] = [length, 0]
+            self.assertEqual(bool(self.match()["matched_roads"]), length == 7)
+
+    def test_parallel_roads_and_grade_separation(self):
+        parallel = dict(self.road, segment_key="b", osm_id=2, xy=[[0, 8], [100, 8]])
+        for point in self.route["track"]:
+            point["xy"][1] = 4
+        result = self.match(parallel)
+        self.assertEqual(result["matched_roads"], [])
+        self.assertEqual(set(result["ambiguous_matches"][0]["segment_keys"]), {"a", "b"})
+        self.road.update(bridge=True, xy=[[0, 4], [100, 4]])
+        parallel.update(tunnel=True, xy=[[0, 7], [100, 7]])
+        self.assertEqual(self.match(parallel)["matched_roads"], [])
+        for label, key in (("桥面", "a"), ("隧道", "b")):
+            self.route["segments"][0]["label"] = label
+            self.assertEqual([r["segment_key"] for r in self.match(parallel)["matched_roads"]], [key])
+
+    def test_turnaround_union_and_day_night_buckets(self):
+        self.route["track"].append({"t_sec": 40, "xy": [20, 0]})
+        seg = self.route["segments"][0]
+        seg["t_end"] = 20
+        self.route["segments"].append(dict(seg, seg_idx=1, t_start=20, t_end=40,
+                                           quality="night", night_degraded=True, rating="poor"))
+        catalog = dict(self.catalog, roads=[self.road], roads_by_id={1: self.road},
+                       context_roads_nearby=[])
+        bundle = build.build_routes_bundle([self.route], catalog)
+        self.assertEqual(len(bundle["routes"][0]["passes"]), 2)
+        self.assertEqual(bundle["stats"]["symmetry"], {
+            "forward_m": 60, "reverse_m": 40, "both_m": 40, "union_m": 60, "ratio": 0.66667,
+        })
+        day = bundle["road_passes"]["a"]["day"][0]
+        night = bundle["road_passes"]["a"]["night"][0]
+        self.assertNotEqual(day["pass_id"], night["pass_id"])
+        self.assertEqual((day["direction"], night["direction"]), ("forward", "reverse"))
+        self.assertEqual((night["u0"], night["u1"], night["rating"]), (0.2, 0.6, "poor"))
+
+    def test_no_coverage_for_break_jump_fixed_or_indoor(self):
+        for t, split, mode, label in ((20, True, "walk", "室外"), (2, False, "bike", "室外"),
+                                      (20, False, "fixed_pan", "室外"), (20, False, "walk", "馆内")):
+            with self.subTest(t=t, mode=mode, label=label):
+                self.route["track"][1].update(t_sec=t, break_before=split)
+                self.route["capture_mode"] = mode
+                self.route["segments"][0]["label"] = label
+                self.assertEqual(self.match()["matched_roads"], [])
+
+
+class GPXTest(unittest.TestCase):
+    def import_track(self, shift=0):
+        line = [(1400 + i * 5, 0) for i in range(5)] + [(1420, 5), (1420, 10)]
+        meta = common.campus_meta()
+        catalog = {"meta": meta, "roads": [{"xy": line}], "context_roads_nearby": []}
+        points = []
+        for i, (x, y) in enumerate(line):
+            lon, lat = common.campus_xy_to_wgs84(x + shift, y, meta)
+            points.append(f'<trkpt lon="{lon}" lat="{lat}">'
+                          f'<time>2026-12-01T08:00:{i:02d}Z</time></trkpt>')
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "synthetic.gpx"
+            common.write_text_lf(path, '<gpx xmlns="http://www.topografix.com/GPX/1/1" '
+                                 'version="1.1" creator="test"><trk><trkseg>' +
+                                 ''.join(points) + '</trkseg></trk></gpx>')
+            return extract_l1.import_gpx_track(path, "vid-202612-demo-01", {}, {}, 10, catalog)
+
+    def test_wgs84_simplifies_straights_and_locks_ends(self):
+        track = self.import_track()
+        self.assertEqual([p["t_sec"] for p in track], [0, 4, 6])
+        for point, xy in zip(track, [(1400, 0), (1420, 0), (1420, 10)]):
+            self.assertEqual(set(point), {"xy", "t_sec", "locked"})
+            self.assertLess(math.dist(point["xy"], xy), 0.01)
+        self.assertTrue(track[0]["locked"] and track[-1]["locked"])
+
+    def test_gcj02_systematic_offset_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "GCJ-02"):
+            self.import_track(shift=500)
+
+
+class EditorTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = common.load_campus_catalog()
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.out = self.root / "out"
+        self.routes = self.root / "routes"
+        self.routes.mkdir()
+        self.route = make_v2(self.catalog)
+        self.video_id = self.route["video_id"]
+        self.target = self.routes / f"{self.video_id}.json"
+        common.write_json_lf(self.target, self.route)
+        token = secrets.token_hex(32)
+        handler = functools.partial(build._LocalHandler, directory=str(self.out),
+                                    routes_dir=self.routes, editor_enabled=True, edit_token=token,
+                                    edit_versions=build._editor_versions(self.routes))
+        server = build._LocalHTTPServer(("127.0.0.1", 0), handler)
+        self.addCleanup(server.server_close)
+        thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.shutdown)
+        self.port = server.server_port
+        status, _, data = StreetviewServeTest._request(self.port, "GET", "/api/editor-config")
+        self.assertEqual(status, 200)
+        config = json.loads(data)
+        self.assertTrue(config["editable"])
+        self.assertEqual(config["edit_versions"], {self.video_id: 1})
+        self.assertEqual(config["token"], token)
+        self.headers = {"Origin": f"http://127.0.0.1:{self.port}", "Content-Type": "application/json",
+                        "X-Fieldwork-Token": config["token"]}
+
+    def save(self, status, headers=None, **updates):
+        body = {**self.route, "expected_edit_version": 1, **updates}
+        code, _, data = StreetviewServeTest._request(
+            self.port, "POST", "/api/save-route", json.dumps(body).encode(),
+            {**self.headers, **(headers or {})})
+        self.assertEqual(code, status, data)
+        return json.loads(data)
+
+    def test_only_same_origin_token_and_allowlisted_id(self):
+        self.save(403, {"Origin": "https://example.invalid"})
+        self.save(403, {"X-Fieldwork-Token": "wrong"})
+        for video_id in ("vid-202612-unknown-01", "../" + self.video_id):
+            self.assertEqual(self.save(403, video_id=video_id)["error"], "unknown_video_id")
+        self.assertEqual(common.load_json_strict(self.target), self.route)
+
+    def test_reject_symlink_after_startup(self):
+        outside = self.root / "outside.json"
+        self.target.rename(outside)
+        try:
+            self.target.symlink_to(outside)
+        except OSError as exc:
+            self.skipTest(f"当前系统不允许创建符号链接：{exc}")
+        self.assertEqual(build._editor_versions(self.routes), {})
+        self.assertEqual(self.save(403)["error"], "unsafe_route_path")
+        self.assertEqual(common.load_json_strict(outside), self.route)
+
+    def test_version_conflict_and_verification_gates(self):
+        self.assertEqual(self.save(409, expected_edit_version=2)["current_edit_version"], 1)
+        self.assertEqual(self.save(422, review_status="human_verified")["error"],
+                         "confirm_verified_required")
+        self.route["track"][1]["t_sec"] = 1
+        rejected = self.save(422, review_status="human_verified", confirm_verified=True)
+        self.assertIn("TELEPORT_JUMP", str(rejected["errors"]))
+        self.assertEqual(common.load_json_strict(self.target), make_v2(self.catalog))
+
+    def test_atomic_draft_then_verified_and_bundle_refresh(self):
+        for version, state in ((1, "unverified"), (2, "human_verified")):
+            verified = state == "human_verified"
+            self.route["segments"][0]["review_status"] = state
+            self.route["track"][1]["t_sec"] = 20 if verified else 1
+            original = self.target.read_bytes()
+            with mock.patch.object(os, "replace", wraps=os.replace) as replace:
+                saved = self.save(200, review_status=state, expected_edit_version=version,
+                                  confirm_verified=verified)
+            self.assertTrue(any(Path(call.args[0]).parent == self.routes and
+                                Path(call.args[1]) == self.target for call in replace.call_args_list))
+            self.assertEqual((self.routes / f".{self.target.name}.backup").read_bytes(), original)
+            self.assertTrue(saved["bundle_rebuilt"])
+            self.assertEqual(saved["edit_version"], version + 1)
+            bundle = common.load_json_strict(self.out / "data/routes.bundle.json")
+            for route in (common.load_json_strict(self.target), bundle["routes"][0]):
+                self.assertEqual(route["track"], self.route["track"])
+                self.assertEqual(route["review_status"], state)
+                self.assertEqual(route["edit_version"], version + 1)
+                self.assertNotIn("confirm_verified", route)
+                self.assertNotIn("expected_edit_version", route)
+            self.assertEqual(bundle["stats"]["physics_anomalies"], int(not verified))
+            self.assertEqual(self.save(409, expected_edit_version=version)["current_edit_version"],
+                             version + 1)
+
+
 class BuildTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -936,7 +1221,7 @@ class BuildTest(unittest.TestCase):
             campus = common.load_json_strict(map_path)
             bundle = common.load_json_strict(bundle_path)
             self.assertEqual(set(campus), {
-                "meta", "districts", "roads", "corridors", "buildings_geo",
+                "meta", "districts", "roads", "context_roads_nearby", "buildings_geo",
                 "buildings_index", "unmapped_buildings", "backdrop",
             })
             meta = campus["meta"]
@@ -983,37 +1268,24 @@ class BuildTest(unittest.TestCase):
             self.assertTrue(all(
                 coord == round(coord, 1)
                 for road in campus["roads"] for point in road["xy"] for coord in point))
-            self.assertEqual(bundle["schema_version"], 1)
+            self.assertEqual(bundle["schema_version"], 2)
             self.assertEqual(bundle["route_count"], 1)
             stats = bundle["stats"]
             self.assertEqual(stats["roads_total"], 606)
-            self.assertEqual(stats["roads_total_m"], 56890.6)
-            self.assertEqual(stats["roads_day_clear"], 1)
-            self.assertEqual(stats["roads_needs_reshoot"], 0)
-            self.assertEqual(stats["roads_uncovered"], 605)
+            # v1 的单点和 road 声明不能单独点亮道路。
+            self.assertEqual(stats["roads_covered"], 0)
+            self.assertEqual(stats["roads_uncovered"], 606)
             self.assertEqual(stats["buildings_total"], 372)
             self.assertEqual(stats["buildings_day_clear"], 1)
-            self.assertEqual(stats["buildings_needs_reshoot"], 0)
-            self.assertEqual(stats["priority_gap_roads"], 605)
-            self.assertEqual(len(bundle["road_coverage"]), 606)
+            self.assertEqual(stats["priority_gap_roads"], 606)
             self.assertEqual(len(bundle["building_coverage"]), 372)
-            road = self.route["segments"][0]["road"]
-            coverage = bundle["road_coverage"][str(road["osm_id"])]
-            self.assertEqual(coverage["status"], "day_clear")
-            self.assertEqual(coverage["best_rating"], "good")
-            self.assertEqual(coverage["by_time"]["day"]["best_rating"], "good")
-            self.assertEqual(coverage["by_time"]["night"]["best_rating"], "uncovered")
-            self.assertEqual(coverage["segment_keys"], [road["segment_key"]])
-            self.assertEqual(coverage["directions"], ["forward"])
-            self.assertEqual(coverage["route_refs"][0]["quality"], "day_clear")
-            self.assertEqual(coverage["route_refs"][0]["time_of_day"], "day")
-            self.assertEqual(coverage["route_refs"][0]["rating"], "good")
-            self.assertEqual(
-                coverage["route_refs"][0]["segment_key"], road["segment_key"])
-            self.assertIn(road["segment_key"], bundle["road_spans"])
-            self.assertEqual(stats["by_time"]["day"]["roads_covered"], 1)
             self.assertEqual(stats["by_time"]["day"]["primary_roads_total"], 208)
-            self.assertEqual(stats["by_time"]["night"]["roads_covered"], 0)
+            migrated = bundle["routes"][0]
+            self.assertEqual(migrated["track_source"], "migrated_v1")
+            self.assertEqual(migrated["track"], self.route["segments"][0]["anchors"])
+            self.assertNotIn("road", migrated["segments"][0])
+            self.assertNotIn("anchors", migrated["segments"][0])
+            self.assertEqual(migrated["matched_roads"], [])
             building_id = self.route["segments"][0]["visible_buildings"][0]["building_id"]
             building = bundle["building_coverage"][building_id]
             self.assertEqual(building["best_quality"], "day_clear")
@@ -1163,119 +1435,6 @@ class BuildTest(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 thread.join(timeout=5)
-
-    def test_road_spans_projection_splitting_and_best_rating(self):
-        road = next(
-            r for r in self.catalog["roads_by_id"].values()
-            if r["length_m"] >= 250.0
-        )
-        cum, total_len = build._polyline_arcs(road["xy"])
-
-        def point_at(u: float) -> list[float]:
-            target_s = u * total_len
-            for idx, ((ax, ay), (bx, by)) in enumerate(zip(road["xy"], road["xy"][1:])):
-                s0, s1 = cum[idx], cum[idx + 1]
-                if target_s <= s1 or idx == len(cum) - 2:
-                    f = 0.0 if s1 <= s0 else (target_s - s0) / (s1 - s0)
-                    f = max(0.0, min(1.0, f))
-                    return [round(ax + f * (bx - ax), 2), round(ay + f * (by - ay), 2)]
-            return [round(road["xy"][-1][0], 2), round(road["xy"][-1][1], 2)]
-
-        # 1. Single anchor expands by ±pad
-        single_route = make_route(self.catalog, "vid-202612-span-single")
-        seg_single = single_route["segments"][0]
-        seg_single["road"] = {
-            "osm_id": road["osm_id"],
-            "part": road["part"],
-            "segment_key": road["segment_key"],
-            "road_name": road["name"],
-            "direction": "stationary",
-        }
-        seg_single["anchors"] = [{
-            "t_sec": 10.0,
-            "xy": point_at(0.5),
-            "label": "道路中点环拍",
-            "certainty": "observed",
-            "rating": "good",
-        }]
-        pad = min(0.15, max(0.04, 15.0 / max(total_len, 1.0)))
-        single_bundle = build.build_routes_bundle([single_route], self.catalog)
-        single_spans = single_bundle["road_spans"][road["segment_key"]]["day"]
-        self.assertEqual(len(single_spans), 1)
-        self.assertAlmostEqual(single_spans[0]["u0"], round(0.5 - pad, 4), places=3)
-        self.assertAlmostEqual(single_spans[0]["u1"], round(0.5 + pad, 4), places=3)
-        self.assertEqual(single_spans[0]["rating"], "good")
-        self.assertEqual(
-            single_bundle["road_spans"][road["segment_key"]]["night"], [])
-
-        # 2. Multi-anchor distinct ratings + end-snapping + overlap best rating + merge
-        route_a = copy.deepcopy(single_route)
-        route_a["video_id"] = "vid-202612-span-a"
-        route_a["segments"][0]["road"]["direction"] = "forward"
-        route_a["segments"][0]["anchors"] = [
-            {
-                "t_sec": 0.0,
-                "xy": point_at(0.01),
-                "label": "起点近端",
-                "certainty": "observed",
-                "rating": "good",
-            },
-            {
-                "t_sec": 30.0,
-                "xy": point_at(0.50),
-                "label": "中段树荫",
-                "certainty": "observed",
-                "rating": "poor",
-            },
-            {
-                "t_sec": 60.0,
-                "xy": point_at(0.99),
-                "label": "终点近端",
-                "certainty": "observed",
-                "rating": "poor",
-            },
-        ]
-
-        route_b = copy.deepcopy(single_route)
-        route_b["video_id"] = "vid-202612-span-b"
-        route_b["segments"][0]["road"]["direction"] = "forward"
-        route_b["segments"][0]["rating"] = "excellent"
-        route_b["segments"][0]["anchors"] = [
-            {
-                "t_sec": 12.0,
-                "xy": point_at(0.25),
-                "label": "精拍段起",
-                "certainty": "observed",
-                "rating": "excellent",
-            },
-            {
-                "t_sec": 42.0,
-                "xy": point_at(0.75),
-                "label": "精拍段止",
-                "certainty": "observed",
-                "rating": "excellent",
-            },
-        ]
-
-        merged_bundle = build.build_routes_bundle([route_a, route_b], self.catalog)
-        day_spans = merged_bundle["road_spans"][road["segment_key"]]["day"]
-        self.assertEqual(len(day_spans), 3, day_spans)
-        self.assertEqual(day_spans[0]["u0"], 0.0)
-        self.assertAlmostEqual(day_spans[0]["u1"], 0.25, places=2)
-        self.assertEqual(day_spans[0]["rating"], "good")
-        self.assertEqual(day_spans[0]["video_id"], "vid-202612-span-a")
-
-        self.assertAlmostEqual(day_spans[1]["u0"], 0.25, places=2)
-        self.assertAlmostEqual(day_spans[1]["u1"], 0.75, places=2)
-        self.assertEqual(day_spans[1]["rating"], "excellent")
-        self.assertEqual(day_spans[1]["video_id"], "vid-202612-span-b")
-        self.assertEqual(day_spans[1]["t_start"], 12.0)
-        self.assertEqual(day_spans[1]["t_end"], 42.0)
-
-        self.assertAlmostEqual(day_spans[2]["u0"], 0.75, places=2)
-        self.assertEqual(day_spans[2]["u1"], 1.0)
-        self.assertEqual(day_spans[2]["rating"], "poor")
-        self.assertEqual(day_spans[2]["video_id"], "vid-202612-span-a")
 
     def test_local_handler_media_whitelist_and_http_range(self):
         class QuietHandler(build._LocalHandler):
@@ -1697,6 +1856,7 @@ class BuildTest(unittest.TestCase):
             with mock.patch.object(build, "_LocalHTTPServer") as server, redirect_stdout(stdout):
                 self.assertEqual(build.main([
                     "--out", str(out), "--serve", "4387",
+                    "--routes", str(root / "routes"), "--routes-dir", str(root / "routes"),
                     "--baseline-dir", str(first), "--baseline-dir", str(parent),
                 ]), 0)
             handler = server.call_args.args[1]
@@ -1722,8 +1882,11 @@ class BuildTest(unittest.TestCase):
     def test_build_site_never_copies_media_or_local_paths(self):
         with tempfile.TemporaryDirectory() as temp:
             out = Path(temp) / "out"
+            routes = Path(temp) / "routes"
+            routes.mkdir()
+            common.write_json_lf(routes / f"{self.route['video_id']}.json", self.route)
             code = build.main([
-                "--routes", str(common.REPO_ROOT / "docs/progress/fieldwork/routes"),
+                "--routes", str(routes),
                 "--web-dir", str(common.REPO_ROOT / "tools/fieldwork/web"),
                 "--out", str(out),
             ])
@@ -1762,126 +1925,6 @@ class BuildTest(unittest.TestCase):
                 coord == round(coord, 1) for pt in road["xy"] for coord in pt))
 
 
-class RoadPassTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.catalog = common.load_campus_catalog()
-        road = next(iter(cls.catalog["roads_by_id"].values()))
-        cls.key = road["segment_key"]
-        cls.osm_id = str(road["osm_id"])
-        # 使用直线固定里程，明确区分投影位置与视频时间。
-        cls.catalog["roads_by_key"][cls.key] = {**road, "xy": [[0, 0], [100, 0]]}
-
-    def route(self, name="a", directions=("forward",)):
-        route = make_route(self.catalog, f"vid-202612-test-{name}")
-        template = route["segments"].pop()
-        for idx, direction in enumerate(directions):
-            seg = copy.deepcopy(template)
-            start = 40 * idx
-            seg.update(seg_idx=idx, t_start=start, t_end=start + 40, observations=[])
-            seg["road"]["direction"] = direction
-            xs = [100, 0] if direction == "reverse" else [0, 100]
-            seg["anchors"] = [
-                {"t_sec": start + i * 40, "xy": [x, 0], "label": f"{x} 米",
-                 "certainty": "observed"}
-                for i, x in enumerate(xs)
-            ]
-            route["segments"].append(seg)
-        return route
-
-    def passes(self, *routes):
-        return build.build_routes_bundle(list(routes), self.catalog)["road_passes"][self.key]
-
-    def test_round_trip_keeps_two_opposite_passes(self):
-        route = self.route("rt-01", ("forward", "reverse"))
-        forward, reverse = self.passes(route)["day"]
-        self.assertEqual([p["pass_id"] for p in (forward, reverse)],
-                         [f"{route['video_id']}#0", f"{route['video_id']}#1"])
-        self.assertEqual((forward["direction"], reverse["direction"]), ("forward", "reverse"))
-        self.assertEqual((reverse["u0"], reverse["u1"]), (0, 1))
-        self.assertEqual((reverse["t_start"], reverse["t_end"]), (40, 80))
-        self.assertEqual(reverse["label"], "100 米 → 0 米")
-        self.assertEqual(reverse["route_title"], route["title"])
-        self.assertEqual(reverse["segment_key"], self.key)
-        self.assertEqual(reverse["rating"], "good")
-
-    def test_multiple_videos_accumulate_without_offroad_passes(self):
-        a, b = self.route(), self.route("b", ("forward", "reverse"))
-        b["segments"][1]["road"] = None
-        group = self.passes(b, a)
-        self.assertEqual([p["video_id"] for p in group["day"]], [a["video_id"], b["video_id"]])
-        self.assertEqual(group["night"], [])
-        self.assertEqual(build.build_routes_bundle([], self.catalog)["road_passes"], {})
-
-    def test_reverse_anchor_spans_preserve_time_labels_and_ratings(self):
-        route = self.route(directions=("reverse",))
-        seg = route["segments"][0]
-        seg["anchors"][0].update(xy=[80, 0], label="80 米", rating="excellent")
-        seg["anchors"].insert(1, {
-            "t_sec": 17, "xy": [30, 2], "label": "树荫", "rating": "poor",
-            "certainty": "observed",
-        })
-        trip, = self.passes(route)["day"]
-        self.assertEqual((trip["u0"], trip["u1"], trip["rating"]), (0, 0.8, "good"))
-        self.assertEqual(trip["spans"], [
-            {"u0": 0.3, "u1": 0.8, "rating": "excellent", "t_start": 0, "t_end": 17,
-             "label": "80 米 → 树荫"},
-            {"u0": 0, "u1": 0.3, "rating": "poor", "t_start": 17, "t_end": 40,
-             "label": "树荫 → 0 米"},
-        ])
-
-    def test_same_side_overflow_order_is_stable_and_complete(self):
-        routes = [self.route(name) for name in "edcba"]
-        routes[0]["segments"][0]["rating"] = "excellent"
-        routes[-1]["segments"][0]["rating"] = "poor"
-        routes.append(self.route("f", ("forward", "forward")))
-        passes = self.passes(*routes)["day"]
-        self.assertEqual(self.passes(*reversed(routes))["day"], passes)
-        self.assertEqual([p["pass_id"] for p in passes], [
-            f"vid-202612-test-{suffix}" for suffix in
-            ("e#0", "b#0", "c#0", "d#0", "f#0", "f#1", "a#0")
-        ])
-        self.assertEqual(len(passes[4:]), 3)
-
-    def test_mixed_video_uses_segment_time_buckets(self):
-        route = self.route(directions=("forward", "reverse"))
-        route["overall_quality"] = "mixed"
-        route["segments"][1].update(quality="night", night_degraded=True)
-        group = self.passes(route)
-        self.assertEqual(set(group), {"day", "night"})
-        for idx, tod in enumerate(("day", "night")):
-            trip, = group[tod]
-            self.assertEqual((trip["seg_idx"], trip["time_of_day"]), (idx, tod))
-        self.assertEqual(group["night"][0]["rating"], "fair")
-
-    def test_stationary_pass_uses_single_anchor_padding(self):
-        route = self.route(directions=("stationary",))
-        seg = route["segments"][0]
-        seg["anchors"] = [{**seg["anchors"][0], "xy": [50, 0], "label": "中点环拍"}]
-        trip, = self.passes(route)["day"]
-        self.assertEqual((trip["direction"], trip["label"]), ("stationary", "中点环拍"))
-        self.assertEqual((trip["u0"], trip["u1"]), (0.35, 0.65))
-        self.assertEqual(trip["spans"][0]["t_end"], seg["t_end"])
-
-    def test_summary_and_coverage_still_choose_best_video(self):
-        a, b = self.route(), self.route("b")
-        a["segments"][0]["rating"] = "poor"
-        b["segments"][0]["anchors"].insert(1, {
-            "t_sec": 20, "xy": [50, 0], "label": "中点", "certainty": "observed",
-        })
-        bundle = build.build_routes_bundle([a, b], self.catalog)
-        best, other = bundle["road_passes"][self.key]["day"]
-        self.assertEqual(len(best["spans"]), 2)
-        self.assertEqual(other["rating"], "poor")
-        self.assertEqual(bundle["road_spans"][self.key], {"day": [{
-            "u0": 0, "u1": 1, "rating": "good", "video_id": b["video_id"],
-            "seg_idx": 0, "t_start": 0, "t_end": 40, "label": "0 米 → 100 米",
-        }], "night": []})
-        coverage = bundle["road_coverage"][self.osm_id]
-        self.assertEqual(coverage["best_rating"], "good")
-        self.assertEqual([r["rating"] for r in coverage["route_refs"]], ["good", "poor"])
-
-
 class SourceHygieneTest(unittest.TestCase):
     def test_sources_are_lf_and_spdx(self):
         root = Path(__file__).resolve().parent
@@ -1897,7 +1940,7 @@ class SourceHygieneTest(unittest.TestCase):
         web_dir = root / "web"
         for name in (
             "index.html", "app.css", "app.js", "map.js", "sidebar.js",
-            "local_mount.js", "compare.js", "streetview.js",
+            "local_mount.js", "compare.js", "streetview.js", "editor.js",
         ):
             raw = (web_dir / name).read_bytes()
             self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"web/{name}")
@@ -2446,6 +2489,7 @@ class StreetviewServeTest(unittest.TestCase):
             with mock.patch.object(build, "_LocalHTTPServer") as server, redirect_stdout(stdout):
                 code = build.main([
                     "--out", str(out), "--serve", "4387",
+                    "--routes", str(root / "routes"), "--routes-dir", str(root / "routes"),
                     "--engine-dir", "",
                 ])
             self.assertEqual(code, 0)
@@ -2455,6 +2499,7 @@ class StreetviewServeTest(unittest.TestCase):
             with mock.patch.object(build, "_LocalHTTPServer") as server, redirect_stdout(stdout):
                 code = build.main([
                     "--out", str(out), "--serve", "4387",
+                    "--routes", str(root / "routes"), "--routes-dir", str(root / "routes"),
                     "--engine-dir", str(engine),
                     "--blend-file", str(blend),
                     "--streetview-cache", str(cache),
@@ -2961,7 +3006,8 @@ class SyncCatalogTest(unittest.TestCase):
         route_v["segments"][0]["review_status"] = "human_verified"
         common.write_json_lf(routes / f"{route_v['video_id']}.json", route_v)
 
-        route_n = make_route(self.catalog, "vid-202612-demo-night-01")
+        route_n = make_v2(self.catalog, "vid-202612-demo-night-01")
+        route_n["track"][1]["break_before"] = True
         route_n["title"] = "南区 · 合成夜景待核测试"
         route_n["capture_mode"] = "bike"
         route_n["time_of_day"] = "night"
@@ -3044,9 +3090,8 @@ class SyncCatalogTest(unittest.TestCase):
             self.assertEqual(res["missing_total"], 1)
             self.assertEqual(res["photo_total"], 2)
             self.assertEqual(res["sidecar_total"], 3)
-            self.assertEqual(res["road_total"], 1)
-            # 1 catalog + 3 sidecars + 1 roads overview + 1 per-road archive
-            self.assertEqual(res["actions"], {"create": 6})
+            self.assertEqual(res["physics_anomaly_total"], 1)
+            self.assertEqual(res["actions"], {"create": 4})
 
             # Original videos and photos are strictly untouched
             for path in raw_files:
@@ -3057,7 +3102,7 @@ class SyncCatalogTest(unittest.TestCase):
             self.assertNotIn(b"\r\n", catalog_path.read_bytes())
             catalog_text = catalog_path.read_text(encoding="utf-8")
             self.assertIn("✅ 已人工核验", catalog_text)
-            self.assertIn("✅ 已标 L1（待人工核验）", catalog_text)
+            self.assertIn("✅ 已标 L1（待人工核验 `unverified`）", catalog_text)
             self.assertIn("🆕 待入库", catalog_text)
             self.assertIn("⚠️ 原片缺失", catalog_text)
             self.assertIn("实拍照片 2 张", catalog_text)
@@ -3094,33 +3139,10 @@ class SyncCatalogTest(unittest.TestCase):
             self.assertIn("待入库提醒", sc_new_text)
             self.assertIn("extract_l1.py", sc_new_text)
 
-            # Roads archive folder and overview + per-road markdown
-            roads_dir = media / sync_catalog.ROADS_ARCHIVE_DIR
-            overview_path = roads_dir / sync_catalog.ROADS_OVERVIEW_NAME
-            self.assertTrue(overview_path.is_file())
-            overview_text = overview_path.read_text(encoding="utf-8")
-            self.assertIn("校园道路走廊实拍索引总览（AI 维护）", overview_text)
-            self.assertIn("已覆盖走廊数 | 1 条", overview_text)
-            self.assertIn("一、主要道路（主干走廊", overview_text)
-            self.assertIn("二、岔路口与支路", overview_text)
-            self.assertIn(f"../{sync_catalog._md_link('视频索引与状态总览.md')}", overview_text)
-
-            road_files = [p for p in roads_dir.glob("*.md") if p.name != sync_catalog.ROADS_OVERVIEW_NAME]
-            self.assertEqual(len(road_files), 1)
-            road_text = road_files[0].read_text(encoding="utf-8")
-            self.assertIn("00:00–01:30", road_text)
-            self.assertIn("../walk_group/campus%20tour%20%281%29.md", road_text)
-            self.assertIn("../night_group/evening_loop.md", road_text)
-            self.assertIn("campus tour (1).mp4", road_text)
-            self.assertIn("evening_loop.mov", road_text)
-            self.assertIn("待补拍缺口路段", road_text)
-            self.assertIn("沿途主要岔路口", road_text)
-            self.assertIn("关键实拍观察", road_text)
-            self.assertIn("无法辨认 / 待核项", road_text)
-            self.assertIn("画质较差趟次", road_text)
-
-            # Catalog links to roads overview
-            self.assertIn(sync_catalog.ROADS_ARCHIVE_DIR, catalog_text)
+            self.assertIn("Schema v2", sc_n_text)
+            self.assertIn("物理异常红点明细", sc_n_text)
+            self.assertIn("物理异常红点共 **1**", catalog_text)
+            self.assertFalse((media / sync_catalog.ROADS_ARCHIVE_DIR).exists())
 
             # Second run is completely idempotent
             res2 = sync_catalog.sync_catalog(
@@ -3129,7 +3151,7 @@ class SyncCatalogTest(unittest.TestCase):
                 local_dir=local,
                 generated_date="2026-12-29",
             )
-            self.assertEqual(res2["actions"], {"unchanged": 6})
+            self.assertEqual(res2["actions"], {"unchanged": 4})
 
     def test_sync_catalog_same_stem_collision_uses_ext_suffix(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -3200,261 +3222,33 @@ class SyncCatalogTest(unittest.TestCase):
             self.assertEqual(bad_code, 1)
             self.assertIn("找不到映射文件", err_buf.getvalue())
 
-    def test_sync_catalog_road_archive_collision_safety(self):
-        self.assertEqual(sync_catalog._sanitize_filename_part('a/b:c*?"<>|'), "a_b_c")
-        self.assertEqual(sync_catalog._sanitize_filename_part("CON"), "未命名")
-        self.assertEqual(sync_catalog._sanitize_filename_part("   ...  "), "未命名")
-
+    def test_cleanup_only_marked_top_level_markdown(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            media = root / "media"
-            routes = root / "routes"
-            (media / "clips").mkdir(parents=True)
-            routes.mkdir()
-            (media / "clips" / "r1.mp4").write_bytes(b"MP4")
-            (media / "clips" / "r2.mp4").write_bytes(b"MP4")
-
-            # Pick two distinct roads (including potential unnamed roads)
-            roads_iter = iter(self.catalog["roads_by_id"].values())
-            road_a = next(roads_iter)
-            road_b = next(roads_iter)
-
-            def make_named(vid: str, road: dict, title: str, direction: str):
-                r = make_route(self.catalog, vid)
-                r["title"] = title
-                seg = r["segments"][0]
-                seg["road"] = {
-                    "osm_id": road["osm_id"],
-                    "part": road["part"],
-                    "segment_key": road["segment_key"],
-                    "road_name": "未命名",
-                    "direction": direction,
-                }
-                seg["anchors"][0]["xy"] = [round(road["xy"][0][0], 1), round(road["xy"][0][1], 1)]
-                return r
-
-            r1 = make_named("vid-202612-col-01", road_a, "路一", "forward")
-            r2 = make_named("vid-202612-col-02", road_b, "路二", "reverse")
-            common.write_json_lf(routes / f"{r1['video_id']}.json", r1)
-            common.write_json_lf(routes / f"{r2['video_id']}.json", r2)
-            smap = root / "map.json"
-            common.write_json_lf(smap, {
-                "clips/r1.mp4": r1["video_id"],
-                "clips/r2.mp4": r2["video_id"],
-            })
-
-            res = sync_catalog.sync_catalog(
-                media_root=media,
-                routes_dir=routes,
-                source_map_path=smap,
-                generated_date="2026-12-29",
-            )
-            self.assertEqual(res["road_total"], 2)
-            road_dir = media / sync_catalog.ROADS_ARCHIVE_DIR
-            files = sorted(p.name for p in road_dir.glob("*.md") if p.name != sync_catalog.ROADS_OVERVIEW_NAME)
-            self.assertEqual(len(files), 2)
-            self.assertTrue(all("未命名" not in name for name in files))
-            overview_text = (road_dir / sync_catalog.ROADS_OVERVIEW_NAME).read_text(encoding="utf-8")
-            for name in files:
-                self.assertIn(sync_catalog._md_link(name), overview_text)
-
-            # Stale fragment .md cleanup: dry-run previews DELETE, real run deletes only stale top-level .md
-            stale_md = road_dir / "中心区_未命名道路_999999.md"
-            keep_jpg = road_dir / "keep_photo.jpg"
-            keep_mp4 = road_dir / "keep_clip.mp4"
-            nested_dir = road_dir / "nested"
-            nested_dir.mkdir()
-            nested_md = nested_dir / "keep_nested.md"
-            stale_md.write_text("old fragment\n", encoding="utf-8")
-            keep_jpg.write_bytes(b"JPG")
-            keep_mp4.write_bytes(b"MP4")
-            nested_md.write_text("keep\n", encoding="utf-8")
-
-            dry_buf = io.StringIO()
-            with redirect_stdout(dry_buf):
-                dry_code = sync_catalog.main([
-                    "--media-root", str(media),
-                    "--routes", str(routes),
-                    "--source-map", str(smap),
-                    "--dry-run",
-                ])
-            self.assertEqual(dry_code, 0)
-            self.assertIn("DELETE:", dry_buf.getvalue())
-            self.assertIn(stale_md.name, dry_buf.getvalue())
-            self.assertTrue(stale_md.is_file())
-
-            clean_res = sync_catalog.sync_catalog(
-                media_root=media,
-                routes_dir=routes,
-                source_map_path=smap,
-                generated_date="2026-12-29",
-            )
-            self.assertEqual(clean_res["deleted_total"], 1)
-            self.assertFalse(stale_md.exists())
-            self.assertTrue(keep_jpg.is_file())
-            self.assertTrue(keep_mp4.is_file())
-            self.assertTrue(nested_md.is_file())
-
-            # Third run is fully idempotent with 0 creates/updates/deletes
-            res_idem = sync_catalog.sync_catalog(
-                media_root=media,
-                routes_dir=routes,
-                source_map_path=smap,
-                generated_date="2026-12-29",
-            )
-            self.assertEqual(res_idem["deleted_total"], 0)
-            self.assertEqual(res_idem["actions"].get("create", 0), 0)
-            self.assertEqual(res_idem["actions"].get("update", 0), 0)
+            media, routes, local, _ = self._build_fixture(Path(temp))
+            archive = media / sync_catalog.ROADS_ARCHIVE_DIR
+            (archive / "子目录").mkdir(parents=True)
+            marker = "由 tools/fieldwork/sync_catalog.py 于 2026-12-29 自动同步生成"
+            generated = archive / "旧索引.md"
+            common.write_text_lf(generated, marker)
+            kept = {archive / "手记.md": "手工记录，提及 tools/fieldwork/sync_catalog.py",
+                    archive / "原片.mp4": marker, archive / "子目录/手记.md": marker,
+                    media / "个人记录.md": marker}
+            for path, content in kept.items():
+                common.write_text_lf(path, content)
+            for dry_run in (True, False):
+                result = sync_catalog.sync_catalog(media, routes, local, dry_run=dry_run)
+                self.assertEqual(result["deleted_files"], [generated.relative_to(media).as_posix()])
+                self.assertEqual(generated.exists(), dry_run)
+                self.assertFalse(result["removed_road_archive_dir"])
+                for path, content in kept.items():
+                    self.assertEqual(path.read_bytes(), content.encode())
 
     def test_sync_catalog_source_contains_no_private_paths(self):
         base = Path(__file__).resolve().parent
-        for fname in ("corridors.py", "sync_catalog.py", "render_daemon.py", "build.py"):
+        for fname in ("sync_catalog.py", "render_daemon.py", "build.py"):
             src = (base / fname).read_text(encoding="utf-8")
             self.assertIsNone(re.search(r"(?<![A-Za-z])[A-Za-z]:[/\\]", src), fname)
             self.assertNotIn("".join(("One", "Drive")), src, fname)
-
-
-class CorridorTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.catalog = common.load_campus_catalog()
-        cls.corridors, cls.seg_to_cid = corridors.build_corridors(cls.catalog)
-        cls.by_id = {c["corridor_id"]: c for c in cls.corridors}
-
-    def test_full_coverage_and_uniqueness(self):
-        all_keys = {r["segment_key"] for r in self.catalog["roads"]}
-        self.assertEqual(set(self.seg_to_cid.keys()), all_keys)
-        all_osm = {r["osm_id"] for r in self.catalog["roads_by_id"].values()}
-        covered_osm = {
-            m["osm_id"] for c in self.corridors for m in c["members"]
-        }
-        self.assertEqual(len(all_osm), 606)
-        self.assertEqual(covered_osm, all_osm)
-        self.assertEqual(len(self.by_id), len(self.corridors))
-        names = [c["name"] for c in self.corridors]
-        self.assertEqual(len(set(names)), len(names))
-        self.assertFalse(any("未命名" in name for name in names))
-
-        # Every member lies within [0, total_m] and [0, 1]
-        for c in self.corridors:
-            total_m = c["total_m"]
-            for m in c["members"]:
-                self.assertGreaterEqual(m["s0_m"], 0.0)
-                self.assertLessEqual(m["s0_m"], m["s1_m"])
-                self.assertLessEqual(m["s1_m"], total_m)
-                self.assertGreaterEqual(m["u0"], 0.0)
-                self.assertLessEqual(m["u0"], m["u1"])
-                self.assertLessEqual(m["u1"], 1.0)
-            self.assertTrue(len(c["junctions"]) >= 0)
-            for j in c["junctions"]:
-                self.assertIn(j["target_kind"], {"main", "branch"})
-                self.assertNotEqual(j["target_corridor_id"], c["corridor_id"])
-
-    def test_zijing_merged_without_dual_lane_double_counting(self):
-        matches = [c for c in self.corridors if c["name"] == "紫荆路（含紫荆桥）"]
-        self.assertEqual(len(matches), 1)
-        zj = matches[0]
-        self.assertEqual(zj["kind"], "main")
-        logical_ids = {m["osm_id"] for m in zj["members"]}
-        self.assertEqual(len(logical_ids), 11)
-        self.assertEqual(len(zj["members"]), 12)
-        # Physical single-line length West->East (~1.62 km), never double-counted (~2.56 km)
-        self.assertGreater(zj["total_m"], 1550.0)
-        self.assertLess(zj["total_m"], 1750.0)
-        # Verify spine goes West -> East
-        self.assertLess(zj["spine_xy"][0][0], zj["spine_xy"][-1][0])
-        # Verify reversed flags on opposite one-way carriageway segments
-        by_key = {m["segment_key"]: m for m in zj["members"]}
-        self.assertFalse(by_key["roads:188244779:0"]["reversed"])
-        self.assertTrue(by_key["roads:853584765:0"]["reversed"])
-        self.assertTrue(any(m["dual_lane"] for m in zj["members"]))
-        self.assertTrue(by_key["context_roads:188244784:0"]["s1_m"] > 1620.0)
-        # Main junctions deduplicated within 25m per target corridor
-        by_target: dict[str, list[float]] = {}
-        for j in zj["junctions"]:
-            by_target.setdefault(j["target_corridor_id"], []).append(j["s_m"])
-        for ss in by_target.values():
-            for a, b in zip(ss, ss[1:]):
-                self.assertGreater(b - a, corridors.JUNCTION_DEDUP_M)
-        # Expect real major cross-roads along Zijing
-        main_target_names = {
-            j["target_name"] for j in zj["junctions"] if j["target_kind"] == "main"
-        }
-        self.assertIn("丁颖南路", main_target_names)
-        self.assertIn("华农泰山一路", main_target_names)
-        self.assertIn("华农泰山二路", main_target_names)
-
-    def test_dingying_and_isolated_same_name_splits(self):
-        dy = [c for c in self.corridors if c["name"] == "丁颖南路"]
-        self.assertEqual(len(dy), 1)
-        self.assertEqual(len({m["osm_id"] for m in dy[0]["members"]}), 3)
-
-        yuehan = [
-            c for c in self.corridors
-            if c["kind"] == "main" and c["name"].startswith("粤汉路")
-        ]
-        self.assertEqual(len(yuehan), 2)
-
-        yuezhou = [
-            c for c in self.corridors
-            if c["kind"] == "main" and c["name"].startswith("岳洲路")
-        ]
-        self.assertEqual(len(yuezhou), 4)
-
-    def test_campus_map_includes_corridors_and_counts(self):
-        campus = build.build_campus_map(self.catalog)
-        self.assertIn("corridors", campus)
-        counts = campus["meta"]["counts"]
-        self.assertEqual(counts["corridors_total"], len(campus["corridors"]))
-        self.assertEqual(
-            counts["corridors_main"] + counts["corridors_branch"],
-            counts["corridors_total"],
-        )
-        for road in campus["roads"]:
-            self.assertIn("corridor_id", road)
-            self.assertEqual(road["corridor_id"], self.seg_to_cid[road["segment_key"]])
-
-    def test_closed_loops_poyang_tail_and_orthogonal_branch_spans(self):
-        # 1) All 6 single-member closed loops preserve full [0, total_m] span.
-        loop_ids = (
-            "branch-857432463",
-            "branch-855268102",
-            "branch-614119151",
-            "branch-188244770",
-            "branch-693487416",
-            "branch-205482909",
-        )
-        for cid in loop_ids:
-            with self.subTest(corridor_id=cid):
-                corr = self.by_id[cid]
-                self.assertGreater(corr["total_m"], 2.0)
-                self.assertEqual(len(corr["members"]), 1)
-                m = corr["members"][0]
-                self.assertEqual(m["s0_m"], 0.0)
-                self.assertEqual(m["s1_m"], corr["total_m"])
-                self.assertEqual(m["u0"], 0.0)
-                self.assertEqual(m["u1"], 1.0)
-                self.assertFalse(m["reversed"])
-        self.assertGreater(self.by_id["branch-855268102"]["total_m"], 45.0)
-        self.assertGreater(self.by_id["branch-614119151"]["total_m"], 380.0)
-
-        # 2) Poyang Road tail roads:865860598:0 stays on spine with real ~9.5m span.
-        poyang = self.by_id["main-614119182"]
-        py_members = {m["segment_key"]: m for m in poyang["members"]}
-        tail = py_members["roads:865860598:0"]
-        tail_span = round(tail["s1_m"] - tail["s0_m"], 1)
-        self.assertGreaterEqual(tail_span, 9.0)
-        self.assertLessEqual(tail_span, 10.0)
-        self.assertFalse(tail["dual_lane"])
-        self.assertFalse(any(m["dual_lane"] for m in poyang["members"]))
-
-        # 3) Orthogonal branch roads:969710190:0 is not compressed (< 50m).
-        cid_969 = self.seg_to_cid["roads:969710190:0"]
-        corr_969 = self.by_id[cid_969]
-        m_969 = next(m for m in corr_969["members"] if m["segment_key"] == "roads:969710190:0")
-        span_969 = round(m_969["s1_m"] - m_969["s0_m"], 1)
-        self.assertGreaterEqual(span_969, 50.0)
-        self.assertAlmostEqual(span_969, 173.8, delta=0.5)
 
 
 if __name__ == "__main__":

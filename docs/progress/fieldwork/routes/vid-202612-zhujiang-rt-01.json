@@ -1,5 +1,7 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "edit_version": 1,
+  "track_source": "migrated_v1",
   "video_id": "vid-202612-zhujiang-rt-01",
   "title": "2026-12-26 · 嵩山→中心区→历史建筑区 · 华农珠江路自东始往返",
   "captured_month": "2026-12",
@@ -15,18 +17,612 @@
   "overall_quality": "day_clear",
   "review_status": "unverified",
   "gps_anchor_note": "起点单点定位仅用于本机候选片区提示，不含原始经纬度；路线须按沿途地标、道路段与时间锚点校准。",
+  "track": [
+    {
+      "t_sec": 0.0,
+      "xy": [
+        -135.8,
+        -124.3
+      ],
+      "label": "珠江路东口岳洲路斑马线起点",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "三根粉红警示柱与斑马线居中清晰，右侧毛石挡墙与茂密行道树清楚",
+      "locked": true
+    },
+    {
+      "t_sec": 15.0,
+      "xy": [
+        -200.7,
+        -127.9
+      ],
+      "label": "旧校医院北侧毛石挡墙与雨棚段",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "左侧白瓷砖建筑带金属护栏坡道及雨棚，右侧高毛石挡墙上接铁艺围栏"
+    },
+    {
+      "t_sec": 25.0,
+      "xy": [
+        -264.7,
+        -120.1
+      ],
+      "label": "北侧草坡挡墙中段",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "右侧转为较矮毛石挡墙承托草坡，两侧树干刷白且光线斑驳通透"
+    },
+    {
+      "t_sec": 35.0,
+      "xy": [
+        -327.2,
+        -102.5
+      ],
+      "label": "三角市红砖商业立面段",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "路面黄色中线与白色箭头清晰，左侧红褐立面与右侧抬高平台遮阳伞及共享电单车分明"
+    },
+    {
+      "t_sec": 40.0,
+      "xy": [
+        -350.9,
+        -91.8
+      ],
+      "label": "环岛东口石球阻车墩处",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "三颗球形石墩跨路面排列，右侧整齐停放成排黄色共享电单车"
+    },
+    {
+      "t_sec": 45.0,
+      "xy": [
+        -385.4,
+        -72.7
+      ],
+      "label": "抵达巢湖路环岛东侧斑马线 / 进入巢湖路环岛东侧",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "环岛交叉口斑马线清晰，南北向车辆与行人横向通行；环岛东侧横向车道与行人斑马线开阔"
+    },
+    {
+      "t_sec": 50.0,
+      "xy": [
+        -400.0,
+        -72.5
+      ],
+      "label": "环岛圆形花坛岛西出口 / 珠江路中心区段东口",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "左侧浅米色圆形花池清晰，前方西向林荫珠江路笔直延伸；自环岛西出直行，左侧矮花池与林荫道路清晰"
+    },
+    {
+      "t_sec": 55.0,
+      "xy": [
+        -428.6,
+        -69.1
+      ],
+      "label": "减速带与南侧院落段",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "白色直行箭头与减速带清楚，左侧毛石矮墙后隐现浅黄色旧式楼房"
+    },
+    {
+      "t_sec": 70.0,
+      "xy": [
+        -495.4,
+        -65.3
+      ],
+      "label": "图书馆东侧林荫与停车带",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "右侧斜列泊车并现宣传栏，前方树林间隙渐露红砖建筑"
+    },
+    {
+      "t_sec": 80.0,
+      "xy": [
+        -523.9,
+        -67.9
+      ],
+      "label": "图书馆大石阶正对口",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "右转仰望宽阔石阶直达图书馆总馆前平台，左侧红砖信息楼立面分明"
+    },
+    {
+      "t_sec": 90.0,
+      "xy": [
+        -562.0,
+        -71.8
+      ],
+      "label": "黄线林荫直道与共享车停放段",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "双侧黄缘线与中线清楚，两侧树下停放多排蓝色共享电单车"
+    },
+    {
+      "t_sec": 100.0,
+      "xy": [
+        -590.5,
+        -74.7
+      ],
+      "label": "抵达粤汉路斑马线交叉口 / 珠江路历史建筑区段东口",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "接近粤汉路口斑马线，受前车遮挡且95秒附近略带逆光炫光；自粤汉路斑马线西入，两侧红砖历史楼宇夹道"
+    },
+    {
+      "t_sec": 115.0,
+      "xy": [
+        -636.0,
+        -73.4
+      ],
+      "label": "十四号楼北侧通道段",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "左侧紧邻红砖十四号楼与成排刷白乔木，右侧小客车斜列停放"
+    },
+    {
+      "t_sec": 125.0,
+      "xy": [
+        -654.3,
+        -72.8
+      ],
+      "label": "红满堂东侧草坪打开处",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "左侧草坪开阔透出十五号楼山墙，右侧可见雕像石座与十六号楼台阶"
+    },
+    {
+      "t_sec": 130.0,
+      "xy": [
+        -681.6,
+        -72.0
+      ],
+      "label": "北望十六号楼红砖正立面",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "正面清楚呈现三层红砖立面、格栅窗、金色字迹及楼前石阶与黑色碑体"
+    },
+    {
+      "t_sec": 135.0,
+      "xy": [
+        -681.6,
+        -72.0
+      ],
+      "label": "南望红满堂圆顶与草坪",
+      "certainty": "observed",
+      "rating": "fair",
+      "scenery_note": "大草坪后红满堂圆形穹顶轮廓完整，但正南逆光导致局部炫光与泛白"
+    },
+    {
+      "t_sec": 145.0,
+      "xy": [
+        -681.6,
+        -72.0
+      ],
+      "label": "十六号楼前雕像与台阶特写",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "石质人物雕像及红字刻座、矮砖墙与修剪圆球灌木细节清楚"
+    },
+    {
+      "t_sec": 155.0,
+      "xy": [
+        -727.1,
+        -70.7
+      ],
+      "label": "十五号楼北侧直道",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "左侧十五号楼红砖立面与配电箱清晰，前方直通洪泽路斑马线"
+    },
+    {
+      "t_sec": 165.0,
+      "xy": [
+        -772.6,
+        -69.4
+      ],
+      "label": "抵达洪泽路斑马线交叉口 / 洪泽路口西侧入口",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "斑马线中立红白锥桶，右前大草坪见立石与绿牌，前方西延窄路可见大巴驶来；过斑马线进入珠江路西延段，前方林荫绿草通透"
+    },
+    {
+      "t_sec": 170.0,
+      "xy": [
+        -797.0,
+        -69.1
+      ],
+      "label": "窄沥青道会大巴处",
+      "certainty": "observed",
+      "rating": "fair",
+      "scenery_note": "一辆大型旅游客车迎面占据大半路面，两侧草坪绿树清晰"
+    },
+    {
+      "t_sec": 180.0,
+      "xy": [
+        -842.2,
+        -68.5
+      ],
+      "label": "西延段尽头转角与浅灰楼房 / 五号楼东侧南北道南口",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "转角见绿底指路牌、蓝黄健身器材及浅灰白三层楼房，准备北折；北转进入两侧草坪林荫道，视野直畅"
+    },
+    {
+      "t_sec": 190.0,
+      "xy": [
+        -848.4,
+        -16.5
+      ],
+      "label": "毛石草坡与大草坪直道",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "左侧矮石挡墙与草坡、右侧开阔草坪与刷白树干层次分明"
+    },
+    {
+      "t_sec": 200.0,
+      "xy": [
+        -854.5,
+        35.5
+      ],
+      "label": "远望西侧红砖楼与紫花坡",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "左侧坡顶显露红砖楼宇与紫红色花灌，右侧绿地延续"
+    },
+    {
+      "t_sec": 210.0,
+      "xy": [
+        -858.2,
+        66.7
+      ],
+      "label": "西侧石阶与东侧绿篱段",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "左侧见石阶通往红砖建筑，右侧出现整齐长条绿篱"
+    },
+    {
+      "t_sec": 220.0,
+      "xy": [
+        -863.1,
+        108.3
+      ],
+      "label": "接近黄河西路石球阻车墩",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "北口设球形石墩与白色斑马线，前方已见第一教学大楼立面"
+    },
+    {
+      "t_sec": 225.0,
+      "xy": [
+        -866.8,
+        139.5
+      ],
+      "label": "黄河西路折返点（第一教学大楼南侧）",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "隔斑马线正对第一教学大楼浅米黄格栅窗立面，楼前停放电动自行车，随后掉头南返",
+      "locked": true
+    },
+    {
+      "t_sec": 230.0,
+      "xy": [
+        -866.8,
+        139.5
+      ],
+      "label": "黄河西路北口掉头南行起点",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "回看三颗球形石墩、斑马线与黄色慢行警示牌，林荫步道笔直向南",
+      "locked": true
+    },
+    {
+      "t_sec": 240.0,
+      "xy": [
+        -860.6,
+        87.5
+      ],
+      "label": "东侧绿篱与丛竹段",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "左侧齐整绿篱与高丛竹林，路面干净通畅"
+    },
+    {
+      "t_sec": 250.0,
+      "xy": [
+        -854.5,
+        35.5
+      ],
+      "label": "东望历史区开阔大草坪",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "左摇拍摄树下大草坪休憩景观，远端林隙隐现红墙建筑"
+    },
+    {
+      "t_sec": 260.0,
+      "xy": [
+        -850.8,
+        4.3
+      ],
+      "label": "返程草坡挡墙直道",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "左侧大草坪、右侧毛石挡墙草坡与格栅排水沟对称清晰"
+    },
+    {
+      "t_sec": 270.0,
+      "xy": [
+        -845.9,
+        -37.3
+      ],
+      "label": "接近南口浅灰白楼房段",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "右前方草坡上再次呈现浅灰白三层楼房轮廓"
+    },
+    {
+      "t_sec": 280.0,
+      "xy": [
+        -842.2,
+        -68.5
+      ],
+      "label": "南口单颗石球转角东折 / 珠江路西延段西口",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "弯道中立一颗球形石墩，由此左转东返珠江路西延段；自单石球弯道转入东返方向"
+    },
+    {
+      "t_sec": 285.0,
+      "xy": [
+        -817.9,
+        -68.8
+      ],
+      "label": "窄道大巴停靠段",
+      "certainty": "observed",
+      "rating": "fair",
+      "scenery_note": "左侧停靠两辆大型旅游客车部分遮挡北侧草坪视野"
+    },
+    {
+      "t_sec": 295.0,
+      "xy": [
+        -772.6,
+        -69.4
+      ],
+      "label": "洪泽路口斑马线与十五号楼 / 珠江路历史建筑区段西口",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "白色斑马线、黄黑减速带与锥桶清晰，右侧红砖十五号楼墙牌明显；过洪泽路斑马线东行，右侧十五号楼近景清楚"
+    },
+    {
+      "t_sec": 310.0,
+      "xy": [
+        -681.6,
+        -72.0
+      ],
+      "label": "十六号楼与草坪中段",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "右侧草坪开阔透出十四号楼红砖山墙，左侧见十六号楼台阶边缘"
+    },
+    {
+      "t_sec": 320.0,
+      "xy": [
+        -636.0,
+        -73.4
+      ],
+      "label": "十四号楼北侧通道东返",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "右侧十四号楼与红砖人行道清晰，左侧停放小客车"
+    },
+    {
+      "t_sec": 325.0,
+      "xy": [
+        -590.5,
+        -74.7
+      ],
+      "label": "抵达粤汉路口东返斑马线 / 珠江路中心区段西口",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "斑马线、黄减速带、棕榈树与路边红消火栓层次清晰；自粤汉路东入黄线林荫道"
+    },
+    {
+      "t_sec": 335.0,
+      "xy": [
+        -543.0,
+        -69.9
+      ],
+      "label": "共享电单车林荫直道",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "黄中线与路缘黄线明确，两侧集中停放蓝黄共享电单车"
+    },
+    {
+      "t_sec": 345.0,
+      "xy": [
+        -495.4,
+        -65.3
+      ],
+      "label": "图书馆信息楼南侧石球广场",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "左侧成排球形石墩与红砖图书馆信息楼清晰可见"
+    },
+    {
+      "t_sec": 350.0,
+      "xy": [
+        -447.7,
+        -67.7
+      ],
+      "label": "东段毛石院墙与泊车带",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "右侧连续毛石墙与红砖人行道，左侧斜列小客车"
+    },
+    {
+      "t_sec": 355.0,
+      "xy": [
+        -400.1,
+        -71.8
+      ],
+      "label": "抵达环岛西侧斑马线",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "前方巢湖路环岛路口横穿斑马线，远望三角市红橙色店招"
+    },
+    {
+      "t_sec": 360.0,
+      "xy": [
+        -399.9,
+        -73.2
+      ],
+      "label": "环岛西侧入弯停车牌处",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "蓝色停车指示牌与路口转角斜坡清晰"
+    },
+    {
+      "t_sec": 370.0,
+      "xy": [
+        -396.3,
+        -78.6
+      ],
+      "label": "环岛角部自助银行门面",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "深灰饰面自助银行入口与红砖外墙清楚，前景停满共享电单车"
+    },
+    {
+      "t_sec": 380.0,
+      "xy": [
+        -391.9,
+        -79.5
+      ],
+      "label": "紫荆e站综合服务大厅前",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "浅灰石材门头与通透玻璃幕墙清晰，门前摆放木质花箱"
+    },
+    {
+      "t_sec": 395.0,
+      "xy": [
+        -387.7,
+        -77.7
+      ],
+      "label": "驶出服务楼前广场回环岛",
+      "certainty": "observed",
+      "rating": "fair",
+      "scenery_note": "经泊车区与大树旁短途回接环岛，局部被停放车辆遮挡"
+    },
+    {
+      "t_sec": 400.0,
+      "xy": [
+        -385.4,
+        -71.5
+      ],
+      "label": "环岛东出口东望三角市",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "左侧圆形花坛岛清楚，正对东侧红砖多层商业楼与遮阳伞广场"
+    },
+    {
+      "t_sec": 405.0,
+      "xy": [
+        -350.9,
+        -91.8
+      ],
+      "label": "环岛东侧主路入口",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "蓝底靠右指示牌清晰，左侧成排粉色遮阳伞与商业建筑"
+    },
+    {
+      "t_sec": 415.0,
+      "xy": [
+        -327.2,
+        -102.5
+      ],
+      "label": "三角市综合楼弧角广场",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "三角市红砖白边弧形转角楼、底层连续商铺与浅灰方砖广场清楚"
+    },
+    {
+      "t_sec": 430.0,
+      "xy": [
+        -302.5,
+        -110.4
+      ],
+      "label": "三角市东侧回接珠江路主线",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "黄色中线清晰，左侧树下集中停放非机动车"
+    },
+    {
+      "t_sec": 445.0,
+      "xy": [
+        -264.7,
+        -120.1
+      ],
+      "label": "北侧商业砖坪与木质便民站",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "透水砖步行街尽端为橙色木质便民服务站"
+    },
+    {
+      "t_sec": 455.0,
+      "xy": [
+        -226.6,
+        -127.8
+      ],
+      "label": "红色柔柱返回嵩山主路",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "自方砖广场经红色警示柱下回到沥青车道，对侧可见浅白瓷砖楼墙"
+    },
+    {
+      "t_sec": 470.0,
+      "xy": [
+        -200.7,
+        -127.9
+      ],
+      "label": "东返旧校医院与毛石挡墙中段",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "左侧毛石挡墙与铁栏杆、右侧雨棚护栏与红砖人行道对称清晰"
+    },
+    {
+      "t_sec": 480.0,
+      "xy": [
+        -135.8,
+        -124.3
+      ],
+      "label": "返回珠江路东口岳洲路斑马线",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "三根粉红反光柱、斑马线及前方岳洲路横向车流完整清晰"
+    },
+    {
+      "t_sec": 485.0,
+      "xy": [
+        -135.8,
+        -124.3
+      ],
+      "label": "岳洲路东口斑马线结束点",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "画面停驻面向东侧白墙藤蔓小屋与红黄弧边人行道，收尾完整",
+      "locked": true
+    }
+  ],
   "segments": [
     {
       "seg_idx": 0,
       "t_start": 0.0,
       "t_end": 45.0,
-      "road": {
-        "osm_id": 852603764,
-        "part": 0,
-        "segment_key": "roads:852603764:0",
-        "road_name": "华农珠江路",
-        "direction": "reverse"
-      },
+      "label": "华农珠江路 · 珠江路东口岳洲路斑马线起点→抵达巢湖路环岛东侧斑马线",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -120,87 +716,13 @@
           "t_sec": 35.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 0.0,
-          "xy": [
-            -135.8,
-            -124.3
-          ],
-          "label": "珠江路东口岳洲路斑马线起点",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "三根粉红警示柱与斑马线居中清晰，右侧毛石挡墙与茂密行道树清楚"
-        },
-        {
-          "t_sec": 15.0,
-          "xy": [
-            -200.7,
-            -127.9
-          ],
-          "label": "旧校医院北侧毛石挡墙与雨棚段",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "左侧白瓷砖建筑带金属护栏坡道及雨棚，右侧高毛石挡墙上接铁艺围栏"
-        },
-        {
-          "t_sec": 25.0,
-          "xy": [
-            -264.7,
-            -120.1
-          ],
-          "label": "北侧草坡挡墙中段",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "右侧转为较矮毛石挡墙承托草坡，两侧树干刷白且光线斑驳通透"
-        },
-        {
-          "t_sec": 35.0,
-          "xy": [
-            -327.2,
-            -102.5
-          ],
-          "label": "三角市红砖商业立面段",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "路面黄色中线与白色箭头清晰，左侧红褐立面与右侧抬高平台遮阳伞及共享电单车分明"
-        },
-        {
-          "t_sec": 40.0,
-          "xy": [
-            -350.9,
-            -91.8
-          ],
-          "label": "环岛东口石球阻车墩处",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "三颗球形石墩跨路面排列，右侧整齐停放成排黄色共享电单车"
-        },
-        {
-          "t_sec": 45.0,
-          "xy": [
-            -385.5,
-            -73.8
-          ],
-          "label": "抵达巢湖路环岛东侧斑马线",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "环岛交叉口斑马线清晰，南北向车辆与行人横向通行"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 1,
       "t_start": 45.0,
       "t_end": 50.0,
-      "road": {
-        "osm_id": 855268102,
-        "part": 0,
-        "segment_key": "roads:855268102:0",
-        "road_name": "未命名",
-        "direction": "forward"
-      },
+      "label": "进入巢湖路环岛东侧→环岛圆形花坛岛西出口",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -225,43 +747,13 @@
           "t_sec": 50.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 45.0,
-          "xy": [
-            -385.4,
-            -71.5
-          ],
-          "label": "进入巢湖路环岛东侧",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "环岛东侧横向车道与行人斑马线开阔"
-        },
-        {
-          "t_sec": 50.0,
-          "xy": [
-            -399.9,
-            -73.2
-          ],
-          "label": "环岛圆形花坛岛西出口",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "左侧浅米色圆形花池清晰，前方西向林荫珠江路笔直延伸"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 2,
       "t_start": 50.0,
       "t_end": 100.0,
-      "road": {
-        "osm_id": 857432474,
-        "part": 0,
-        "segment_key": "roads:857432474:0",
-        "road_name": "华农珠江路",
-        "direction": "reverse"
-      },
+      "label": "华农珠江路 · 珠江路中心区段东口→抵达粤汉路斑马线交叉口",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -329,87 +821,13 @@
           "t_sec": 70.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 50.0,
-          "xy": [
-            -400.1,
-            -71.8
-          ],
-          "label": "珠江路中心区段东口",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "自环岛西出直行，左侧矮花池与林荫道路清晰"
-        },
-        {
-          "t_sec": 55.0,
-          "xy": [
-            -428.6,
-            -69.1
-          ],
-          "label": "减速带与南侧院落段",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "白色直行箭头与减速带清楚，左侧毛石矮墙后隐现浅黄色旧式楼房"
-        },
-        {
-          "t_sec": 70.0,
-          "xy": [
-            -495.4,
-            -65.3
-          ],
-          "label": "图书馆东侧林荫与停车带",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "右侧斜列泊车并现宣传栏，前方树林间隙渐露红砖建筑"
-        },
-        {
-          "t_sec": 80.0,
-          "xy": [
-            -523.9,
-            -67.9
-          ],
-          "label": "图书馆大石阶正对口",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "右转仰望宽阔石阶直达图书馆总馆前平台，左侧红砖信息楼立面分明"
-        },
-        {
-          "t_sec": 90.0,
-          "xy": [
-            -562.0,
-            -71.8
-          ],
-          "label": "黄线林荫直道与共享车停放段",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "双侧黄缘线与中线清楚，两侧树下停放多排蓝色共享电单车"
-        },
-        {
-          "t_sec": 100.0,
-          "xy": [
-            -590.5,
-            -74.7
-          ],
-          "label": "抵达粤汉路斑马线交叉口",
-          "certainty": "observed",
-          "rating": "fair",
-          "scenery_note": "接近粤汉路口斑马线，受前车遮挡且95秒附近略带逆光炫光"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 3,
       "t_start": 100.0,
       "t_end": 165.0,
-      "road": {
-        "osm_id": 613986246,
-        "part": 0,
-        "segment_key": "roads:613986246:0",
-        "road_name": "华农珠江路",
-        "direction": "reverse"
-      },
+      "label": "华农珠江路 · 珠江路历史建筑区段东口→抵达洪泽路斑马线交叉口",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -497,109 +915,13 @@
           "t_sec": 165.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 100.0,
-          "xy": [
-            -590.5,
-            -74.7
-          ],
-          "label": "珠江路历史建筑区段东口",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "自粤汉路斑马线西入，两侧红砖历史楼宇夹道"
-        },
-        {
-          "t_sec": 115.0,
-          "xy": [
-            -636.0,
-            -73.4
-          ],
-          "label": "十四号楼北侧通道段",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "左侧紧邻红砖十四号楼与成排刷白乔木，右侧小客车斜列停放"
-        },
-        {
-          "t_sec": 125.0,
-          "xy": [
-            -654.3,
-            -72.8
-          ],
-          "label": "红满堂东侧草坪打开处",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "左侧草坪开阔透出十五号楼山墙，右侧可见雕像石座与十六号楼台阶"
-        },
-        {
-          "t_sec": 130.0,
-          "xy": [
-            -681.6,
-            -72.0
-          ],
-          "label": "北望十六号楼红砖正立面",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "正面清楚呈现三层红砖立面、格栅窗、金色字迹及楼前石阶与黑色碑体"
-        },
-        {
-          "t_sec": 135.0,
-          "xy": [
-            -681.6,
-            -72.0
-          ],
-          "label": "南望红满堂圆顶与草坪",
-          "certainty": "observed",
-          "rating": "fair",
-          "scenery_note": "大草坪后红满堂圆形穹顶轮廓完整，但正南逆光导致局部炫光与泛白"
-        },
-        {
-          "t_sec": 145.0,
-          "xy": [
-            -681.6,
-            -72.0
-          ],
-          "label": "十六号楼前雕像与台阶特写",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "石质人物雕像及红字刻座、矮砖墙与修剪圆球灌木细节清楚"
-        },
-        {
-          "t_sec": 155.0,
-          "xy": [
-            -727.1,
-            -70.7
-          ],
-          "label": "十五号楼北侧直道",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "左侧十五号楼红砖立面与配电箱清晰，前方直通洪泽路斑马线"
-        },
-        {
-          "t_sec": 165.0,
-          "xy": [
-            -772.6,
-            -69.4
-          ],
-          "label": "抵达洪泽路斑马线交叉口",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "斑马线中立红白锥桶，右前大草坪见立石与绿牌，前方西延窄路可见大巴驶来"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 4,
       "t_start": 165.0,
       "t_end": 180.0,
-      "road": {
-        "osm_id": 858352691,
-        "part": 0,
-        "segment_key": "roads:858352691:0",
-        "road_name": "未命名",
-        "direction": "reverse"
-      },
+      "label": "洪泽路口西侧入口→西延段尽头转角与浅灰楼房",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -639,54 +961,13 @@
           "t_sec": 175.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 165.0,
-          "xy": [
-            -772.6,
-            -69.4
-          ],
-          "label": "洪泽路口西侧入口",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "过斑马线进入珠江路西延段，前方林荫绿草通透"
-        },
-        {
-          "t_sec": 170.0,
-          "xy": [
-            -797.0,
-            -69.1
-          ],
-          "label": "窄沥青道会大巴处",
-          "certainty": "observed",
-          "rating": "fair",
-          "scenery_note": "一辆大型旅游客车迎面占据大半路面，两侧草坪绿树清晰"
-        },
-        {
-          "t_sec": 180.0,
-          "xy": [
-            -842.2,
-            -68.5
-          ],
-          "label": "西延段尽头转角与浅灰楼房",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "转角见绿底指路牌、蓝黄健身器材及浅灰白三层楼房，准备北折"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 5,
       "t_start": 180.0,
       "t_end": 225.0,
-      "road": {
-        "osm_id": 613986251,
-        "part": 0,
-        "segment_key": "roads:613986251:0",
-        "road_name": "未命名",
-        "direction": "reverse"
-      },
+      "label": "五号楼东侧南北道南口→黄河西路折返点（第一教学大楼南侧）",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -760,87 +1041,13 @@
           "t_sec": 220.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 180.0,
-          "xy": [
-            -842.2,
-            -68.5
-          ],
-          "label": "五号楼东侧南北道南口",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "北转进入两侧草坪林荫道，视野直畅"
-        },
-        {
-          "t_sec": 190.0,
-          "xy": [
-            -848.4,
-            -16.5
-          ],
-          "label": "毛石草坡与大草坪直道",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "左侧矮石挡墙与草坡、右侧开阔草坪与刷白树干层次分明"
-        },
-        {
-          "t_sec": 200.0,
-          "xy": [
-            -854.5,
-            35.5
-          ],
-          "label": "远望西侧红砖楼与紫花坡",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "左侧坡顶显露红砖楼宇与紫红色花灌，右侧绿地延续"
-        },
-        {
-          "t_sec": 210.0,
-          "xy": [
-            -858.2,
-            66.7
-          ],
-          "label": "西侧石阶与东侧绿篱段",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "左侧见石阶通往红砖建筑，右侧出现整齐长条绿篱"
-        },
-        {
-          "t_sec": 220.0,
-          "xy": [
-            -863.1,
-            108.3
-          ],
-          "label": "接近黄河西路石球阻车墩",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "北口设球形石墩与白色斑马线，前方已见第一教学大楼立面"
-        },
-        {
-          "t_sec": 225.0,
-          "xy": [
-            -866.8,
-            139.5
-          ],
-          "label": "黄河西路折返点（第一教学大楼南侧）",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "隔斑马线正对第一教学大楼浅米黄格栅窗立面，楼前停放电动自行车，随后掉头南返"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 6,
       "t_start": 225.0,
       "t_end": 280.0,
-      "road": {
-        "osm_id": 613986251,
-        "part": 0,
-        "segment_key": "roads:613986251:0",
-        "road_name": "未命名",
-        "direction": "forward"
-      },
+      "label": "黄河西路北口掉头南行起点→南口单颗石球转角东折",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -892,87 +1099,13 @@
           "t_sec": 280.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 230.0,
-          "xy": [
-            -866.8,
-            139.5
-          ],
-          "label": "黄河西路北口掉头南行起点",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "回看三颗球形石墩、斑马线与黄色慢行警示牌，林荫步道笔直向南"
-        },
-        {
-          "t_sec": 240.0,
-          "xy": [
-            -860.6,
-            87.5
-          ],
-          "label": "东侧绿篱与丛竹段",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "左侧齐整绿篱与高丛竹林，路面干净通畅"
-        },
-        {
-          "t_sec": 250.0,
-          "xy": [
-            -854.5,
-            35.5
-          ],
-          "label": "东望历史区开阔大草坪",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "左摇拍摄树下大草坪休憩景观，远端林隙隐现红墙建筑"
-        },
-        {
-          "t_sec": 260.0,
-          "xy": [
-            -850.8,
-            4.3
-          ],
-          "label": "返程草坡挡墙直道",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "左侧大草坪、右侧毛石挡墙草坡与格栅排水沟对称清晰"
-        },
-        {
-          "t_sec": 270.0,
-          "xy": [
-            -845.9,
-            -37.3
-          ],
-          "label": "接近南口浅灰白楼房段",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "右前方草坡上再次呈现浅灰白三层楼房轮廓"
-        },
-        {
-          "t_sec": 280.0,
-          "xy": [
-            -842.2,
-            -68.5
-          ],
-          "label": "南口单颗石球转角东折",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "弯道中立一颗球形石墩，由此左转东返珠江路西延段"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 7,
       "t_start": 280.0,
       "t_end": 295.0,
-      "road": {
-        "osm_id": 858352691,
-        "part": 0,
-        "segment_key": "roads:858352691:0",
-        "road_name": "未命名",
-        "direction": "forward"
-      },
+      "label": "珠江路西延段西口→洪泽路口斑马线与十五号楼",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -1012,54 +1145,13 @@
           "t_sec": 285.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 280.0,
-          "xy": [
-            -842.2,
-            -68.5
-          ],
-          "label": "珠江路西延段西口",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "自单石球弯道转入东返方向"
-        },
-        {
-          "t_sec": 285.0,
-          "xy": [
-            -817.9,
-            -68.8
-          ],
-          "label": "窄道大巴停靠段",
-          "certainty": "observed",
-          "rating": "fair",
-          "scenery_note": "左侧停靠两辆大型旅游客车部分遮挡北侧草坪视野"
-        },
-        {
-          "t_sec": 295.0,
-          "xy": [
-            -772.6,
-            -69.4
-          ],
-          "label": "洪泽路口斑马线与十五号楼",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "白色斑马线、黄黑减速带与锥桶清晰，右侧红砖十五号楼墙牌明显"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 8,
       "t_start": 295.0,
       "t_end": 325.0,
-      "road": {
-        "osm_id": 613986246,
-        "part": 0,
-        "segment_key": "roads:613986246:0",
-        "road_name": "华农珠江路",
-        "direction": "forward"
-      },
+      "label": "华农珠江路 · 珠江路历史建筑区段西口→抵达粤汉路口东返斑马线",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -1131,65 +1223,13 @@
           "t_sec": 315.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 295.0,
-          "xy": [
-            -772.6,
-            -69.4
-          ],
-          "label": "珠江路历史建筑区段西口",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "过洪泽路斑马线东行，右侧十五号楼近景清楚"
-        },
-        {
-          "t_sec": 310.0,
-          "xy": [
-            -681.6,
-            -72.0
-          ],
-          "label": "十六号楼与草坪中段",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "右侧草坪开阔透出十四号楼红砖山墙，左侧见十六号楼台阶边缘"
-        },
-        {
-          "t_sec": 320.0,
-          "xy": [
-            -636.0,
-            -73.4
-          ],
-          "label": "十四号楼北侧通道东返",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "右侧十四号楼与红砖人行道清晰，左侧停放小客车"
-        },
-        {
-          "t_sec": 325.0,
-          "xy": [
-            -590.5,
-            -74.7
-          ],
-          "label": "抵达粤汉路口东返斑马线",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "斑马线、黄减速带、棕榈树与路边红消火栓层次清晰"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 9,
       "t_start": 325.0,
       "t_end": 355.0,
-      "road": {
-        "osm_id": 857432474,
-        "part": 0,
-        "segment_key": "roads:857432474:0",
-        "road_name": "华农珠江路",
-        "direction": "forward"
-      },
+      "label": "华农珠江路 · 珠江路中心区段西口→抵达环岛西侧斑马线",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -1243,76 +1283,13 @@
           "t_sec": 335.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 325.0,
-          "xy": [
-            -590.5,
-            -74.7
-          ],
-          "label": "珠江路中心区段西口",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "自粤汉路东入黄线林荫道"
-        },
-        {
-          "t_sec": 335.0,
-          "xy": [
-            -543.0,
-            -69.9
-          ],
-          "label": "共享电单车林荫直道",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "黄中线与路缘黄线明确，两侧集中停放蓝黄共享电单车"
-        },
-        {
-          "t_sec": 345.0,
-          "xy": [
-            -495.4,
-            -65.3
-          ],
-          "label": "图书馆信息楼南侧石球广场",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "左侧成排球形石墩与红砖图书馆信息楼清晰可见"
-        },
-        {
-          "t_sec": 350.0,
-          "xy": [
-            -447.7,
-            -67.7
-          ],
-          "label": "东段毛石院墙与泊车带",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "右侧连续毛石墙与红砖人行道，左侧斜列小客车"
-        },
-        {
-          "t_sec": 355.0,
-          "xy": [
-            -400.1,
-            -71.8
-          ],
-          "label": "抵达环岛西侧斑马线",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "前方巢湖路环岛路口横穿斑马线，远望三角市红橙色店招"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 10,
       "t_start": 355.0,
       "t_end": 400.0,
-      "road": {
-        "osm_id": 855268102,
-        "part": 0,
-        "segment_key": "roads:855268102:0",
-        "road_name": "未命名",
-        "direction": "forward"
-      },
+      "label": "环岛西侧入弯停车牌处→环岛东出口东望三角市",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -1345,76 +1322,13 @@
           "t_sec": 400.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 360.0,
-          "xy": [
-            -399.9,
-            -73.2
-          ],
-          "label": "环岛西侧入弯停车牌处",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "蓝色停车指示牌与路口转角斜坡清晰"
-        },
-        {
-          "t_sec": 370.0,
-          "xy": [
-            -396.3,
-            -78.6
-          ],
-          "label": "环岛角部自助银行门面",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "深灰饰面自助银行入口与红砖外墙清楚，前景停满共享电单车"
-        },
-        {
-          "t_sec": 380.0,
-          "xy": [
-            -391.9,
-            -79.5
-          ],
-          "label": "紫荆e站综合服务大厅前",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "浅灰石材门头与通透玻璃幕墙清晰，门前摆放木质花箱"
-        },
-        {
-          "t_sec": 395.0,
-          "xy": [
-            -387.7,
-            -77.7
-          ],
-          "label": "驶出服务楼前广场回环岛",
-          "certainty": "observed",
-          "rating": "fair",
-          "scenery_note": "经泊车区与大树旁短途回接环岛，局部被停放车辆遮挡"
-        },
-        {
-          "t_sec": 400.0,
-          "xy": [
-            -385.4,
-            -71.5
-          ],
-          "label": "环岛东出口东望三角市",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "左侧圆形花坛岛清楚，正对东侧红砖多层商业楼与遮阳伞广场"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 11,
       "t_start": 400.0,
       "t_end": 485.0,
-      "road": {
-        "osm_id": 852603764,
-        "part": 0,
-        "segment_key": "roads:852603764:0",
-        "road_name": "华农珠江路",
-        "direction": "forward"
-      },
+      "label": "华农珠江路 · 环岛东侧主路入口→返回珠江路东口岳洲路斑马线",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -1500,98 +1414,13 @@
           "t_sec": 480.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 405.0,
-          "xy": [
-            -350.9,
-            -91.8
-          ],
-          "label": "环岛东侧主路入口",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "蓝底靠右指示牌清晰，左侧成排粉色遮阳伞与商业建筑"
-        },
-        {
-          "t_sec": 415.0,
-          "xy": [
-            -327.2,
-            -102.5
-          ],
-          "label": "三角市综合楼弧角广场",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "三角市红砖白边弧形转角楼、底层连续商铺与浅灰方砖广场清楚"
-        },
-        {
-          "t_sec": 430.0,
-          "xy": [
-            -302.5,
-            -110.4
-          ],
-          "label": "三角市东侧回接珠江路主线",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "黄色中线清晰，左侧树下集中停放非机动车"
-        },
-        {
-          "t_sec": 445.0,
-          "xy": [
-            -264.7,
-            -120.1
-          ],
-          "label": "北侧商业砖坪与木质便民站",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "透水砖步行街尽端为橙色木质便民服务站"
-        },
-        {
-          "t_sec": 455.0,
-          "xy": [
-            -226.6,
-            -127.8
-          ],
-          "label": "红色柔柱返回嵩山主路",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "自方砖广场经红色警示柱下回到沥青车道，对侧可见浅白瓷砖楼墙"
-        },
-        {
-          "t_sec": 470.0,
-          "xy": [
-            -200.7,
-            -127.9
-          ],
-          "label": "东返旧校医院与毛石挡墙中段",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "左侧毛石挡墙与铁栏杆、右侧雨棚护栏与红砖人行道对称清晰"
-        },
-        {
-          "t_sec": 480.0,
-          "xy": [
-            -135.8,
-            -124.3
-          ],
-          "label": "返回珠江路东口岳洲路斑马线",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "三根粉红反光柱、斑马线及前方岳洲路横向车流完整清晰"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 12,
       "t_start": 485.0,
       "t_end": 492.3,
-      "road": {
-        "osm_id": 871061290,
-        "part": 0,
-        "segment_key": "roads:871061290:0",
-        "road_name": "岳洲路",
-        "direction": "stationary"
-      },
+      "label": "岳洲路东口斑马线结束点",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -1614,19 +1443,6 @@
           "basis": "video_frame",
           "permanence": "permanent",
           "t_sec": 485.0
-        }
-      ],
-      "anchors": [
-        {
-          "t_sec": 485.0,
-          "xy": [
-            -135.8,
-            -124.3
-          ],
-          "label": "岳洲路东口斑马线结束点",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "画面停驻面向东侧白墙藤蔓小屋与红黄弧边人行道，收尾完整"
         }
       ],
       "review_status": "unverified"

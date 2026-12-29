@@ -1,28 +1,20 @@
 /* SPDX-License-Identifier: MIT */
-import {
-  RATING_LABEL, RATING_RANK, corridorKindText, formatCorridorLen,
-  polylineArcs, projectToPolyline, samplePolyline, segTimeOfDay,
-} from './map.js';
+import { RATING_LABEL, RATING_RANK, segTimeOfDay } from './map.js';
 
 const $ = id => document.getElementById(id);
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-const yaw = (dx, dy) => Math.atan2(dy, dx) * 180 / Math.PI;
-const compass = deg => Math.round(((90 - deg) % 360 + 360) % 360) % 360;
+const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
+const compass = degrees => Math.round(((90 - degrees) % 360 + 360) % 360) % 360;
 const PITCH = -4;
-const WALK_SPEED_MPS = 12;
-const JUNC_CLUSTER_DP = 0.04;
+const ANOMALY_MESSAGE = '⚠ 当前位于待纠偏断跳附近';
+const isFinitePoint = xy => Array.isArray(xy) && xy.length >= 2 && Number.isFinite(xy[0]) && Number.isFinite(xy[1]);
+const distance = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+const yaw = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
 const NO_ENGINE = '本机未挂载实时 3D 校园，左侧实拍与道路进度仍可正常使用。';
 
 function humanizeLabel(text) {
-  return String(text || '')
-    .replace(/\bOPTIX\b\s*/gi, '智能')
-    .replace(/\bCycles\b/gi, '照片级')
-    .replace(/\bCUDA\b/gi, '显卡')
-    .replace(/整校底本/g, '校园场景')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
+  return String(text || '').replace(/\bOPTIX\b\s*/gi, '智能').replace(/\bCycles\b/gi, '照片级')
+    .replace(/\bCUDA\b/gi, '显卡').replace(/整校底本/g, '校园场景').replace(/\s{2,}/g, ' ').trim();
 }
-
 function humanizeDevice(device) {
   if (!device) return '';
   const text = String(device);
@@ -31,561 +23,220 @@ function humanizeDevice(device) {
   return humanizeLabel(text);
 }
 
-function parseEndpoints(label, fallbackStart = '道路起点', fallbackEnd = '道路终点') {
-  if (!label) return [fallbackStart, fallbackEnd];
-  const parts = String(label).split('→').map(s => s.trim()).filter(Boolean);
-  if (parts.length >= 2) return [parts[0], parts[parts.length - 1]];
-  if (parts.length === 1) return [parts[0], parts[0]];
-  return [fallbackStart, fallbackEnd];
+function durationOf(route) { return Number.isFinite(route?.duration_sec) ? Math.max(0, route.duration_sec) : 0; }
+function normalizeSecond(route, value) { return clamp(Number.isFinite(Number(value)) ? Number(value) : 0, 0, durationOf(route)); }
+
+function blockedTrackEdges(route) {
+  const blocked = new Set();
+  for (const item of Array.isArray(route?.physics_anomalies) ? route.physics_anomalies : []) {
+    if (Number.isInteger(item?.index) && item.index > 0) blocked.add(item.index);
+  }
+  const track = Array.isArray(route?.track) ? route.track : [];
+  for (let index = 1; index < track.length; index++) {
+    if (track[index]?.break_before === true) blocked.add(index);
+  }
+  return blocked;
 }
 
-function roadCamera(road, u, direction, arcs) {
-  const point = samplePolyline(road.xy, u, arcs);
-  if (!point) return null;
-  const { x, y, tx, ty } = point;
-  const sign = direction === 'reverse' ? -1 : 1;
-  return { x, y, tx, ty, yaw_deg: yaw(sign * tx, sign * ty) };
+function trackHeading(track, anchorIndex, blocked) {
+  if (!track.length || !isFinitePoint(track[anchorIndex]?.xy)) return 0;
+  let left = anchorIndex, right = anchorIndex;
+  while (left > 0 && !blocked.has(left)) left--;
+  while (right + 1 < track.length && !blocked.has(right + 1)) right++;
+  const origin = track[anchorIndex].xy;
+  let behind = anchorIndex, ahead = anchorIndex;
+  for (let index = left; index <= anchorIndex; index++) {
+    if (isFinitePoint(track[index]?.xy) && distance(track[index].xy, origin) >= 3) behind = index;
+  }
+  for (let index = anchorIndex + 1; index <= right; index++) {
+    if (isFinitePoint(track[index]?.xy) && distance(track[index].xy, origin) >= 3) { ahead = index; break; }
+  }
+  if (behind < anchorIndex && ahead > anchorIndex && distance(track[behind].xy, track[ahead].xy) >= 3) {
+    return yaw(track[behind].xy, track[ahead].xy);
+  }
+  if (ahead > anchorIndex && distance(origin, track[ahead].xy) > 1e-5) return yaw(origin, track[ahead].xy);
+  if (behind < anchorIndex && distance(track[behind].xy, origin) > 1e-5) return yaw(track[behind].xy, origin);
+  for (let index = Math.max(1, left); index <= right; index++) {
+    if (!blocked.has(index) && isFinitePoint(track[index - 1]?.xy) && isFinitePoint(track[index]?.xy) &&
+        distance(track[index - 1].xy, track[index].xy) > 1e-5) return yaw(track[index - 1].xy, track[index].xy);
+  }
+  return 0;
 }
 
-function corridorSpineCamera(spine, spineArcs, totalM, sM, corridorDir) {
-  if (!spine || spine.length < 2) return null;
-  const effTotal = totalM > 1e-6 ? totalM : spineArcs.totalLen;
-  const u = effTotal > 1e-6 ? clamp(sM / effTotal, 0, 1) : 0;
-  const pt = samplePolyline(spine, u, spineArcs);
-  if (!pt) return null;
-  const sign = corridorDir === 'reverse' ? -1 : 1;
-  return { x: pt.x, y: pt.y, tx: pt.tx, ty: pt.ty, yaw_deg: yaw(sign * pt.tx, sign * pt.ty) };
+function poseResult(track, index, xy, second, blocked, onAnomaly = false, fraction = 0) {
+  return { x: xy[0], y: xy[1], xy: [xy[0], xy[1]], yaw_deg: trackHeading(track, index, blocked),
+    t_sec: second, point: track[index] || null, index, fraction, onAnomaly };
 }
 
-// Build strictly ordered (t, u, p) knots for a pass so scrubber <-> video stay locked inside [t_start, t_end].
-function buildPassKnots(road, pass, route, arcs) {
-  if (!pass) return null;
-  const tStart = Number.isFinite(pass.t_start) ? pass.t_start : 0;
-  const tEnd = Number.isFinite(pass.t_end) ? Math.max(tStart, pass.t_end) : tStart;
-  const totalT = tEnd - tStart;
-  const u0 = Number.isFinite(pass.u0) ? clamp(pass.u0, 0, 1) : 0;
-  const u1 = Number.isFinite(pass.u1) ? clamp(pass.u1, u0, 1) : 1;
-  const spanU = u1 - u0;
-  const isStationary = pass.direction === 'stationary';
-  const segment = route?.segments?.[pass.seg_idx];
-  const rawAnchors = (segment?.anchors || []).filter(
-    a => Array.isArray(a.xy) && a.xy.length === 2 && Number.isFinite(a.t_sec)
-  );
-
-  const knots = [];
-  for (const a of rawAnchors) {
-    const t = clamp(a.t_sec, tStart, tEnd);
-    const u = clamp(projectToPolyline(a.xy, road.xy, arcs.cum, arcs.totalLen), u0, u1);
-    const prev = knots.at(-1);
-    if (prev && t < prev.t) continue;
-    if (prev && Math.abs(t - prev.t) < 1e-4) {
-      prev.u = u;
-    } else {
-      knots.push({ t, u });
-    }
+export function sampleTrackPose(route, tSec) {
+  const track = Array.isArray(route?.track) ? route.track : [];
+  if (!track.length) return null;
+  const blocked = blockedTrackEdges(route);
+  const requested = Number.isFinite(Number(tSec)) ? Number(tSec) : Number(track[0]?.t_sec) || 0;
+  let lo = 0, hi = track.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (Number(track[mid]?.t_sec) <= requested) lo = mid + 1;
+    else hi = mid;
   }
-
-  // Stationary passes follow the actual anchor trend so decreasing u never locks p at 1.
-  let reverse = pass.direction === 'reverse';
-  if (isStationary && knots.length >= 2) {
-    const du = knots.at(-1).u - knots[0].u;
-    if (Math.abs(du) > 1e-5) reverse = du < 0;
+  const index = clamp(lo - 1, 0, track.length - 1);
+  const anchor = track[index];
+  if (!isFinitePoint(anchor?.xy)) return null;
+  const start = Number(anchor.t_sec) || 0;
+  const end = Number.isFinite(anchor.t_end_sec) ? Math.max(start, anchor.t_end_sec) : start;
+  if (requested <= start || requested <= end || index >= track.length - 1) {
+    const previous = index > 0 ? track[index - 1] : null;
+    const breakWindow = Boolean(previous && blocked.has(index) && Number.isFinite(anchor.t_sec) &&
+      requested >= (previous.t_end_sec ?? previous.t_sec) && requested <= anchor.t_sec);
+    const anomalyHere = (Array.isArray(route.physics_anomalies) ? route.physics_anomalies : []).some(item =>
+      item && item.index === index && Number.isFinite(item.t0) && Number.isFinite(item.t1) &&
+      requested >= item.t0 && requested <= item.t1);
+    return poseResult(track, index, anchor.xy, requested, blocked, breakWindow || anomalyHere);
   }
-  const startU = reverse ? u1 : u0;
-  const endU = reverse ? u0 : u1;
-
-  if (!knots.length) {
-    return [
-      { t: tStart, u: startU, p: 0 },
-      { t: tEnd, u: endU, p: 1 },
-    ];
+  const next = track[index + 1];
+  if (!isFinitePoint(next?.xy)) return poseResult(track, index, anchor.xy, requested, blocked);
+  const nextStart = Number(next.t_sec);
+  const isBlocked = blocked.has(index + 1);
+  const anomaly = (Array.isArray(route.physics_anomalies) ? route.physics_anomalies : []).some(item =>
+    item && item.index === index + 1 && Number.isFinite(item.t0) && Number.isFinite(item.t1) &&
+    requested >= item.t0 && requested <= item.t1);
+  if (isBlocked || anomaly) {
+    const takeNext = Math.abs(requested - nextStart) < Math.abs(requested - end);
+    const pickedIndex = takeNext ? index + 1 : index;
+    return poseResult(track, pickedIndex, track[pickedIndex].xy, requested, blocked, true);
   }
-
-  let minU = Infinity, maxU = -Infinity;
-  for (const k of knots) {
-    if (k.u < minU) minU = k.u;
-    if (k.u > maxU) maxU = k.u;
+  if (!Number.isFinite(nextStart) || nextStart <= end || requested >= nextStart) {
+    return poseResult(track, index + 1, next.xy, requested, blocked);
   }
-  const rawCount = knots.length;
-  const ancSpanU = maxU - minU;
-  const useTimeLinear = isStationary || rawCount <= 1 || spanU <= 1e-5 || totalT <= 1e-6 || ancSpanU < 1e-3;
-
-  const hasStartAnchor = knots[0].t <= tStart + 1e-4;
-  const hasEndAnchor = knots.at(-1).t >= tEnd - 1e-4;
-  const effU0 = (!useTimeLinear && (hasStartAnchor || hasEndAnchor))
-    ? (reverse ? (hasEndAnchor ? minU : u0) : (hasStartAnchor ? minU : u0))
-    : u0;
-  const effU1 = (!useTimeLinear && (hasStartAnchor || hasEndAnchor))
-    ? (reverse ? (hasStartAnchor ? maxU : u1) : (hasEndAnchor ? maxU : u1))
-    : u1;
-  const effSpanU = effU1 - effU0;
-
-  if (knots[0].t > tStart + 1e-4) {
-    knots.unshift({ t: tStart, u: useTimeLinear ? startU : (reverse ? effU1 : effU0) });
-  } else {
-    knots[0].t = tStart;
-    if (useTimeLinear && rawCount === 1) knots[0].u = startU;
-  }
-  if (knots.at(-1).t < tEnd - 1e-4) {
-    knots.push({ t: tEnd, u: useTimeLinear ? endU : (reverse ? effU0 : effU1) });
-  } else {
-    knots.at(-1).t = tEnd;
-    if (useTimeLinear && rawCount === 1) knots.at(-1).u = endU;
-  }
-
-  if (useTimeLinear || effSpanU <= 1e-5) {
-    const denom = Math.max(1e-6, totalT);
-    let bestP = 0;
-    for (let i = 0; i < knots.length; i++) {
-      const knot = knots[i];
-      const p = i === 0 ? 0 : (i === knots.length - 1 ? 1 : clamp((knot.t - tStart) / denom, 0, 1));
-      knot.p = p;
-      if (isStationary && rawCount >= 2 && ancSpanU > 1e-5) {
-        const rawP = clamp(reverse ? (maxU - knot.u) / ancSpanU : (knot.u - minU) / ancSpanU, 0, 1);
-        bestP = Math.max(bestP, rawP);
-        knot.u = reverse ? (maxU - bestP * ancSpanU) : (minU + bestP * ancSpanU);
-      } else {
-        knot.u = spanU > 1e-5 ? (reverse ? (u1 - p * spanU) : (u0 + p * spanU)) : knot.u;
-      }
-    }
-    return knots;
-  }
-
-  let bestProgress = 0;
-  for (const knot of knots) {
-    const p = clamp(reverse ? (effU1 - knot.u) / effSpanU : (knot.u - effU0) / effSpanU, 0, 1);
-    bestProgress = Math.max(bestProgress, p);
-    knot.u = reverse ? (effU1 - bestProgress * effSpanU) : (effU0 + bestProgress * effSpanU);
-    knot.p = bestProgress;
-  }
-  const pMin = knots[0].p;
-  const pMax = knots.at(-1).p;
-  if (pMax - pMin < 1e-4) {
-    const denom = Math.max(1e-6, totalT);
-    for (let i = 0; i < knots.length; i++) {
-      const p = i === 0 ? 0 : (i === knots.length - 1 ? 1 : clamp((knots[i].t - tStart) / denom, 0, 1));
-      knots[i].p = p;
-      knots[i].u = reverse ? (u1 - p * spanU) : (u0 + p * spanU);
-    }
-  } else {
-    for (const knot of knots) {
-      knot.p = clamp((knot.p - pMin) / (pMax - pMin), 0, 1);
-    }
-    knots[0].p = 0;
-    knots.at(-1).p = 1;
-  }
-  return knots;
+  const fraction = clamp((requested - end) / (nextStart - end), 0, 1);
+  const xy = [anchor.xy[0] + (next.xy[0] - anchor.xy[0]) * fraction,
+    anchor.xy[1] + (next.xy[1] - anchor.xy[1]) * fraction];
+  return poseResult(track, fraction < 0.5 ? index : index + 1, xy, requested, blocked, false, fraction);
 }
 
-function progressToTime(knots, progress, tStart, tEnd) {
-  const p = clamp(progress, 0, 1);
-  if (!knots?.length || knots.length === 1) return tStart;
-  if (p <= 0) return tStart;
-  if (p >= 1) return tEnd;
-  for (let i = 0; i < knots.length - 1; i++) {
-    const a = knots[i], b = knots[i + 1];
-    if (p <= b.p || i === knots.length - 2) {
-      const dp = b.p - a.p;
-      const f = dp > 1e-6 ? clamp((p - a.p) / dp, 0, 1) : 0;
-      return clamp(a.t + f * (b.t - a.t), tStart, tEnd);
-    }
-  }
-  return tEnd;
-}
-
-function timeToProgressAndU(knots, t, u0, u1, reverse) {
-  if (!knots?.length) return { p: 0, u: reverse ? u1 : u0 };
-  const first = knots[0], last = knots.at(-1);
-  if (t <= first.t) return { p: first.p ?? 0, u: first.u };
-  if (t >= last.t) return { p: last.p ?? 1, u: last.u };
-  for (let i = 0; i < knots.length - 1; i++) {
-    const a = knots[i], b = knots[i + 1];
-    if (t <= b.t) {
-      const dt = b.t - a.t;
-      const f = dt > 1e-6 ? clamp((t - a.t) / dt, 0, 1) : 0;
-      const u = clamp(a.u + f * (b.u - a.u), u0, u1);
-      const p = clamp((a.p ?? 0) + f * ((b.p ?? 1) - (a.p ?? 0)), 0, 1);
-      return { p, u };
-    }
-  }
-  return { p: 1, u: reverse ? u0 : u1 };
-}
-
-export function memberSToP(s, totalM, corridorDir) {
-  if (!(totalM > 1e-6)) return 0;
-  const cs = clamp(s, 0, totalM);
-  return corridorDir === 'reverse' ? (totalM - cs) / totalM : cs / totalM;
-}
-
-export function passDirOnCorridor(pass, member, corridorDir) {
-  if (!pass) return corridorDir;
-  if (pass.direction === 'stationary') return corridorDir;
-  return ((pass.direction === 'forward') !== Boolean(member?.reversed)) ? 'forward' : 'reverse';
-}
-
-function corridorKnotsToTimeAndU(clip, cp) {
-  const { knots, p0, p1, pass } = clip;
-  const tStart = Number.isFinite(pass.t_start) ? pass.t_start : 0;
-  const tEnd = Number.isFinite(pass.t_end) ? Math.max(tStart, pass.t_end) : tStart;
-  const c = clamp(cp, p0, p1);
-  if (!knots?.length) return { t_sec: tStart, u: clamp(pass.u0 ?? 0, 0, 1), cp: c };
-  if (c <= knots[0].cp + 1e-7) return { t_sec: knots[0].t, u: knots[0].u, cp: c };
-  const last = knots.at(-1);
-  if (c >= last.cp - 1e-7) return { t_sec: last.t, u: last.u, cp: c };
-  for (let i = 0; i < knots.length - 1; i++) {
-    const a = knots[i], b = knots[i + 1];
-    if (c <= b.cp + 1e-7 || i === knots.length - 2) {
-      const dcp = b.cp - a.cp;
-      const f = dcp > 1e-7 ? clamp((c - a.cp) / dcp, 0, 1) : 0;
-      const t_sec = clamp(a.t + f * (b.t - a.t), tStart, tEnd);
-      const u = clamp(a.u + f * (b.u - a.u), pass.u0 ?? 0, pass.u1 ?? 1);
-      return { t_sec, u, cp: c };
-    }
-  }
-  return { t_sec: last.t, u: last.u, cp: c };
-}
-
-function corridorTimeToCpAndU(clip, tSec) {
-  const { knots, p0, p1, pass } = clip;
-  const tStart = Number.isFinite(pass.t_start) ? pass.t_start : 0;
-  const tEnd = Number.isFinite(pass.t_end) ? Math.max(tStart, pass.t_end) : tStart;
-  const t = clamp(tSec, tStart, tEnd);
-  if (!knots?.length) return { cp: p0, u: clamp(pass.u0 ?? 0, 0, 1), t_sec: t };
-  if (t <= knots[0].t + 1e-7) return { cp: knots[0].cp, u: knots[0].u, t_sec: t };
-  const last = knots.at(-1);
-  if (t >= last.t - 1e-7) return { cp: last.cp, u: last.u, t_sec: t };
-  for (let i = 0; i < knots.length - 1; i++) {
-    const a = knots[i], b = knots[i + 1];
-    if (t <= b.t + 1e-7 || i === knots.length - 2) {
-      const dt = b.t - a.t;
-      const f = dt > 1e-7 ? clamp((t - a.t) / dt, 0, 1) : 0;
-      const cp = clamp(a.cp + f * (b.cp - a.cp), p0, p1);
-      const u = clamp(a.u + f * (b.u - a.u), pass.u0 ?? 0, pass.u1 ?? 1);
-      return { cp, u, t_sec: t };
-    }
-  }
-  return { cp: last.cp, u: last.u, t_sec: t };
-}
-
-export function buildCorridorTimeline(corridor, corridorDir, {
-  roadsByKey, passesForRoad, routesById, timeMode = 'day', arcsByKey = null,
-}) {
-  const dir = corridorDir === 'reverse' ? 'reverse' : 'forward';
-  const spine = Array.isArray(corridor?.spine_xy) ? corridor.spine_xy : [];
-  const spineArcs = polylineArcs(spine);
-  const totalM = Math.max(0, Number(corridor?.total_m) || spineArcs.totalLen || 0);
-  const clips = [];
-
-  for (const member of corridor?.members || []) {
-    const road = roadsByKey?.get ? roadsByKey.get(member.segment_key) : roadsByKey?.[member.segment_key];
-    if (!road) continue;
-    const memberSpanM = Number(member.s1_m) - Number(member.s0_m);
-    if (!(memberSpanM > 0.25) || !(totalM > 0.25)) continue;
-    const arcs = (arcsByKey?.get ? arcsByKey.get(member.segment_key) : null) || polylineArcs(road.xy);
-    const passes = passesForRoad(road, timeMode) || [];
-    const sOfU = u => member.reversed
-      ? member.s1_m - clamp(u, 0, 1) * memberSpanM
-      : member.s0_m + clamp(u, 0, 1) * memberSpanM;
-
-    for (const pass of passes) {
-      if (passDirOnCorridor(pass, member, dir) !== dir) continue;
-      const u0 = Number.isFinite(pass.u0) ? clamp(pass.u0, 0, 1) : 0;
-      const u1 = Number.isFinite(pass.u1) ? clamp(pass.u1, u0, 1) : 1;
-      if (u1 - u0 <= 1e-5) continue;
-
-      const sU0 = sOfU(u0);
-      const sU1 = sOfU(u1);
-      const sLo = clamp(Math.min(sU0, sU1), 0, totalM);
-      const sHi = clamp(Math.max(sU0, sU1), sLo, totalM);
-      if (sHi - sLo <= 0.25) continue;
-
-      const pA = memberSToP(sLo, totalM, dir);
-      const pB = memberSToP(sHi, totalM, dir);
-      const p0 = Math.min(pA, pB);
-      const p1 = Math.max(pA, pB);
-      if (p1 - p0 <= 1e-5) continue;
-
-      const route = routesById?.get ? (routesById.get(pass.video_id) || null) : null;
-      const baseKnots = buildPassKnots(road, pass, route, arcs);
-      if (!baseKnots?.length) continue;
-
-      const tStart = Number.isFinite(pass.t_start) ? pass.t_start : 0;
-      const tEnd = Number.isFinite(pass.t_end) ? Math.max(tStart, pass.t_end) : tStart;
-      const firstRawCp = memberSToP(sOfU(baseKnots[0].u), totalM, dir);
-      const lastRawCp = memberSToP(sOfU(baseKnots.at(-1).u), totalM, dir);
-      const flipStationary = pass.direction === 'stationary' && lastRawCp < firstRawCp - 1e-5;
-      const dtTotal = Math.max(1e-6, tEnd - tStart);
-
-      let bestCp = p0;
-      let bestT = tStart;
-      const cKnots = baseKnots.map((k, idx) => {
-        const t = Math.max(bestT, clamp(k.t, tStart, tEnd));
-        bestT = t;
-        let rawCp;
-        let u = clamp(k.u, u0, u1);
-        if (flipStationary) {
-          const frac = idx === 0 ? 0 : (idx === baseKnots.length - 1 ? 1 : clamp((t - tStart) / dtTotal, 0, 1));
-          rawCp = p0 + frac * (p1 - p0);
-          const s = dir === 'reverse' ? totalM - rawCp * totalM : rawCp * totalM;
-          u = clamp(member.reversed ? (member.s1_m - s) / memberSpanM : (s - member.s0_m) / memberSpanM, u0, u1);
-        } else {
-          rawCp = clamp(memberSToP(sOfU(u), totalM, dir), p0, p1);
-        }
-        bestCp = Math.max(bestCp, rawCp);
-        const s = dir === 'reverse' ? totalM - bestCp * totalM : bestCp * totalM;
-        return { t, u, s, cp: bestCp };
-      });
-      cKnots[0].cp = p0;
-      cKnots[0].s = dir === 'reverse' ? totalM - p0 * totalM : p0 * totalM;
-      cKnots.at(-1).cp = p1;
-      cKnots.at(-1).s = dir === 'reverse' ? totalM - p1 * totalM : p1 * totalM;
-
-      const effectiveDir = pass.direction === 'stationary'
-        ? ((Boolean(member.reversed) !== (dir === 'reverse')) ? 'reverse' : 'forward')
-        : pass.direction;
-
-      clips.push({
-        clip_id: `${member.segment_key}|${pass.pass_id}`,
-        member,
-        road,
-        arcs,
-        pass,
-        route,
-        knots: cKnots,
-        p0,
-        p1,
-        sLo,
-        sHi,
-        rating: pass.rating || 'fair',
-        ratingRank: RATING_RANK[pass.rating] ?? 4,
-        time_of_day: pass.time_of_day || 'day',
-        dual_lane: Boolean(member.dual_lane),
-        effectiveDir,
-      });
-    }
-  }
-
-  clips.sort((a, b) =>
-    a.p0 - b.p0 ||
-    a.ratingRank - b.ratingRank ||
-    (a.pass.video_id < b.pass.video_id ? -1 : a.pass.video_id > b.pass.video_id ? 1 : a.pass.seg_idx - b.pass.seg_idx)
-  );
-
-  // Build exact non-overlapping [0, 1] timeline segments.
-  const rawPts = [0, 1];
-  for (const clip of clips) rawPts.push(clip.p0, clip.p1);
-  rawPts.sort((a, b) => a - b);
-  const pts = [];
-  for (const p of rawPts) {
-    if (!pts.length || p - pts.at(-1) > 1e-5) pts.push(clamp(p, 0, 1));
-  }
-  if (pts.length === 1) pts.push(1);
-
-  const segments = [];
-  let prevClipId = null;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i], b = pts[i + 1];
-    if (b - a <= 1e-5) continue;
-    const mid = 0.5 * (a + b);
-    const covering = clips.filter(c => c.p0 - 1e-6 <= mid && mid <= c.p1 + 1e-6);
-    if (!covering.length) {
-      prevClipId = null;
-      const prev = segments.at(-1);
-      if (prev && !prev.covered) {
-        prev.p1 = b;
-      } else {
-        segments.push({ p0: a, p1: b, covered: false, clip: null, alternatives: [] });
-      }
-      continue;
-    }
-    covering.sort((x, y) => {
-      if (x.ratingRank !== y.ratingRank) return x.ratingRank - y.ratingRank;
-      const xSamePrev = x.clip_id === prevClipId ? 0 : 1;
-      const ySamePrev = y.clip_id === prevClipId ? 0 : 1;
-      if (xSamePrev !== ySamePrev) return xSamePrev - ySamePrev;
-      const xNight = x.time_of_day === 'night' ? 1 : 0;
-      const yNight = y.time_of_day === 'night' ? 1 : 0;
-      if (xNight !== yNight) return xNight - yNight;
-      if (x.pass.video_id !== y.pass.video_id) return x.pass.video_id < y.pass.video_id ? -1 : 1;
-      return x.pass.seg_idx - y.pass.seg_idx;
-    });
-    const best = covering[0];
-    prevClipId = best.clip_id;
-    const prev = segments.at(-1);
-    if (prev && prev.covered && prev.clip.clip_id === best.clip_id &&
-        prev.alternatives.length === covering.length &&
-        prev.alternatives.every((it, idx) => it.clip_id === covering[idx].clip_id)) {
-      prev.p1 = b;
-    } else {
-      segments.push({ p0: a, p1: b, covered: true, clip: best, alternatives: covering });
-    }
-  }
-
-  let coveredRatio = 0;
-  for (const s of segments) {
-    if (s.covered) coveredRatio += (s.p1 - s.p0);
-  }
-  const coveredM = totalM * clamp(coveredRatio, 0, 1);
-
-  return {
-    corridor,
-    dir,
-    spine,
-    spineArcs,
-    totalM,
-    clips,
-    segments,
-    coveredRatio: clamp(coveredRatio, 0, 1),
-    coveredM,
+function nearestTrackPoint(route, xy) {
+  if (!isFinitePoint(xy) || !Array.isArray(route?.track) || !route.track.length) return null;
+  const track = route.track, blocked = blockedTrackEdges(route);
+  let best = null;
+  const offer = (t, point) => {
+    if (!isFinitePoint(point)) return;
+    const metres = distance(xy, point);
+    if (!best || metres < best.metres) best = { t_sec: t, metres };
   };
+  for (let index = 0; index < track.length; index++) {
+    const point = track[index];
+    if (!isFinitePoint(point?.xy)) continue;
+    offer(Number(point.t_sec) || 0, point.xy);
+    if (Number.isFinite(point.t_end_sec)) offer(point.t_end_sec, point.xy);
+    const next = track[index + 1];
+    if (!next || blocked.has(index + 1) || !isFinitePoint(next.xy)) continue;
+    const a = point.xy, b = next.xy, dx = b[0] - a[0], dy = b[1] - a[1];
+    const denom = dx * dx + dy * dy;
+    const fraction = denom ? clamp(((xy[0] - a[0]) * dx + (xy[1] - a[1]) * dy) / denom, 0, 1) : 0;
+    const projected = [a[0] + fraction * dx, a[1] + fraction * dy];
+    const moveStart = Number.isFinite(point.t_end_sec) ? point.t_end_sec : point.t_sec;
+    offer(moveStart + fraction * (next.t_sec - moveStart), projected);
+  }
+  return best;
 }
 
-export function corridorEndpoints(corridor, corridorDir, timeline) {
-  const spine = timeline?.spine || corridor?.spine_xy || [];
-  const totalM = timeline?.totalM || Number(corridor?.total_m) || 0;
-  let fallStart = '起点', fallEnd = '终点';
-  if (spine.length >= 2) {
-    const a = spine[0], b = spine.at(-1);
-    const dx = b[0] - a[0], dy = b[1] - a[1];
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      [fallStart, fallEnd] = dx >= 0 ? ['西端起点', '东端终点'] : ['东端起点', '西端终点'];
-    } else {
-      [fallStart, fallEnd] = dy >= 0 ? ['南端起点', '北端终点'] : ['北端起点', '南端终点'];
-    }
-    if (corridorDir === 'reverse') [fallStart, fallEnd] = [fallEnd.replace('终点', '起点'), fallStart.replace('起点', '终点')];
-  }
-  const nearJunctionLabel = targetS => {
-    const threshold = Math.max(45, totalM * 0.08);
-    let best = null, bestD = threshold + 1;
-    for (const j of corridor?.junctions || []) {
-      const d = Math.abs(Number(j.s_m) - targetS);
-      if (d > threshold) continue;
-      const bonus = j.target_kind === 'main' ? 0 : 120;
-      if (d + bonus < bestD) {
-        bestD = d + bonus;
-        best = j;
-      }
-    }
-    if (!best?.target_name) return '';
-    return best.target_name.replace(/（.*?）/g, '').slice(0, 14) + '口';
-  };
-  const sStart = corridorDir === 'reverse' ? totalM : 0;
-  const sEnd = corridorDir === 'reverse' ? 0 : totalM;
-  const firstClip = timeline?.clips?.find(c => c.p0 <= 0.05);
-  const lastClip = timeline?.clips ? [...timeline.clips].reverse().find(c => c.p1 >= 0.95) : null;
-  const startLabel = firstClip?.pass?.label
-    ? parseEndpoints(firstClip.pass.label, fallStart, fallEnd)[0]
-    : (nearJunctionLabel(sStart) || fallStart);
-  const endLabel = lastClip?.pass?.label
-    ? parseEndpoints(lastClip.pass.label, fallStart, fallEnd)[1]
-    : (nearJunctionLabel(sEnd) || fallEnd);
-  return [startLabel, endLabel];
+function validWorldPoint(value) {
+  if (isFinitePoint(value)) return [value[0], value[1]];
+  return value && Number.isFinite(value.x) && Number.isFinite(value.y) ? [value.x, value.y] : null;
+}
+function timeRank(route, mode) {
+  return mode === 'all' || (route?.segments || []).some(segment => segTimeOfDay(segment) === mode) ? 0 : 1;
 }
 
-export function buildJunctionClusters(corridor, corridorDir, corridorsById, hasCoverageFn) {
-  const totalM = Math.max(0, Number(corridor?.total_m) || 0);
-  if (!(totalM > 0.25)) return [];
-  const candidates = [];
-  for (const j of corridor?.junctions || []) {
-    if (!j?.target_corridor_id || j.target_corridor_id === corridor.corridor_id) continue;
-    const targetCorr = corridorsById?.get ? corridorsById.get(j.target_corridor_id) : null;
-    if (!targetCorr) continue;
-    const hasFootage = Boolean(hasCoverageFn ? hasCoverageFn(targetCorr) : false);
-    const isMain = j.target_kind === 'main' || targetCorr.kind === 'main';
-    if (!isMain && !hasFootage) continue;
-    const p = memberSToP(Number(j.s_m) || 0, totalM, corridorDir);
-    candidates.push({
-      s_m: Number(j.s_m) || 0,
-      p,
-      xy: j.xy,
-      target_corridor_id: targetCorr.corridor_id,
-      target_name: targetCorr.name || j.target_name,
-      target_kind: isMain ? 'main' : 'branch',
-      hasFootage,
-    });
-  }
-  candidates.sort((a, b) =>
-    a.p - b.p ||
-    (a.target_kind === 'main' ? 0 : 1) - (b.target_kind === 'main' ? 0 : 1) ||
-    Number(b.hasFootage) - Number(a.hasFootage) ||
-    a.target_name.localeCompare(b.target_name, 'zh-CN')
-  );
-
-  const clusters = [];
-  for (const item of candidates) {
-    const prev = clusters.at(-1);
-    if (prev && Math.abs(item.p - prev.anchorP) < JUNC_CLUSTER_DP) {
-      if (!prev.items.some(x => x.target_corridor_id === item.target_corridor_id)) {
-        prev.items.push(item);
-      }
-      if (item.target_kind === 'main' && !prev.hasMain) {
-        prev.p = item.p;
-      }
-      prev.hasMain = prev.hasMain || item.target_kind === 'main';
-      prev.hasFootage = prev.hasFootage || item.hasFootage;
-    } else {
-      clusters.push({
-        anchorP: item.p,
-        p: item.p,
-        items: [item],
-        hasMain: item.target_kind === 'main',
-        hasFootage: item.hasFootage,
-      });
+function routeTrackForMap(route) {
+  const track = Array.isArray(route?.track) ? route.track : [];
+  const blocked = blockedTrackEdges(route);
+  const chunks = [];
+  let points = [], chunkLength = 0, totalLength = 0;
+  const finish = () => { if (points.length > 1) chunks.push({ points, length: chunkLength }); points = []; chunkLength = 0; };
+  for (let index = 0; index < track.length; index++) {
+    const current = track[index];
+    if (!isFinitePoint(current?.xy)) continue;
+    if (!points.length) points.push(current.xy);
+    else if (blocked.has(index)) { finish(); points.push(current.xy); }
+    else {
+      points.push(current.xy);
+      const span = distance(track[index - 1].xy, current.xy);
+      chunkLength += span;
+      totalLength += span;
     }
   }
-  for (const cl of clusters) {
-    cl.items.sort((a, b) =>
-      (a.target_kind === 'main' ? 0 : 1) - (b.target_kind === 'main' ? 0 : 1) ||
-      Number(b.hasFootage) - Number(a.hasFootage) ||
-      a.target_name.localeCompare(b.target_name, 'zh-CN')
-    );
+  finish();
+  chunks.sort((a, b) => b.length - a.length);
+  const chosen = chunks[0];
+  if (!chosen) return null;
+  const path = new Path2D();
+  path.moveTo(chosen.points[0][0], chosen.points[0][1]);
+  for (let index = 1; index < chosen.points.length; index++) path.lineTo(chosen.points[index][0], chosen.points[index][1]);
+  const box = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const point of chosen.points) {
+    box[0] = Math.min(box[0], point[0]); box[1] = Math.min(box[1], point[1]);
+    box[2] = Math.max(box[2], point[0]); box[3] = Math.max(box[3], point[1]);
   }
-  return clusters;
+  return { route, path, points: chosen.points, box, length: totalLength, shortLabel: route.title || '实拍路线', rating: route.overall_rating };
 }
 
-function segmentGradientCss(segments, isNight) {
-  const green = isNight ? '#10b981' : '#16a34a';
-  const gray = isNight ? '#334155' : '#cbd5e1';
-  if (!segments?.length) return gray;
-  const stops = [];
-  for (const s of segments) {
-    const color = s.covered ? green : gray;
-    stops.push(`${color} ${(s.p0 * 100).toFixed(3)}%`, `${color} ${(s.p1 * 100).toFixed(3)}%`);
-  }
-  return `linear-gradient(to right, ${stops.join(', ')})`;
+function buildPassList(route) {
+  return (Array.isArray(route?.passes) ? route.passes : [])
+    .filter(pass => Number.isFinite(pass?.t_start) && Number.isFinite(pass?.t_end))
+    .slice().sort((a, b) => a.t_start - b.t_start || a.t_end - b.t_end || (a.pass_idx ?? 0) - (b.pass_idx ?? 0));
 }
-
-// Keep exported for backwards compatibility with any external callers.
-export function roadPoseAt(road, u, pass = null, route = null, span = null) {
-  const segment = route?.segments[pass?.seg_idx];
-  const arcs = polylineArcs(road.xy);
-  const camera = roadCamera(road, u, pass?.direction || segment?.road?.direction, arcs);
-  if (!camera) return null;
-  const anchors = segment?.anchors;
-  if (!anchors?.length) return { ...camera, t_sec: null };
-  if (anchors.length === 1) return { ...camera, t_sec: anchors[0].t_sec };
-  const projected = anchors.map(a => projectToPolyline(a.xy, road.xy, arcs.cum, arcs.totalLen));
-  const picked = pass?.spans?.indexOf(span) ?? -1;
-  let best = Infinity, t_sec = anchors[0].t_sec;
-  for (let i = 0; i < anchors.length - 1; i++) {
-    if (picked >= 0 && i !== picked) continue;
-    const a = projected[i], b = projected[i + 1];
-    const f = Math.abs(b - a) > 1e-9 ? clamp((u - a) / (b - a), 0, 1) : 0;
-    const distance = Math.abs(u - (a + (b - a) * f));
-    if (distance >= best) continue;
-    best = distance;
-    t_sec = anchors[i].t_sec + f * (anchors[i + 1].t_sec - anchors[i].t_sec);
-  }
-  return { ...camera, t_sec };
+function passAtTime(passes, tSec) {
+  if (!passes.length) return null;
+  const match = passes.find(pass => pass.t_start <= tSec && tSec <= pass.t_end);
+  if (match) return match;
+  return passes.reduce((best, pass) => {
+    const gap = tSec < pass.t_start ? pass.t_start - tSec : tSec - pass.t_end;
+    return !best || gap < best.gap ? { pass, gap } : best;
+  }, null)?.pass || null;
 }
+function segmentAtTime(route, tSec) {
+  const segments = Array.isArray(route?.segments) ? route.segments : [];
+  const match = segments.find(segment => segment.t_start <= tSec && tSec <= segment.t_end);
+  if (match) return match;
+  return segments.reduce((best, segment) => {
+    const gap = tSec < segment.t_start ? segment.t_start - tSec : tSec - segment.t_end;
+    return !best || gap < best.gap ? { segment, gap } : best;
+  }, null)?.segment || null;
+}
+function nearestAnchor(route, tSec) {
+  let picked = null, best = Infinity;
+  for (const point of route?.track || []) {
+    if (!Number.isFinite(point?.t_sec)) continue;
+    const held = tSec >= point.t_sec && tSec <= (point.t_end_sec ?? point.t_sec);
+    const gap = held ? 0 : Math.abs(tSec - point.t_sec);
+    if (gap < best) { best = gap; picked = point; }
+  }
+  return picked;
+}
+function formatClock(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0');
+}
+function qualityLabel(segment) {
+  if (!segment) return '未分类';
+  const rating = RATING_LABEL[segment.rating] || '未评级';
+  const quality = ({ day_clear: '白天清晰', night: '夜景', backlight_shaky: '逆光或晃动', needs_reshoot: '待补拍' })[segment.quality] || segment.quality || '';
+  return [quality, rating].filter(Boolean).join(' · ');
+}
+function pathPose(_target, progress, _pass = null, route = null) {
+  return route ? sampleTrackPose(route, clamp(Number(progress) || 0, 0, 1) * durationOf(route)) : null;
+}
+export const roadPoseAt = pathPose;
 
 export function engineUrl({ x, y, yaw_deg }, hour) {
-  return `/_local/engine/index.html?embed=streetview#here_${Math.round(x * 10)}_${Math.round(y * 10)}_${compass(yaw_deg)}_1_${hour * 60}`;
+  return '/_local/engine/index.html?embed=streetview#here_' + Math.round(x * 10) + '_' + Math.round(y * 10) +
+    '_' + compass(yaw_deg) + '_1_' + hour * 60;
 }
 
 export class StreetviewWorkbench {
-  constructor({ map, routesById, local, compare, notify, onBeforeOpen, onClose }) {
-    Object.assign(this, { map, routesById, local, compare, notify, onBeforeOpen, onClose });
+  constructor({ map, routesById, local, compare, notify, onBeforeOpen, onTimeChange, onClose } = {}) {
+    Object.assign(this, { map, routesById, local, compare, notify, onBeforeOpen, onTimeChange, onClose });
     this.workspace = $('workspace');
     this.dock = $('streetview-dock');
     this.frame = $('sv-engine');
@@ -608,17 +259,15 @@ export class StreetviewWorkbench {
     this.bootStarting = false;
     this.target = null;
     this.pose = null;
-    this.modeButtons = this.dock.querySelectorAll('[data-sv-mode]');
+    this.modeButtons = this.dock?.querySelectorAll('[data-sv-mode]') || [];
     this.packs = new Map();
-    this.activeJuncMenu = null;
+    this.mapFocus = null;
+    this.viewAdjustment = { yaw_deg: 0, pitch_deg: 0 };
 
     $('sv-close').onclick = () => this.close();
     $('sv-fullscreen').onclick = () => this.layout(this.fullscreen ? 'split' : 'fullscreen');
-    $('sv-mount').onclick = () => local.choose();
-    $('sv-boot-dismiss').onclick = () => {
-      this.bootDismissed = true;
-      this.hideBootOverlay();
-    };
+    $('sv-mount').onclick = () => this.local?.choose?.();
+    $('sv-boot-dismiss').onclick = () => { this.bootDismissed = true; this.hideBootOverlay(); };
     $('sv-follow').onclick = () => {
       this.follow = !this.follow;
       $('sv-follow').setAttribute('aria-pressed', String(this.follow));
@@ -628,384 +277,161 @@ export class StreetviewWorkbench {
     $('sv-render-cancel').onclick = () => this.returnToLive3D();
     $('sv-free').onclick = () => this.releaseVram();
     $('sv-pack').onclick = () => this.openPack();
-    $('sv-walk').onclick = () => this.walking ? this.stopWalking() : this.startWalking();
+    $('sv-walk').onclick = () => this.walking ? this.stopWalking(false) : this.startWalking();
     for (const button of this.modeButtons) button.onclick = () => this.setMode(button.dataset.svMode);
-    $('sv-wipe').oninput = e => $('sv-layers').style.setProperty('--wipe', e.target.value + '%');
-
-    this.scrub.addEventListener('pointerdown', () => {
-      this.scrubbing = true;
-      this.hideJuncMenu();
-    });
+    $('sv-wipe').oninput = event => $('sv-layers').style.setProperty('--wipe', event.target.value + '%');
+    this.scrub.addEventListener('pointerdown', () => { this.scrubbing = true; });
     this.scrub.addEventListener('pointerup', () => { this.scrubbing = false; });
     this.scrub.addEventListener('pointercancel', () => { this.scrubbing = false; });
     this.scrub.addEventListener('input', () => {
       if (!this.target) return;
       this.stopWalking(false);
       this.returnToLive3D(true, false);
-      this.hideJuncMenu();
-      this.seekDistance(Number(this.scrub.value), true, false);
+      this.seekTime(Number(this.scrub.value), true, false);
     });
     this.scrub.addEventListener('change', () => {
       this.scrubbing = false;
-      if (!this.target) return;
-      this.seekDistance(Number(this.scrub.value), true, false);
+      if (this.target) this.seekTime(Number(this.scrub.value), true, false);
     });
-
-    document.addEventListener('pointerdown', e => {
-      if (!$('sv-junc-menu').hidden && !$('sv-junc-menu').contains(e.target) &&
-          !e.target.closest?.('.sv-junc-dot')) {
-        this.hideJuncMenu();
-      }
-    });
-    window.addEventListener('message', e => this.onMessage(e));
+    window.addEventListener('message', event => this.onMessage(event));
     window.addEventListener('pagehide', () => this.close());
-    document.addEventListener('keydown', e => {
-      if (!this.open || e.defaultPrevented || e.key !== 'Escape' || !$('lightbox').hidden) return;
-      if (!$('sv-junc-menu').hidden) {
-        e.preventDefault();
-        this.hideJuncMenu();
-        return;
-      }
+    document.addEventListener('keydown', event => {
+      if (!this.open || event.defaultPrevented || event.key !== 'Escape' || !$('lightbox').hidden) return;
       if (!$('results').hidden || !$('more-panel').hidden) return;
-      if (e.target.matches?.('input:not([type="range"]), select, textarea')) return;
+      if (event.target.matches?.('input:not([type="range"]), select, textarea')) return;
       if (this.fullscreen) this.layout('split');
       else this.close();
     });
   }
 
   get timeOfDay() {
-    if (!this.target) return this.map.timeMode === 'night' ? 'night' : 'day';
-    return this.map.timeMode === 'all' ? (this.target.time_of_day || 'day') : this.map.timeMode;
+    if (!this.target) return this.map?.timeMode === 'night' ? 'night' : 'day';
+    const segment = segmentAtTime(this.target.route, this.target.tSec);
+    if (this.map?.timeMode === 'all') return segment?.time_of_day || this.target.route.time_of_day || 'day';
+    return this.map?.timeMode || segment?.time_of_day || 'day';
   }
-
   get hour() { return this.timeOfDay === 'night' ? 20 : 14; }
+  routeById(id) { return this.routesById instanceof Map ? this.routesById.get(id) || null : this.routesById?.[id] || null; }
 
-  showBootOverlay(pct = 5, text = '正在启动 3D 校园引擎…') {
-    if (this.ready || this.bootDismissed) return;
-    $('sv-boot-overlay').hidden = false;
-    this.updateBootOverlay(pct, text);
+  getCurrentState() {
+    const route = this.target?.route;
+    const pass = route ? passAtTime(this.target.passes, this.target.tSec) : null;
+    return { open: Boolean(this.open), videoId: this.open && route ? route.video_id : null,
+      tSec: this.open && this.target ? this.target.tSec : null, passIdx: this.open && pass ? pass.pass_idx : null };
   }
 
-  updateBootOverlay(pct, text) {
-    if (Number.isFinite(Number(pct))) {
-      const nextPct = clamp(Math.round(Number(pct)), 0, 100);
-      this.bootPct = Math.max(this.bootPct, nextPct);
+  setViewAdjustment({ yaw_deg = 0, pitch_deg = 0 } = {}) {
+    this.viewAdjustment = { yaw_deg: Number.isFinite(yaw_deg) ? yaw_deg : 0,
+      pitch_deg: Number.isFinite(pitch_deg) ? pitch_deg : 0 };
+    if (this.target) this.updateAtTime(this.target.tSec, true);
+  }
+
+  findVideoAtPoint(point) {
+    const routes = this.routesById instanceof Map ? [...this.routesById.values()] : Object.values(this.routesById || {});
+    let best = null;
+    for (const route of routes) {
+      const match = nearestTrackPoint(route, point);
+      if (!match) continue;
+      const rank = timeRank(route, this.map?.timeMode);
+      if (!best || rank < best.rank || (rank === best.rank && match.metres < best.metres)) {
+        best = { route, tSec: match.t_sec, metres: match.metres, rank };
+      }
     }
-    $('sv-boot-fill').style.width = `${this.bootPct}%`;
-    $('sv-boot-pct').textContent = `${this.bootPct}%`;
-    if (typeof text === 'string' && text.trim()) {
-      const clean = text.trim();
-      $('sv-boot-text').textContent = clean;
-      if (this.bootDismissed && !this.ready && !this.cycles) this.modelStatus(clean);
+    return best;
+  }
+
+  findReferenceCandidate(refs, point, hintTime = null) {
+    let best = null;
+    const seen = new Set();
+    for (const ref of refs) {
+      const route = this.routeById(ref?.video_id);
+      if (!route?.track?.length) continue;
+      const key = route.video_id + '|' + String(ref.pass_idx ?? ref.seg_idx ?? '') + '|' + String(ref.t_start ?? '');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const start = Number.isFinite(ref.t_start) ? ref.t_start : 0;
+      const end = Number.isFinite(ref.t_end) ? Math.max(start, ref.t_end) : start;
+      const times = [start, end, (start + end) / 2];
+      if (Number.isFinite(hintTime)) times.push(clamp(hintTime, start, end));
+      let picked = null;
+      for (const time of times) {
+        const pose = sampleTrackPose(route, time);
+        if (!pose) continue;
+        const metres = isFinitePoint(point) ? distance(point, pose.xy) : 0;
+        if (!picked || metres < picked.metres) picked = { tSec: time, metres };
+      }
+      if (!picked) continue;
+      const score = picked.metres + timeRank(route, this.map?.timeMode) * 2 + (RATING_RANK[ref.rating] ?? 5) * 0.3;
+      if (!best || score < best.score) best = { route, tSec: picked.tSec, score, ref };
     }
+    return best;
   }
 
-  hideBootOverlay() {
-    $('sv-boot-overlay').hidden = true;
-  }
-
-  corridorHasCoverage(corridor, timeMode = this.map.timeMode) {
-    for (const m of corridor?.members || []) {
-      const road = this.map.byKey.get(m.segment_key);
-      if (!road) continue;
-      if (this.map.getRoadModeData(road, timeMode).passes.length > 0) return true;
+  open(target, hitInfo = null, worldPoint = null) {
+    if (target?.video_id) {
+      const explicit = Number.isFinite(hitInfo) ? hitInfo :
+        Number.isFinite(hitInfo?.tSec) ? hitInfo.tSec : Number.isFinite(hitInfo?.t_sec) ? hitInfo.t_sec : undefined;
+      return this.openVideo(target.video_id, explicit, { play: Boolean(hitInfo?.play),
+        passIdx: hitInfo?.passIdx, worldPoint });
     }
-    return false;
-  }
-
-  buildCorridorTimelines(corridor, timeMode = this.map.timeMode) {
-    const arcsByKey = new Map();
-    for (const m of corridor.members || []) {
-      const meta = this.map.paths.get(this.map.byKey.get(m.segment_key));
-      if (meta) arcsByKey.set(m.segment_key, { cum: meta.cum, totalLen: meta.totalLen });
+    const point = validWorldPoint(worldPoint) || validWorldPoint(hitInfo?.xy) || validWorldPoint(target?.center) ||
+      validWorldPoint(target?.xy?.[0]) || [Number(this.map?.x) || 0, Number(this.map?.y) || 0];
+    const bundle = this.map?.bundle || {};
+    const refs = [];
+    const key = typeof target?.segment_key === 'string' ? target.segment_key : null;
+    const osmId = target?.osm_id == null ? null : String(target.osm_id);
+    if (key) refs.push(...(bundle.road_coverage_by_segment?.[key]?.route_refs || []));
+    if (osmId) refs.push(...(bundle.road_coverage?.[osmId]?.route_refs || []));
+    const buildingIds = [...(Array.isArray(target?.building_ids) ? target.building_ids : []),
+      target?.building_id, target?.exterior_id, target?.id, target?.poly_id].filter(id => id != null);
+    for (const id of buildingIds) refs.push(...(bundle.building_coverage?.[String(id)]?.route_refs || []));
+    for (const route of bundle.routes || []) {
+      for (const ref of route.matched_roads || []) {
+        if ((key && ref.segment_key === key) || (osmId && String(ref.osm_id) === osmId)) refs.push(ref);
+      }
     }
-    const ctx = {
-      roadsByKey: this.map.byKey,
-      passesForRoad: (road, mode) => this.map.getRoadModeData(road, mode).passes,
-      routesById: this.routesById,
-      timeMode,
-      arcsByKey,
-    };
-    return {
-      forward: buildCorridorTimeline(corridor, 'forward', ctx),
-      reverse: buildCorridorTimeline(corridor, 'reverse', ctx),
-    };
-  }
-
-  clipAtProgress(timeline, p, preferredClipId = null) {
-    const segs = timeline?.segments || [];
-    if (!segs.length) return { seg: null, clip: null, alternatives: [] };
-    const cp = clamp(p, 0, 1);
-    const seg = segs.find(s => cp >= s.p0 - 1e-6 && (cp < s.p1 - 1e-6 || (cp >= 1 - 1e-6 && s.p1 >= 1 - 1e-6)))
-      || segs.at(-1);
-    if (!seg?.covered) return { seg, clip: null, alternatives: [] };
-    const preferred = preferredClipId ? seg.alternatives.find(c => c.clip_id === preferredClipId) : null;
-    return { seg, clip: preferred || seg.clip, alternatives: seg.alternatives };
-  }
-
-  buildCorridorTarget(corridor, opts = {}) {
-    const timelines = this.buildCorridorTimelines(corridor, this.map.timeMode);
-    const totalM = timelines.forward.totalM;
-    let dir = opts.dir === 'reverse' ? 'reverse' : (opts.dir === 'forward' ? 'forward' : null);
-
-    // Choose the direction with best coverage when caller didn't force one.
-    if (!dir) {
-      if (timelines.forward.coveredRatio > 0 && timelines.reverse.coveredRatio <= 0) dir = 'forward';
-      else if (timelines.reverse.coveredRatio > 0 && timelines.forward.coveredRatio <= 0) dir = 'reverse';
-      else if (timelines.reverse.coveredRatio > timelines.forward.coveredRatio + 0.05) dir = 'reverse';
-      else dir = 'forward';
+    let candidate = null;
+    const pass = hitInfo?.pass;
+    if (pass?.video_id) {
+      const route = this.routeById(pass.video_id);
+      if (route) {
+        let tSec = Number.isFinite(pass.t_start) ? pass.t_start : 0;
+        if (Number.isFinite(hitInfo?.u) && Number.isFinite(pass.u0) && Number.isFinite(pass.u1)) {
+          const fraction = pass.u1 > pass.u0 ? clamp((hitInfo.u - pass.u0) / (pass.u1 - pass.u0), 0, 1) : 0;
+          tSec = pass.direction === 'reverse'
+            ? pass.t_end - fraction * (pass.t_end - pass.t_start)
+            : pass.t_start + fraction * (pass.t_end - pass.t_start);
+        }
+        candidate = { route, tSec };
+      }
     }
-
-    let sM = Number.isFinite(opts.s_m) ? clamp(opts.s_m, 0, totalM) : null;
-    if (sM == null) {
-      // Default to start of corridor (0 in forward, totalM in reverse).
-      sM = dir === 'reverse' ? totalM : 0;
-    }
-
-    const timeline = timelines[dir];
-    const p = memberSToP(sM, totalM, dir);
-    const { seg, clip, alternatives } = this.clipAtProgress(timeline, p, opts.preferredClipId);
-    const [startLabel, endLabel] = corridorEndpoints(corridor, dir, timeline);
-
-    let t_sec = null, u = 0, cam = null;
-    if (clip) {
-      const mapped = corridorKnotsToTimeAndU(clip, p);
-      t_sec = mapped.t_sec;
-      u = mapped.u;
-      cam = roadCamera(clip.road, u, clip.effectiveDir, clip.arcs);
-    }
-    cam ||= corridorSpineCamera(timeline.spine, timeline.spineArcs, totalM, sM, dir)
-      || { x: 0, y: 0, yaw_deg: 90 };
-
-    return {
-      isCorridor: true,
-      isTrack: false,
-      corridor,
-      corridorDir: dir,
-      timelines,
-      timeline,
-      activeSeg: seg,
-      activeClip: clip,
-      alternatives,
-      preferredClipId: clip?.clip_id || opts.preferredClipId || null,
-      road: clip?.road || null,
-      pass: clip?.pass || null,
-      route: clip?.route || null,
-      knots: clip?.knots || null,
-      u,
-      p,
-      progress: p,
-      s_m: sM,
-      totalLen: totalM,
-      coveredM: totalM,
-      distM: p * totalM,
-      t_sec,
-      time_of_day: clip?.time_of_day || (this.map.timeMode === 'night' ? 'night' : 'day'),
-      direction: dir,
-      startLabel,
-      endLabel,
-      label: corridor.name,
-      x: cam.x,
-      y: cam.y,
-      yaw_deg: cam.yaw_deg,
-    };
+    candidate ||= this.findReferenceCandidate(refs, point, pass?.t_start);
+    candidate ||= this.findVideoAtPoint(point);
+    return candidate?.route ? this.openVideo(candidate.route.video_id, candidate.tSec || 0,
+      { passIdx: candidate.ref?.pass_idx }) : false;
   }
-
-  buildTrackTarget(track, worldPoint = null, fallbackU = null) {
-    const { points, cum, totalLen, route, segment, shortLabel, times } = track;
-    const arcs = { cum, totalLen };
-    const u = fallbackU != null
-      ? clamp(fallbackU, 0, 1)
-      : (worldPoint ? projectToPolyline(worldPoint, points, cum, totalLen) : 0.5);
-    const virtualRoad = {
-      segment_key: null,
-      name: shortLabel || '实拍路段',
-      xy: points,
-      length_m: totalLen,
-    };
-    const tStart = Number.isFinite(segment?.t_start) ? segment.t_start : (times[0] ?? 0);
-    const tEnd = Number.isFinite(segment?.t_end) ? Math.max(tStart, segment.t_end) : (times.at(-1) ?? tStart);
-    const anchors = segment?.anchors || [];
-    const startLabel = anchors[0]?.label || '路段起点';
-    const endLabel = anchors.at(-1)?.label || '路段终点';
-    const pass = {
-      pass_id: `${route.video_id}#${segment.seg_idx}`,
-      video_id: route.video_id,
-      seg_idx: segment.seg_idx,
-      direction: 'forward',
-      time_of_day: segTimeOfDay(segment),
-      u0: 0,
-      u1: 1,
-      t_start: tStart,
-      t_end: tEnd,
-      label: `${startLabel} → ${endLabel}`,
-      spans: [],
-    };
-    const knots = buildPassKnots(virtualRoad, pass, route, arcs);
-    const progress = clamp(u, 0, 1);
-    const t_sec = progressToTime(knots, progress, tStart, tEnd);
-    const cam = roadCamera(virtualRoad, u, 'forward', arcs);
-    return {
-      isCorridor: false,
-      isTrack: true,
-      track,
-      road: virtualRoad,
-      arcs,
-      passes: [pass],
-      pass,
-      route,
-      knots,
-      u0: 0,
-      u1: 1,
-      totalLen,
-      coveredM: totalLen,
-      distM: progress * totalLen,
-      progress,
-      p: progress,
-      u,
-      t_sec,
-      time_of_day: pass.time_of_day,
-      direction: 'forward',
-      startLabel,
-      endLabel,
-      label: virtualRoad.name,
-      x: cam?.x ?? points[0][0],
-      y: cam?.y ?? points[0][1],
-      yaw_deg: cam?.yaw_deg ?? 90,
-    };
-  }
-
+  openAt(target, hitInfo = null, worldPoint = null) { return this.open(target, hitInfo, worldPoint); }
+  openRoute(route, tSec = 0, play = false) { return this.openVideo(route?.video_id, tSec, { play }); }
   initialTarget() {
-    const center = [this.map.x, this.map.y];
-    let best = Infinity, nearest = null;
-    for (const corr of this.map.corridors || []) {
-      if (this.map.district && !corr.districts?.includes(this.map.district)) continue;
-      const proj = this.map.projectPointToCorridor(center, corr);
-      const dist = Math.hypot(proj.x - center[0], proj.y - center[1]);
-      const recorded = this.corridorHasCoverage(corr);
-      const isMain = corr.kind === 'main';
-      if (!nearest ||
-          (recorded && !nearest.recorded) ||
-          (recorded === nearest.recorded && isMain && !nearest.isMain) ||
-          (recorded === nearest.recorded && isMain === nearest.isMain && dist < best)) {
-        best = dist;
-        nearest = { corr, s_m: proj.s_m, recorded, isMain };
-      }
-    }
-    if (nearest) return this.buildCorridorTarget(nearest.corr, { s_m: nearest.s_m });
-    return null;
+    const picked = this.findVideoAtPoint([Number(this.map?.x) || 0, Number(this.map?.y) || 0]);
+    return picked ? this.openVideo(picked.route.video_id, picked.tSec) : false;
   }
 
-  openCorridor(corridor, opts = {}) {
-    if (!corridor) return;
-    const target = this.buildCorridorTarget(corridor, opts);
-    if (target) this.goTo(target, Boolean(opts.play), { keepSpotlightFit: Boolean(opts.keepSpotlightFit) });
-  }
-
-  openAt(item, hit, worldPoint) {
-    if (item?.kind === 'route_track') {
-      const track = this.map.offroadTracks.find(t => t.segment === item.segment);
-      if (track) this.goTo(this.buildTrackTarget(track, worldPoint, hit?.u));
-      return;
+  openVideo(videoId, tSec, opts = {}) {
+    const route = this.routeById(videoId);
+    if (!route || !Array.isArray(route.track) || !route.track.length) return false;
+    const passes = buildPassList(route);
+    const hasRequestedSecond = tSec !== undefined && tSec !== null && Number.isFinite(Number(tSec));
+    let second = normalizeSecond(route, hasRequestedSecond ? tSec : 0);
+    if (Number.isInteger(opts?.passIdx)) {
+      const selected = passes.find(item => item.pass_idx === opts.passIdx) || passes[opts.passIdx];
+      if (selected && !hasRequestedSecond) second = normalizeSecond(route, selected.t_start);
     }
-    if (item?.segment_key) {
-      const corridor = this.map.corridorForRoad(item);
-      if (corridor) {
-        const meta = this.map.corridorMeta.get(corridor.corridor_id);
-        const member = meta?.memberByKey.get(item.segment_key);
-        let sM = null;
-        let dir = null;
-        let preferredClipId = null;
-
-        if (hit?.pass && member && Number(member.s1_m) - Number(member.s0_m) > 0.25) {
-          const memberLen = member.s1_m - member.s0_m;
-          const u = hit.u != null ? clamp(hit.u, hit.pass.u0, hit.pass.u1) : (hit.pass.direction === 'reverse' ? hit.pass.u1 : hit.pass.u0);
-          sM = member.reversed ? member.s1_m - u * memberLen : member.s0_m + u * memberLen;
-          if (hit.pass.direction !== 'stationary') {
-            dir = passDirOnCorridor(hit.pass, member, 'forward');
-          }
-          preferredClipId = `${member.segment_key}|${hit.pass.pass_id}`;
-        } else {
-          let pt = worldPoint;
-          if (!pt && item.xy?.length) {
-            const sp = samplePolyline(item.xy, hit?.u ?? 0);
-            pt = sp ? [sp.x, sp.y] : item.xy[0];
-          }
-          if (pt) sM = this.map.projectPointToCorridor(pt, corridor).s_m;
-          if (this.open && this.target?.isCorridor && this.target.corridor.corridor_id === corridor.corridor_id) {
-            dir = this.target.corridorDir;
-          }
-        }
-        const sameCorr = this.open && this.target?.isCorridor &&
-          this.target.corridor.corridor_id === corridor.corridor_id;
-        this.openCorridor(corridor, {
-          dir,
-          s_m: sM,
-          preferredClipId,
-          keepSpotlightFit: sameCorr,
-        });
-        return;
-      }
-    }
-    const target = this.initialTarget();
-    if (target) this.goTo(target);
-  }
-
-  openRoute(route, t, play = false) {
-    if (!route?.segments?.length) return;
-    const seg = route.segments.find(s => t >= s.t_start &&
-      (t < s.t_end || (t === route.duration_sec && t === s.t_end))) || route.segments[0];
-    const road = seg.road?.segment_key ? this.map.byKey.get(seg.road.segment_key) : null;
-    if (road) {
-      const corridor = this.map.corridorForRoad(road);
-      if (corridor) {
-        const meta = this.map.corridorMeta.get(corridor.corridor_id);
-        const member = meta?.memberByKey.get(road.segment_key);
-        const { passes } = this.map.getRoadModeData(road);
-        const pass = passes.find(p => p.video_id === route.video_id && p.seg_idx === seg.seg_idx);
-        let dir = null, sM = null, preferredClipId = null;
-        if (pass && member && Number(member.s1_m) - Number(member.s0_m) > 0.25) {
-          const arcs = this.map.paths.get(road);
-          const knots = buildPassKnots(road, pass, route, arcs);
-          const { u } = timeToProgressAndU(knots, clamp(t, pass.t_start, pass.t_end), pass.u0, pass.u1, pass.direction === 'reverse');
-          const memberLen = member.s1_m - member.s0_m;
-          sM = member.reversed ? member.s1_m - u * memberLen : member.s0_m + u * memberLen;
-          if (pass.direction !== 'stationary') dir = passDirOnCorridor(pass, member, 'forward');
-          preferredClipId = `${member.segment_key}|${pass.pass_id}`;
-        }
-        this.openCorridor(corridor, { dir, s_m: sM, play, preferredClipId });
-        return;
-      }
-    }
-    const track = this.map.offroadTracks.find(tr => tr.segment === seg);
-    if (track) {
-      const frac = seg.t_end > seg.t_start ? clamp((t - seg.t_start) / (seg.t_end - seg.t_start), 0, 1) : 0;
-      this.goTo(this.buildTrackTarget(track, null, frac), play);
-    }
-  }
-
-  turnToJunction(item) {
-    const targetCorr = this.map.corridorsById.get(item.target_corridor_id);
-    if (!targetCorr) return;
-    this.hideJuncMenu();
-    const proj = this.map.projectPointToCorridor(item.xy, targetCorr);
-    const totalM = Number(targetCorr.total_m) || 0;
-    let dir = null;
-    if (totalM > 1) {
-      if (proj.s_m <= totalM * 0.08) dir = 'forward';
-      else if (proj.s_m >= totalM * 0.92) dir = 'reverse';
-    }
-    this.openCorridor(targetCorr, { dir, s_m: proj.s_m });
-  }
-
-  goTo(target, play = false, opts = {}) {
-    if (!target) return;
-    const sameCorridor = this.open && this.target?.isCorridor && target.isCorridor &&
-      this.target.corridor.corridor_id === target.corridor.corridor_id;
-
     if (!this.open) {
+      this.mapFocus = this.map ? { x: this.map.x, y: this.map.y, z: this.map.z } : null;
       this.onBeforeOpen?.();
-      this.open = this.map.pickNearest = true;
+      this.open = true;
+      if (this.map) this.map.pickNearest = true;
       this.dock.hidden = false;
       this.workspace.classList.add('streetview-active');
       this.workspace.parentElement.classList.add('streetview-active');
@@ -1016,56 +442,77 @@ export class StreetviewWorkbench {
       this.loadPacks();
       this.syncDaemonBadge();
     }
-
-    this.hideJuncMenu();
     this.stopWalking(false);
     this.returnToLive3D(true, false);
-    this.target = target;
-    if (target.isTrack) {
-      this.map.setSpotlightTrack(target.track);
-    } else if (target.isCorridor && (!sameCorridor || !opts.keepSpotlightFit)) {
-      this.map.setSpotlightCorridor(target.corridor, true);
-    }
-    this.map.selectedPass = target.pass || null;
-    this.map.selectedU = target.u;
-
-    this.renderRoadHeader();
-    this.renderJunctionMarkers();
-    this.syncScrubberUI();
-    this.updatePose(target, false);
-    this.refreshMedia(play);
+    this.hideJuncMenu();
+    const spot = routeTrackForMap(route);
+    if (spot) this.map?.setSpotlightTrack(spot);
+    const worldFocus = validWorldPoint(opts?.worldPoint);
+    if (worldFocus) this.map?.followPoint(worldFocus);
+    this.target = { route, passes, pass: null, tSec: second, t_sec: second, pose: null,
+      yawOffsetDeg: Number.isFinite(opts?.yawOffsetDeg) ? opts.yawOffsetDeg : 0,
+      pitchOffsetDeg: Number.isFinite(opts?.pitchOffsetDeg) ? opts.pitchOffsetDeg : 0,
+      label: route.title || route.video_id, spot };
+    this.viewAdjustment = { yaw_deg: 0, pitch_deg: 0 };
+    this.updateAtTime(second, false);
     this.showEngine();
-    if (play && !target.pass) this.startWalking();
+    this.refreshMedia(Boolean(opts?.play));
+    return true;
   }
 
+  syncPass(second) {
+    if (!this.target) return null;
+    this.target.pass = passAtTime(this.target.passes, second);
+    this.target.passIdx = this.target.pass?.pass_idx ?? null;
+    if (this.map) this.map.selectedPass = null;
+    return this.target.pass;
+  }
+
+  updateAtTime(value, moving = false) {
+    if (!this.open || !this.target) return;
+    const route = this.target.route, second = normalizeSecond(route, value);
+    const pose = sampleTrackPose(route, second);
+    if (!pose) return;
+    pose.yaw_deg += this.target.yawOffsetDeg + this.viewAdjustment.yaw_deg;
+    pose.pitch_deg = clamp(PITCH + this.target.pitchOffsetDeg + this.viewAdjustment.pitch_deg, -71.6, 64.2);
+    this.target.tSec = this.target.t_sec = second;
+    this.target.pose = pose;
+    this.pose = { x: pose.x, y: pose.y, yaw_deg: pose.yaw_deg, pitch_deg: pose.pitch_deg, fov_deg: 68 };
+    this.syncPass(second);
+    this.target.segment = segmentAtTime(route, second);
+    this.target.nearAnchor = nearestAnchor(route, second);
+    this.target.onAnomaly = pose.onAnomaly;
+    this.onTimeChange?.(route.video_id, second);
+    this.renderRoadHeader();
+    this.syncScrubberUI();
+    this.updatePose(this.pose, moving);
+    if (this.video && !this.video.hidden) this.seekVideoTo(second);
+    this.updateKeyframeFallback(second);
+  }
+
+  seekTime(value, syncMedia = true, _autoPlay = false) {
+    if (!this.target) return;
+    const second = normalizeSecond(this.target.route, value);
+    this.updateAtTime(second, true);
+    if (syncMedia) { this.seekVideoTo(second); this.updateKeyframeFallback(second); }
+    if (this.follow && this.ready && !this.cycles) this.teleport();
+  }
+  seekVideoTo(second) {
+    if (!this.video || this.video.readyState < 1) return;
+    const duration = Number.isFinite(this.video.duration) ? this.video.duration : durationOf(this.target?.route);
+    const bounded = clamp(second, 0, duration || second);
+    if (Math.abs(this.video.currentTime - bounded) > 0.04) this.video.currentTime = bounded;
+  }
+  syncFromVideoTime(second) {
+    if (!this.target || !Number.isFinite(second)) return;
+    this.updateAtTime(second, true);
+    const previous = this.lastSent;
+    if (this.follow && this.ready && !this.cycles && (!previous || performance.now() - previous.at >= 350)) this.teleport();
+  }
   changeTime() {
     if (!this.open || !this.target) return;
-    if (this.target.isTrack) {
-      const tod = this.target.time_of_day;
-      if (this.map.timeMode !== 'all' && this.map.timeMode !== tod) {
-        const next = this.initialTarget();
-        if (next) this.goTo(next);
-        else this.close();
-      } else {
-        this.refreshMedia(false);
-        this.teleport();
-      }
-      return;
-    }
-    if (this.target.isCorridor) {
-      const { corridor, corridorDir, s_m } = this.target;
-      const next = this.buildCorridorTarget(corridor, { dir: corridorDir, s_m });
-      this.target = next;
-      this.map.selectedPass = next.pass || null;
-      this.map.selectedU = next.u;
-      this.renderRoadHeader();
-      this.renderJunctionMarkers();
-      this.syncScrubberUI();
-      this.updatePose(next, false);
-      this.returnToLive3D(true, false);
-      this.refreshMedia(false);
-      this.showEngine();
-    }
+    this.updateAtTime(this.target.tSec, false);
+    if (this.follow && this.ready && !this.cycles) this.teleport();
   }
 
   layout(mode) {
@@ -1077,21 +524,21 @@ export class StreetviewWorkbench {
   }
 
   close() {
-    if (!this.open) return;
-    this.open = this.map.pickNearest = false;
+    this.stopWalking(false);
+    this.stopStatusPolling();
+    this.cancelRender();
+    this.engineRequest?.abort();
+    this.engineRequest = null;
+    clearTimeout(this.engineTimer);
+    if (!this.open) { this.clearMedia(); return; }
+    this.open = false;
     this.hideJuncMenu();
     this.hideBootOverlay();
     this.bootStarting = false;
     this.bootDismissed = false;
     this.bootPct = 0;
-    this.stopWalking(false);
-    this.stopStatusPolling();
-    this.cancelRender();
     this.layout('split');
     this.clearMedia();
-    this.engineRequest?.abort();
-    this.engineRequest = null;
-    clearTimeout(this.engineTimer);
     this.frame.removeAttribute('src');
     this.frame.hidden = true;
     this.ready = this.cycles = this.enginePaused = false;
@@ -1100,567 +547,169 @@ export class StreetviewWorkbench {
     this.workspace.parentElement.classList.remove('streetview-active');
     $('streetview-toggle').setAttribute('aria-pressed', 'false');
     $('legend').open = Boolean(this.legendOpen);
-    this.map.setCameraPose(null);
-    this.map.setSpotlightCorridor(null);
+    if (this.map) {
+      this.map.setCameraPose(null);
+      this.map.setSpotlightTrack(null);
+      this.map.selectedPass = null;
+      this.map.selectedU = null;
+      if (this.mapFocus) {
+        this.map.fit = this.map.flight = null;
+        this.map.x = this.mapFocus.x;
+        this.map.y = this.mapFocus.y;
+        this.map.z = this.mapFocus.z;
+        this.map.invalidate();
+      }
+    }
+    this.target = this.pose = this.mapFocus = null;
     this.onClose?.();
   }
 
   renderRoadHeader() {
-    const t = this.target;
-    if (!t) return;
-    $('sv-location').textContent = t.label;
-    const kindBadge = $('sv-kind-badge');
-    const dirsEl = $('sv-dirs');
-    dirsEl.replaceChildren();
-
-    if (t.isCorridor) {
-      kindBadge.textContent = corridorKindText(t.corridor);
-      kindBadge.classList.toggle('is-branch', t.corridor.kind !== 'main');
-      kindBadge.hidden = false;
-
-      for (const [dir, label] of [['forward', '正向'], ['reverse', '反向']]) {
-        const tl = t.timelines[dir];
-        const pct = Math.round((tl?.coveredRatio || 0) * 100);
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.textContent = label;
-        btn.title = `${label}（实拍覆盖 ${pct}%）`;
-        btn.setAttribute('aria-pressed', String(t.corridorDir === dir));
-        btn.onclick = () => {
-          if (t.corridorDir === dir) return;
-          const keepS = t.p >= 0.99 ? (dir === 'reverse' ? t.totalLen : 0) : t.s_m;
-          this.openCorridor(t.corridor, { dir, s_m: keepS, keepSpotlightFit: true });
-        };
-        dirsEl.append(btn);
-      }
-      dirsEl.hidden = false;
-      this.renderAlternativePills();
-    } else {
-      kindBadge.hidden = true;
-      dirsEl.hidden = true;
-      $('sv-passes').replaceChildren();
-      $('sv-passes').hidden = true;
-    }
+    if (!this.target) return;
+    const route = this.target.route;
+    $('sv-location').textContent = this.target.label;
+    $('sv-location').title = route.video_id;
+    const badge = $('sv-kind-badge');
+    badge.textContent = this.target.segment ? qualityLabel(this.target.segment) : '整条视频';
+    badge.classList.toggle('is-branch', this.target.segment?.time_of_day === 'night');
+    badge.hidden = false;
+    $('sv-dirs').replaceChildren();
+    $('sv-dirs').hidden = true;
+    this.renderPasses();
   }
-
-  renderAlternativePills() {
-    const t = this.target;
-    const passesEl = $('sv-passes');
-    passesEl.replaceChildren();
-    const alts = t?.isCorridor ? (t.alternatives || []) : [];
-    if (alts.length < 2) {
-      passesEl.hidden = true;
-      return;
-    }
-    alts.forEach((clip, idx) => {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'sv-pass-pill';
-      const rText = RATING_LABEL[clip.rating] || '实拍';
-      btn.textContent = `实拍 ${idx + 1} · ${rText}`;
-      btn.title = `${clip.time_of_day === 'night' ? '夜间' : '白天'} · 画质${rText}`;
-      btn.setAttribute('aria-pressed', String(clip.clip_id === t.activeClip?.clip_id));
-      btn.onclick = () => {
-        if (clip.clip_id === t.activeClip?.clip_id) return;
-        const wasWalking = this.walking;
-        t.preferredClipId = clip.clip_id;
-        this.applyCorridorClip(clip, t.p, wasWalking, true);
-      };
-      passesEl.append(btn);
-    });
-    passesEl.hidden = false;
-  }
-
-  hideJuncMenu() {
-    $('sv-junc-menu').hidden = true;
-    $('sv-junc-menu').replaceChildren();
-    this.activeJuncMenu = null;
-  }
-
-  showJuncTip(cluster) {
-    const tip = $('sv-junc-tip');
-    if (!cluster || !$('sv-junc-menu').hidden) {
-      tip.hidden = true;
-      return;
-    }
-    const lines = cluster.items.slice(0, 3).map(it =>
-      `岔口：${it.target_name}（${it.target_kind === 'main' ? '主干' : '支路'} · ${it.hasFootage ? '有实拍' : '暂未实拍'}）`
-    );
-    if (cluster.items.length > 3) lines.push(`另有 ${cluster.items.length - 3} 条岔路，点击选择`);
-    tip.textContent = lines.join('\n');
-    if (cluster.p < 0.2) {
-      tip.style.left = '0';
-      tip.style.right = 'auto';
-      tip.style.transform = 'none';
-    } else if (cluster.p > 0.8) {
-      tip.style.left = 'auto';
-      tip.style.right = '0';
-      tip.style.transform = 'none';
-    } else {
-      tip.style.left = `${(cluster.p * 100).toFixed(2)}%`;
-      tip.style.right = 'auto';
-      tip.style.transform = 'translateX(-50%)';
-    }
-    tip.hidden = false;
-  }
-
-  openJuncMenu(cluster) {
-    const menu = $('sv-junc-menu');
-    $('sv-junc-tip').hidden = true;
-    if (this.activeJuncMenu === cluster && !menu.hidden) {
-      this.hideJuncMenu();
-      return;
-    }
-    menu.replaceChildren();
-    const head = document.createElement('div');
-    head.className = 'sv-junc-menu-head';
-    head.textContent = `路口拐弯（共 ${cluster.items.length} 条）`;
-    menu.append(head);
-    for (const item of cluster.items) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'sv-junc-item';
-      btn.setAttribute('role', 'menuitem');
-      const nameSpan = document.createElement('span');
-      nameSpan.textContent = item.target_name;
-      const metaSpan = document.createElement('small');
-      metaSpan.textContent = `${item.target_kind === 'main' ? '主干' : '支路'} · ${item.hasFootage ? '有实拍' : '未拍'}`;
-      btn.append(nameSpan, metaSpan);
-      btn.onclick = () => this.turnToJunction(item);
-      menu.append(btn);
-    }
-    if (cluster.p < 0.2) {
-      menu.style.left = '0';
-      menu.style.right = 'auto';
-      menu.style.transform = 'none';
-    } else if (cluster.p > 0.8) {
-      menu.style.left = 'auto';
-      menu.style.right = '0';
-      menu.style.transform = 'none';
-    } else {
-      menu.style.left = `${(cluster.p * 100).toFixed(2)}%`;
-      menu.style.right = 'auto';
-      menu.style.transform = 'translateX(-50%)';
-    }
-    menu.hidden = false;
-    this.activeJuncMenu = cluster;
-  }
-
-  renderJunctionMarkers() {
-    const container = $('sv-junctions');
-    const tip = $('sv-junc-tip');
+  renderPasses() {
+    const container = $('sv-passes');
     container.replaceChildren();
-    tip.hidden = true;
-    this.hideJuncMenu();
-    const t = this.target;
-    if (!t?.isCorridor) {
-      container.hidden = true;
-      return;
-    }
-    const clusters = buildJunctionClusters(
-      t.corridor,
-      t.corridorDir,
-      this.map.corridorsById,
-      corr => this.corridorHasCoverage(corr)
-    );
-    if (!clusters.length) {
-      container.hidden = true;
-      return;
-    }
-    for (const cluster of clusters) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'sv-junc-dot';
-      if (cluster.hasMain) btn.classList.add('is-main');
-      else btn.classList.add('is-branch');
-      if (cluster.hasFootage) btn.classList.add('has-footage');
-      if (cluster.items.length > 1) btn.classList.add('is-multi');
-      btn.style.left = `${(cluster.p * 100).toFixed(3)}%`;
-      const summary = cluster.items.length === 1
-        ? `岔口：${cluster.items[0].target_name}（${cluster.items[0].target_kind === 'main' ? '主干' : '支路'} · ${cluster.items[0].hasFootage ? '有实拍' : '暂未实拍'}）`
-        : `路口（${cluster.items.length} 条可拐入）：${cluster.items.slice(0, 3).map(x => x.target_name).join('、')}`;
-      btn.title = summary;
-      btn.setAttribute('aria-label', summary);
-      btn.onpointerenter = () => this.showJuncTip(cluster);
-      btn.onpointerleave = () => { tip.hidden = true; };
-      btn.onfocus = () => this.showJuncTip(cluster);
-      btn.onblur = () => { tip.hidden = true; };
-      btn.onclick = e => {
-        e.stopPropagation();
-        if (cluster.items.length === 1) this.turnToJunction(cluster.items[0]);
-        else this.openJuncMenu(cluster);
-      };
-      container.append(btn);
+    const passes = this.target?.passes || [];
+    if (!passes.length) { container.hidden = true; return; }
+    const current = this.target.pass || passAtTime(passes, this.target.tSec);
+    const index = Math.max(0, passes.indexOf(current));
+    const active = document.createElement('button');
+    active.type = 'button'; active.className = 'sv-pass-pill';
+    active.textContent = '第 ' + (index + 1) + ' / ' + passes.length + ' 趟 · ' + formatClock(this.target.tSec);
+    active.title = '视频完整时间轴持续播放，点击定位到当前趟次起点';
+    active.setAttribute('aria-pressed', 'true');
+    active.onclick = () => this.seekTime(current.t_start, true, false);
+    container.append(active);
+    if (passes.length > 1) {
+      const next = document.createElement('button');
+      next.type = 'button'; next.className = 'sv-pass-pill';
+      next.textContent = '下一趟 ⏭';
+      next.title = '定位到同一视频下一趟，末趟后回到第一趟';
+      next.onclick = () => this.seekTime(passes[(index + 1) % passes.length].t_start, true, false);
+      container.append(next);
     }
     container.hidden = false;
   }
+  hideJuncMenu() {
+    const menu = $('sv-junc-menu');
+    if (menu) { menu.hidden = true; menu.replaceChildren(); }
+    const tip = $('sv-junc-tip');
+    if (tip) tip.hidden = true;
+  }
+  renderJunctionMarkers() {
+    const items = $('sv-junctions');
+    items.replaceChildren();
+    items.hidden = true;
+  }
 
   syncScrubberUI() {
-    const t = this.target;
-    if (!t) return;
-    const total = Math.max(0, t.coveredM);
-    this.scrub.min = '0';
-    this.scrub.max = String(total > 0 ? total : 1);
-    this.scrub.disabled = total <= 0.1;
-    this.scrub.value = String(clamp(t.distM, 0, total));
-
-    const isNight = this.map.timeMode === 'night';
-    if (t.isCorridor) {
-      const grad = segmentGradientCss(t.timeline.segments, isNight);
-      this.scrub.style.setProperty('--sv-track', grad);
-    } else {
-      const green = isNight ? '#10b981' : '#16a34a';
-      this.scrub.style.setProperty('--sv-track', green);
-    }
-
-    $('sv-start-label').textContent = t.startLabel;
-    $('sv-start-label').title = t.startLabel;
-    $('sv-end-label').textContent = t.endLabel;
-    $('sv-end-label').title = t.endLabel;
-    $('sv-hud').textContent = total > 0
-      ? `第 ${Math.round(clamp(t.distM, 0, total))} m / ${Math.round(total)} m`
-      : '当前路段';
+    const route = this.target?.route;
+    if (!route) return;
+    const duration = durationOf(route);
+    this.scrub.min = '0'; this.scrub.max = String(Math.max(duration, 0.1));
+    this.scrub.step = '0.1'; this.scrub.disabled = duration <= 0;
+    this.scrub.value = String(clamp(this.target.tSec, 0, duration));
+    this.scrub.style.setProperty('--sv-track', this.timeOfDay === 'night' ? '#10b981' : '#16a34a');
+    const track = route.track || [];
+    const segment = this.target.segment, anchor = this.target.nearAnchor;
+    const buildings = (segment?.visible_buildings || []).map(item => item.name || item.building_id).filter(Boolean);
+    const summary = String(segment?.permanent_summary || segment?.label || '沿实拍视频整段连续定位').trim();
+    const observation = (segment?.observations || []).map(item => item.detail).find(Boolean) || '';
+    const anchorInfo = anchor ? [anchor.label, anchor.rating && (RATING_LABEL[anchor.rating] || anchor.rating), anchor.scenery_note]
+      .filter(Boolean).join(' · ') : '';
+    const shortSummary = summary.length > 46 ? summary.slice(0, 45) + '…' : summary;
+    const locationInfo = anchor?.label || track.at(-1)?.label || route.title || route.video_id;
+    $('sv-start-label').textContent = formatClock(this.target.tSec) + ' · ' +
+      (segment ? qualityLabel(segment) : '实拍全程') + ' · ' + shortSummary;
+    $('sv-start-label').title = summary + (observation ? '\n' + observation : '');
+    const shortObservation = observation.length > 32 ? observation.slice(0, 31) + '…' : observation;
+    $('sv-end-label').textContent = (buildings.length ? '可见 ' + buildings.slice(0, 3).join('、') : locationInfo) +
+      (shortObservation ? ' · ' + shortObservation : '');
+    $('sv-end-label').title = [locationInfo, buildings.join('、'), anchorInfo].filter(Boolean).join(' · ');
+    const pieces = [formatClock(this.target.tSec) + ' / ' + formatClock(duration), segment ? qualityLabel(segment) : '实拍全程'];
+    if (buildings.length) pieces.push('可见 ' + buildings.slice(0, 4).join('、') + (buildings.length > 4 ? '等' : ''));
+    if (summary) pieces.push(summary);
+    if (observation) pieces.push(observation);
+    if (anchorInfo) pieces.push('锚点 ' + anchorInfo);
+    if (this.target.onAnomaly) pieces.push(ANOMALY_MESSAGE);
+    $('sv-hud').textContent = this.target.onAnomaly ? ANOMALY_MESSAGE : pieces.slice(0, 3).join(' · ');
+    $('sv-hud').title = pieces.join('\n');
+    $('sv-hud').setAttribute('aria-label', pieces.join('。'));
+    this.renderPasses();
   }
 
-  applyCorridorClip(clip, p, keepWalking = false, forceReload = false) {
-    const t = this.target;
-    if (!t?.isCorridor || !clip) return;
-    const prevClip = t.activeClip;
-    const mapped = corridorKnotsToTimeAndU(clip, p);
-    const cam = roadCamera(clip.road, mapped.u, clip.effectiveDir, clip.arcs)
-      || corridorSpineCamera(t.timeline.spine, t.timeline.spineArcs, t.totalLen, t.s_m, t.corridorDir);
-    if (!cam) return;
-
-    t.activeClip = clip;
-    t.road = clip.road;
-    t.pass = clip.pass;
-    t.route = clip.route;
-    t.knots = clip.knots;
-    t.time_of_day = clip.time_of_day;
-    t.t_sec = mapped.t_sec;
-    t.u = mapped.u;
-    t.p = t.progress = p;
-    t.distM = p * t.totalLen;
-    t.s_m = t.corridorDir === 'reverse' ? t.totalLen - t.distM : t.distM;
-    t.x = cam.x;
-    t.y = cam.y;
-    t.yaw_deg = cam.yaw_deg;
-
-    this.map.selectedPass = clip.pass;
-    this.map.selectedU = mapped.u;
-    this.renderAlternativePills();
-    this.syncScrubberUI();
-    this.updatePose(t, true);
-
-    const changedClip = forceReload || !prevClip || prevClip.clip_id !== clip.clip_id;
-    const samePlayingVideo = !forceReload && prevClip && this.video && !this.video.hidden && !this.video.paused &&
-      prevClip.route?.video_id && prevClip.route.video_id === clip.route?.video_id &&
-      Math.abs(clip.pass.t_start - prevClip.pass.t_end) <= 0.35;
-
-    if (samePlayingVideo) {
-      // Seamless handoff within contiguous segments of the exact same video.
-      return;
-    }
-    if (changedClip) {
-      this.refreshMedia(keepWalking);
-    } else if (Number.isFinite(t.t_sec)) {
-      this.seekVideoTo(t.t_sec);
-      this.updateKeyframeFallback(t.t_sec);
-    }
-  }
-
-  seekDistance(distM, syncMedia = true, autoPlayOnEnter = false) {
-    const t = this.target;
-    if (!t) return;
-    if (t.isCorridor) {
-      const total = Math.max(0, t.totalLen);
-      const d = total > 0 ? clamp(distM, 0, total) : 0;
-      const p = total > 0 ? d / total : 0;
-      const sM = t.corridorDir === 'reverse' ? total - d : d;
-      const prevClip = t.activeClip;
-      const { seg, clip, alternatives } = this.clipAtProgress(t.timeline, p, t.preferredClipId);
-
-      t.distM = d;
-      t.p = t.progress = p;
-      t.s_m = sM;
-      t.activeSeg = seg;
-      t.alternatives = alternatives;
-      if (!alternatives.some(c => c.clip_id === t.preferredClipId)) {
-        t.preferredClipId = clip?.clip_id || null;
-      }
-
-      if (clip) {
-        const enteredNew = !prevClip || prevClip.clip_id !== clip.clip_id;
-        this.applyCorridorClip(clip, p, autoPlayOnEnter, false);
-        if (!enteredNew && syncMedia && Number.isFinite(t.t_sec)) {
-          this.seekVideoTo(t.t_sec);
-          this.updateKeyframeFallback(t.t_sec);
-        }
-      } else {
-        const cam = corridorSpineCamera(t.timeline.spine, t.timeline.spineArcs, total, sM, t.corridorDir);
-        if (!cam) return;
-        const wasOnVideo = Boolean(prevClip);
-        t.activeClip = null;
-        t.road = null;
-        t.pass = null;
-        t.route = null;
-        t.knots = null;
-        t.t_sec = null;
-        t.u = 0;
-        t.x = cam.x;
-        t.y = cam.y;
-        t.yaw_deg = cam.yaw_deg;
-        this.map.selectedPass = null;
-        this.map.selectedU = 0;
-        this.renderAlternativePills();
-        this.syncScrubberUI();
-        this.updatePose(t, true);
-        if (wasOnVideo || this.hasReal || $('sv-real-label').textContent !== '暂未实拍') {
-          this.clearMedia(Boolean(this.video && this.videoEntry));
-          $('sv-real-label').textContent = '暂未实拍';
-          $('sv-real-status').textContent = '该段暂未实拍 · 右侧 3D 校园继续沿路漫游';
-          $('sv-mount').hidden = true;
-        }
-      }
-
-      if (this.follow && this.ready && !this.cycles) {
-        const prev = this.lastSent;
-        const elapsed = performance.now() - (prev?.at || 0);
-        if (syncMedia || !prev || elapsed >= 180 || (
-          Math.hypot(t.x - prev.x, t.y - prev.y) >= 4 ||
-          Math.abs((t.yaw_deg - prev.yaw_deg + 540) % 360 - 180) >= 12
-        )) this.teleport();
-      }
-      return;
-    }
-
-    // Track target fallback (offroad recorded segment)
-    const total = Math.max(0, t.coveredM);
-    const d = total > 0 ? clamp(distM, 0, total) : 0;
-    const progress = total > 0 ? d / total : 0;
-    const u = clamp(progress, 0, 1);
-    const cam = roadCamera(t.road, u, 'forward', t.arcs);
-    if (!cam) return;
-    t.distM = d;
-    t.progress = t.p = progress;
-    t.u = u;
-    t.x = cam.x;
-    t.y = cam.y;
-    t.yaw_deg = cam.yaw_deg;
-    if (t.pass) t.t_sec = progressToTime(t.knots, progress, t.pass.t_start, t.pass.t_end);
-    this.map.selectedU = u;
-    this.syncScrubberUI();
-    this.updatePose(t, true);
-    if (syncMedia && t.pass && Number.isFinite(t.t_sec)) {
-      this.seekVideoTo(t.t_sec);
-      this.updateKeyframeFallback(t.t_sec);
-    }
-    if (this.follow && this.ready && !this.cycles) {
-      const prev = this.lastSent;
-      const elapsed = performance.now() - (prev?.at || 0);
-      if (syncMedia || !prev || elapsed >= 180 || (
-        Math.hypot(t.x - prev.x, t.y - prev.y) >= 4 ||
-        Math.abs((t.yaw_deg - prev.yaw_deg + 540) % 360 - 180) >= 12
-      )) this.teleport();
-    }
-  }
-
-  seekVideoTo(tSec) {
-    if (!this.video || !this.target?.pass || this.video.readyState < 1) return;
-    const clamped = clamp(tSec, this.target.pass.t_start, this.target.pass.t_end);
-    if (Math.abs(this.video.currentTime - clamped) > 0.04) {
-      this.video.currentTime = clamped;
-    }
-  }
-
-  updateKeyframeFallback(tSec) {
-    const t = this.target;
-    if (!t?.route || (this.video && !this.video.hidden)) return;
-    const frame = this.local.getFrames(t.route.video_id, tSec, tSec, 1)[0];
+  updateKeyframeFallback(second) {
+    const route = this.target?.route;
+    if (!route || (this.video && !this.video.hidden)) return;
+    const frame = this.local?.getFrames?.(route.video_id, second, second, 1)?.[0];
     if (!frame || this.currentThumbPath === frame.relpath) return;
     this.currentThumbPath = frame.relpath;
-    const thumb = $('sv-thumb');
-    this.local.resolveUrl(frame.relpath).then(url => {
-      if (!this.open || this.target !== t || !url) return;
-      if (this.video && !this.video.hidden) return;
-      thumb.src = url;
-      thumb.hidden = false;
+    const target = this.target, thumb = $('sv-thumb');
+    Promise.resolve(this.local.resolveUrl(frame.relpath)).then(url => {
+      if (!this.open || this.target !== target || !url || (this.video && !this.video.hidden)) return;
+      thumb.src = url; thumb.hidden = false;
       $('sv-real-empty').hidden = true;
       $('sv-real-label').textContent = '实拍画面';
       this.hasReal = true;
       this.updateModes();
     });
   }
-
   setWalkButton(active) {
     this.walking = active;
-    const btn = $('sv-walk');
-    btn.setAttribute('aria-pressed', String(active));
-    btn.textContent = active ? '⏸ 暂停' : '▶ 沿路走';
+    $('sv-walk').setAttribute('aria-pressed', String(active));
+    $('sv-walk').textContent = active ? '⏸ 暂停' : '▶ 沿路走';
   }
-
   startWalking() {
-    const t = this.target;
-    if (!t) return;
+    const target = this.target;
+    if (!target) return;
     this.returnToLive3D(true, true);
-    const atEnd = t.totalLen > 0 && t.distM >= t.totalLen - 0.5;
-    if (atEnd) this.seekDistance(0, true, false);
-
+    if (target.tSec >= durationOf(target.route) - 0.1) this.seekTime(0, true, false);
     this.setWalkButton(true);
     this.lastWalkTime = performance.now();
-
-    if (t.pass && this.video && !this.video.hidden && this.video.readyState >= 2) {
-      const targetTime = clamp(t.t_sec ?? t.pass.t_start, t.pass.t_start, t.pass.t_end);
-      if (Math.abs(this.video.currentTime - targetTime) > 0.08) {
-        this.video.currentTime = targetTime;
-      }
+    if (this.video && !this.video.hidden && this.video.readyState >= 2) {
+      this.seekVideoTo(target.tSec);
       this.video.play().then(() => {
-        if (!this.walking || this.target !== t) {
-          this.video?.pause();
-          return;
-        }
+        if (!this.walking || this.target !== target) { this.video?.pause(); return; }
         this.runWalkLoop();
-      }).catch(() => {
-        if (this.walking && this.target === t) this.runWalkLoop();
-      });
+      }).catch(() => { if (this.walking && this.target === target) this.runWalkLoop(); });
       return;
     }
     this.runWalkLoop();
   }
-
   stopWalking(snapToEnd = false) {
     cancelAnimationFrame(this.walkFrame);
     this.walkFrame = 0;
     if (this.video && !this.video.paused) this.video.pause();
     this.setWalkButton(false);
-    if (snapToEnd && this.target) {
-      if (this.target.pass && this.video && this.video.readyState >= 1) {
-        this.video.currentTime = this.target.pass.t_end;
-      }
-      this.seekDistance(this.target.totalLen, false, false);
-    }
+    if (snapToEnd && this.target) this.seekTime(durationOf(this.target.route), true, false);
   }
-
-  advanceCorridorPast(boundaryP) {
-    const t = this.target;
-    if (!t?.isCorridor || !this.walking) return;
-    if (boundaryP >= 1 - 1e-4) {
-      this.stopWalking(true);
-      return;
-    }
-    const nextP = clamp(boundaryP + 1e-4, 0, 1);
-    const nextD = nextP * t.totalLen;
-    const prevClip = t.activeClip;
-    this.seekDistance(nextD, true, true);
-    if (t.activeClip && t.activeClip !== prevClip) {
-      const samePlayingVideo = prevClip && this.video && !this.video.hidden && !this.video.paused &&
-        prevClip.route?.video_id === t.activeClip.route?.video_id &&
-        Math.abs(t.activeClip.pass.t_start - prevClip.pass.t_end) <= 0.35;
-      if (samePlayingVideo) return;
-      // refreshMedia(true) will resume video playback or runWalkLoop automatically.
-    }
-    this.lastWalkTime = performance.now();
-  }
-
   runWalkLoop() {
     cancelAnimationFrame(this.walkFrame);
     const step = now => {
       if (!this.walking || !this.open || !this.target) return;
-      const t = this.target;
-      const dt = Math.max(0, Math.min(0.25, (now - this.lastWalkTime) / 1000));
+      const target = this.target;
+      const delta = Math.max(0, Math.min(0.25, (now - this.lastWalkTime) / 1000));
       this.lastWalkTime = now;
-
-      if (t.pass && this.video && !this.video.hidden && !this.video.paused) {
-        const cur = this.video.currentTime;
-        if (cur >= t.pass.t_end - 0.1) {
-          if (t.isCorridor) this.advanceCorridorPast(t.activeClip?.p1 ?? t.activeSeg?.p1 ?? t.p);
-          else this.stopWalking(true);
-          if (this.walking) this.walkFrame = requestAnimationFrame(step);
-          return;
-        }
-        if (cur < t.pass.t_start - 0.05) {
-          this.video.currentTime = t.pass.t_start;
-        } else if (!this.video.seeking && !this.scrubbing) {
-          this.syncFromVideoTime(cur);
-        }
-      } else if (this.mediaLoading) {
-        // Wait for the newly entered video segment to buffer before advancing time.
-      } else if (t.pass && Number.isFinite(t.t_sec)) {
-        const nextT = t.t_sec + dt;
-        if (nextT >= t.pass.t_end - 0.08) {
-          if (t.isCorridor) this.advanceCorridorPast(t.activeClip?.p1 ?? t.activeSeg?.p1 ?? t.p);
-          else this.stopWalking(true);
-          if (this.walking) this.walkFrame = requestAnimationFrame(step);
-          return;
-        }
-        this.syncFromVideoTime(nextT, true);
-      } else {
-        // Smoothly glide through gray unfilmed segments at 12 m/s, resuming video on the next green segment.
-        const nextD = t.distM + dt * WALK_SPEED_MPS;
-        const segEndM = t.isCorridor && t.activeSeg ? t.activeSeg.p1 * t.totalLen : t.totalLen;
-        if (nextD >= segEndM - 0.05) {
-          if (t.isCorridor && (t.activeSeg?.p1 ?? 1) < 1 - 1e-4) {
-            this.advanceCorridorPast(t.activeSeg.p1);
-          } else {
-            this.stopWalking(true);
-            return;
-          }
-        } else {
-          this.seekDistance(nextD, false, false);
-        }
-      }
+      if (this.video && !this.video.hidden && !this.video.paused) {
+        if (!this.scrubbing && !this.video.seeking) this.syncFromVideoTime(this.video.currentTime);
+      } else if (!this.mediaLoading && target.tSec + delta >= durationOf(target.route)) {
+        this.stopWalking(true);
+        return;
+      } else if (!this.mediaLoading) this.seekTime(target.tSec + delta, false, false);
       this.walkFrame = requestAnimationFrame(step);
     };
     this.walkFrame = requestAnimationFrame(step);
-  }
-
-  syncFromVideoTime(tSec, updateThumb = false) {
-    const t = this.target;
-    if (!t?.pass) return;
-    if (t.isCorridor && t.activeClip) {
-      const { cp, u, t_sec } = corridorTimeToCpAndU(t.activeClip, tSec);
-      const cam = roadCamera(t.activeClip.road, u, t.activeClip.effectiveDir, t.activeClip.arcs);
-      if (!cam) return;
-      t.t_sec = t_sec;
-      t.p = t.progress = cp;
-      t.distM = cp * t.totalLen;
-      t.s_m = t.corridorDir === 'reverse' ? t.totalLen - t.distM : t.distM;
-      t.u = u;
-      t.x = cam.x;
-      t.y = cam.y;
-      t.yaw_deg = cam.yaw_deg;
-      const segNow = this.clipAtProgress(t.timeline, cp, t.activeClip.clip_id).seg;
-      if (segNow) t.activeSeg = segNow;
-      this.map.selectedU = u;
-      this.syncScrubberUI();
-      this.updatePose(t, true);
-      if (updateThumb) this.updateKeyframeFallback(t_sec);
-    } else {
-      const clamped = clamp(tSec, t.pass.t_start, t.pass.t_end);
-      const { p, u } = timeToProgressAndU(t.knots, clamped, t.u0, t.u1, t.direction === 'reverse');
-      const cam = roadCamera(t.road, u, t.direction, t.arcs);
-      if (!cam) return;
-      t.t_sec = clamped;
-      t.p = t.progress = p;
-      t.distM = p * t.coveredM;
-      t.u = u;
-      t.x = cam.x;
-      t.y = cam.y;
-      t.yaw_deg = cam.yaw_deg;
-      this.map.selectedU = u;
-      this.syncScrubberUI();
-      this.updatePose(t, true);
-      if (updateThumb) this.updateKeyframeFallback(clamped);
-    }
-
-    if (this.follow && this.ready && !this.cycles) {
-      const prev = this.lastSent;
-      const elapsed = performance.now() - (prev?.at || 0);
-      if (!prev || elapsed >= 850 || (elapsed >= 200 && (
-        Math.hypot(t.x - prev.x, t.y - prev.y) >= 5 ||
-        Math.abs((t.yaw_deg - prev.yaw_deg + 540) % 360 - 180) >= 14
-      ))) this.teleport();
-    }
   }
 
   clearMedia(keepVideo = false) {
@@ -1668,15 +717,12 @@ export class StreetviewWorkbench {
     this.mediaLoading = false;
     this.currentThumbPath = null;
     if (this.video) {
-      this.video.pause();
-      this.video.hidden = true;
+      this.video.pause(); this.video.hidden = true;
       if (!keepVideo) {
-        this.video.removeAttribute('src');
-        this.video.load();
-        this.video.remove();
-        this.video = this.videoEntry = null;
+        this.video.removeAttribute('src'); this.video.load(); this.video.remove(); this.video = null;
       }
     }
+    this.videoEntry = null;
     $('sv-thumb').hidden = true;
     $('sv-thumb').removeAttribute('src');
     $('sv-real-empty').hidden = false;
@@ -1687,44 +733,27 @@ export class StreetviewWorkbench {
 
   async refreshMedia(play = false) {
     if (!this.open || !this.target) return;
-    const target = this.target;
-    const { route, t_sec, pass } = target;
-    const id = route?.video_id || null;
-    const entry = id ? this.local.entries?.[id] : null;
+    const wasWalking = this.walking;
+    const shouldPlay = Boolean(play || wasWalking);
+    const target = this.target, route = target.route, id = route.video_id;
+    const entry = this.local?.entries?.[id];
     const reuse = Boolean(this.video && entry && this.videoEntry === entry && !this.video.error);
     this.clearMedia(reuse);
     const session = this.mediaSession = Symbol();
     const current = () => this.mediaSession === session && this.target === target;
-    const label = $('sv-real-label'), status = $('sv-real-status');
-    label.textContent = '实拍路况';
-    label.title = '';
-
-    if (!id || !pass || !Number.isFinite(t_sec)) {
-      label.textContent = '暂未实拍';
-      status.textContent = '该段暂未实拍 · 右侧 3D 校园继续沿路漫游';
-      $('sv-mount').hidden = true;
-      return;
-    }
-
-    const thumb = $('sv-thumb');
-    const frame = this.local.getFrames(id, t_sec, t_sec, 1)[0];
-    const reveal = node => {
-      node.hidden = false;
-      $('sv-real-empty').hidden = true;
-      this.hasReal = true;
-      this.updateModes();
-    };
+    const label = $('sv-real-label'), status = $('sv-real-status'), thumb = $('sv-thumb');
+    label.textContent = '实拍路况'; label.title = route.video_id;
+    const frame = this.local?.getFrames?.(id, target.tSec, target.tSec, 1)?.[0];
+    const reveal = node => { node.hidden = false; $('sv-real-empty').hidden = true; this.hasReal = true; this.updateModes(); };
     const missing = () => {
       if (!current() || this.hasReal) return;
-      $('sv-real-empty').hidden = false;
-      this.setMode('side');
-      status.textContent = this.local.isReady()
+      $('sv-real-empty').hidden = false; this.setMode('side');
+      status.textContent = this.local?.isReady?.()
         ? '本机暂未找到这段道路的实拍画面，仍可直接逛右侧 3D 校园。'
         : '这条路已有实拍记录，挂载本地素材后即可边看实拍边逛。';
       $('sv-mount').hidden = false;
-      if (play && !this.cycles && !this.walking) this.startWalking();
+      if (shouldPlay && !this.cycles && !this.walking) this.startWalking();
     };
-
     status.textContent = '正在读取实拍画面…';
     let videoPending = Boolean(entry?.media_relpath);
     this.mediaLoading = videoPending;
@@ -1735,9 +764,8 @@ export class StreetviewWorkbench {
       if (url) {
         thumb.onload = () => {
           if (!current() || (this.video && !this.video.hidden)) return;
-          label.textContent = '实拍画面';
-          reveal(thumb);
-          if (play && !videoPending && !this.cycles && !this.walking) this.startWalking();
+          label.textContent = '实拍画面'; reveal(thumb);
+          if (shouldPlay && !videoPending && !this.cycles && !this.walking) this.startWalking();
         };
         thumb.onerror = () => { if (!videoPending) missing(); };
         thumb.src = url;
@@ -1746,109 +774,83 @@ export class StreetviewWorkbench {
     if (!videoPending) {
       this.mediaLoading = false;
       if (!frame) missing();
+      else if (shouldPlay && !this.walking) this.startWalking();
       return;
     }
     const src = await this.local.resolveUrl(entry.media_relpath);
     if (!current()) return;
     if (!src) {
-      videoPending = false;
-      this.mediaLoading = false;
+      videoPending = false; this.mediaLoading = false;
       if (!this.hasReal) missing();
-      if (play && !this.cycles && !this.walking) this.startWalking();
+      if (shouldPlay && !this.walking) this.startWalking();
       return;
     }
-
     const video = this.video ||= document.createElement('video');
     this.videoEntry = entry;
-    // Never show native video controls or raw video IDs.
-    video.controls = false;
-    video.playsInline = true;
-    video.hidden = true;
-    video.preload = 'auto';
-    video.setAttribute('aria-label', '当前道路实拍画面');
-
+    video.controls = false; video.playsInline = true; video.hidden = true; video.preload = 'auto';
+    video.setAttribute('aria-label', '当前整条视频实拍画面');
     let seekingInitial = true;
     const seekToInitial = () => {
       if (!current()) return;
-      const cur = this.target;
-      const activePass = cur?.activeClip?.pass ?? cur?.pass;
-      if (!activePass) return;
-      const desired = clamp(cur.t_sec ?? activePass.t_start, activePass.t_start, activePass.t_end);
-      const bounded = video.duration ? Math.min(desired, video.duration) : desired;
-      if (Math.abs(video.currentTime - bounded) > 0.02) {
-        video.currentTime = bounded;
-      }
+      const cap = Number.isFinite(video.duration) ? video.duration : durationOf(this.target.route);
+      const desired = clamp(this.target.tSec, 0, cap);
+      if (Math.abs(video.currentTime - desired) > 0.02) video.currentTime = desired;
       showVideo();
     };
     const showVideo = () => {
       if (!current() || !seekingInitial || video.seeking || video.readyState < 2) return;
-      seekingInitial = false;
-      this.mediaLoading = false;
-      thumb.hidden = true;
-      label.textContent = '实拍路况';
-      reveal(video);
-      if (play && !this.cycles) this.startWalking();
+      seekingInitial = false; this.mediaLoading = false; thumb.hidden = true;
+      label.textContent = '实拍路况'; reveal(video);
+      if (shouldPlay && !this.cycles) this.startWalking();
     };
-
     video.onloadedmetadata = seekToInitial;
     video.onloadeddata = video.oncanplay = showVideo;
-    video.onseeked = () => {
-      if (!current()) return;
-      if (seekingInitial) showVideo();
-    };
+    video.onseeked = () => { if (current() && seekingInitial) showVideo(); };
     video.ontimeupdate = () => {
-      if (!current() || !this.walking || this.video !== video) return;
-      const cur = this.target;
-      const clip = cur?.activeClip;
-      const endSec = clip?.pass?.t_end ?? cur?.pass?.t_end;
-      if (Number.isFinite(endSec) && video.currentTime >= endSec - 0.1) {
-        if (cur?.isCorridor) this.advanceCorridorPast(clip?.p1 ?? cur.activeSeg?.p1 ?? cur.p);
-        else this.stopWalking(true);
-      } else if (!video.seeking && !this.scrubbing) {
+      if (current() && this.walking && this.video === video && !video.seeking && !this.scrubbing) {
         this.syncFromVideoTime(video.currentTime);
       }
     };
-    video.onended = () => {
-      if (!current() || !this.walking) return;
-      const cur = this.target;
-      const clip = cur?.activeClip;
-      if (cur?.isCorridor) this.advanceCorridorPast(clip?.p1 ?? cur.activeSeg?.p1 ?? cur.p);
-      else this.stopWalking(true);
-    };
+    video.onended = () => { if (current() && this.walking) this.stopWalking(true); };
     video.onerror = () => {
       if (!current()) return;
-      videoPending = false;
-      this.mediaLoading = false;
-      video.hidden = true;
-      this.hasReal = false;
+      videoPending = false; this.mediaLoading = false; video.hidden = true; this.hasReal = false;
       if (frame && thumb.naturalWidth) {
-        label.textContent = '实拍画面';
-        reveal(thumb);
-        if (play && !this.cycles && !this.walking) this.startWalking();
+        label.textContent = '实拍画面'; reveal(thumb);
+        if (shouldPlay && !this.cycles && !this.walking) this.startWalking();
       } else missing();
     };
-
-    if (!reuse) {
-      $('sv-real').prepend(video);
-      video.src = src;
-    } else if (video.readyState >= 1) {
-      seekToInitial();
-    }
+    if (!reuse) { $('sv-real').prepend(video); video.src = src; }
+    else if (video.readyState >= 1) seekToInitial();
   }
 
   updatePose({ x, y, yaw_deg, pitch_deg = PITCH, fov_deg = 68 }, moving = false) {
     this.pose = { x, y, yaw_deg, pitch_deg, fov_deg };
-    this.map.setCameraPose({ xy: [x, y], yaw_deg, pitch_deg, fov_deg });
-    if (moving) {
+    this.map?.setCameraPose({ xy: [x, y], yaw_deg, pitch_deg, fov_deg });
+    if (moving && this.map) {
       const [px, py] = this.map.screen([x, y]);
-      const marginX = Math.min(48, this.map.w * 0.12);
-      const marginY = Math.min(36, this.map.h * 0.12);
-      if (px < marginX || px > this.map.w - marginX || py < marginY || py > this.map.h - marginY) {
-        this.map.followPoint([x, y]);
-      }
+      const mx = Math.min(48, this.map.w * 0.12), my = Math.min(36, this.map.h * 0.12);
+      if (px < mx || px > this.map.w - mx || py < my || py > this.map.h - my) this.map.followPoint([x, y]);
     }
     this.updatePack();
   }
+
+  showBootOverlay(pct = 5, text = '正在启动 3D 校园引擎…') {
+    if (this.ready || this.bootDismissed) return;
+    $('sv-boot-overlay').hidden = false;
+    this.updateBootOverlay(pct, text);
+  }
+  updateBootOverlay(pct, text) {
+    if (Number.isFinite(Number(pct))) this.bootPct = Math.max(this.bootPct, clamp(Math.round(Number(pct)), 0, 100));
+    $('sv-boot-fill').style.width = this.bootPct + '%';
+    $('sv-boot-pct').textContent = this.bootPct + '%';
+    if (typeof text === 'string' && text.trim()) {
+      const clean = text.trim();
+      $('sv-boot-text').textContent = clean;
+      if (this.bootDismissed && !this.ready && !this.cycles) this.modelStatus(clean);
+    }
+  }
+  hideBootOverlay() { $('sv-boot-overlay').hidden = true; }
 
   modelStatus(text) {
     $('sv-model-status').textContent = text;
@@ -2245,4 +1247,12 @@ export class StreetviewWorkbench {
     if (compare.mode === 'video') compare.setMode('wipe');
     compare.goToIndex(index);
   }
+}
+
+export function createStreetview(options, ...args) {
+  const settings = options?.map || args.length === 0 ? (options || {}) : {
+    map: options, routesById: args[0], local: args[1], compare: args[2], notify: args[3],
+    onBeforeOpen: args[4], onClose: args[5],
+  };
+  return new StreetviewWorkbench(settings);
 }

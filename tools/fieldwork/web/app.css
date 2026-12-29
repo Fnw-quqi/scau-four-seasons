@@ -366,28 +366,6 @@ h1 {
   text-align: left;
 }
 #results button:hover { background: var(--surface-2); }
-#results .corridor-row strong {
-  color: var(--ink);
-  font-size: 13px;
-}
-#results .corridor-badge {
-  display: inline-block;
-  margin-left: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 10.5px;
-  font-weight: 600;
-  vertical-align: middle;
-  border: 1px solid var(--accent-border);
-  background: var(--accent-bg);
-  color: var(--accent);
-}
-#results .corridor-badge.is-branch {
-  border-color: var(--ctrl-border);
-  background: var(--surface-2);
-  color: var(--muted);
-}
-
 #results button+button { border-top: 1px solid var(--line); border-radius: 0; }
 #results small, .route-card small { color: var(--muted); }
 
@@ -2339,3 +2317,23 @@ main.streetview-active #districts { display: none; }
   .streetview-active #north { display: none; }
   .streetview-active #zoom { bottom: 5px; right: 5px; }
 }
+
+#map-view-mode button { gap: 5px; font-weight: 600; }
+#editor-toolbar button { height: 36px; padding: 0 10px; white-space: nowrap; border-color: #e7ba83; background: #fff4e4; color: #87521b; font-size: 12px; }
+#editor-toolbar button:hover { color: #6e3f10; background: #ffead0; }
+#video-legend { grid-column: 1 / -1; display: grid; grid-template-columns: 16px auto 16px auto; align-items: center; gap: 4px 8px; border-top: 1px solid var(--line); padding-top: 4px; }
+.line.video-route { border-color: #4a62d5; }
+.line.broken-route { border-top-style: dashed; border-color: #e02424; }
+.editor-route-actions { margin: 6px 0 9px; }
+.editor-route-actions button { width: 100%; min-height: 32px; padding: 5px 9px; border-color: #e7ba83; background: #fff4e4; color: #87521b; text-align: left; font-size: 12px; }
+@media (max-width: 899px) {
+  #map-view-mode { order: 2; }
+  #editor-toolbar { order: 5; }
+  #editor-toolbar button { height: 33px; }
+  #search-box { flex-basis: 100%; order: 4; }
+}
+
+#coverage-legend { grid-column: 1 / -1; display: grid; grid-template-columns: 16px auto 16px auto 16px auto; align-items: center; gap: 4px 8px; border-top: 1px solid var(--line); padding-top: 4px; }
+.line.coverage-good { border-color: #10b981; }
+.line.coverage-reshoot { border-color: #f59e0b; }
+.line.coverage-empty { border-color: #cbd5d1; }

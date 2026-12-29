@@ -571,7 +571,8 @@ export class CampusMap {
   constructor(data, bundle, onPick) {
     this.canvas = document.getElementById('map');
     this.base = this.canvas.getContext('2d');
-    this.overlay = document.getElementById('overlay').getContext('2d');
+    this.overlayCanvas = document.getElementById('overlay');
+    this.overlay = this.overlayCanvas.getContext('2d');
     this.scale = document.getElementById('scale');
     this.tooltip = document.getElementById('tooltip');
     this.reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -579,6 +580,12 @@ export class CampusMap {
     this.index = data.buildings_index;
     this.timeMode = 'day';
     this.viewMode = 'passes';
+    this.mapView = 'video';
+    this.activeVideoId = null;
+    this.activeVideoTime = 0;
+    this.videoCursor = null;
+    this.editOverlay = null;
+    this.interactionLocked = false;
     this.primaryOnly = false;
     this.district = '';
     this.priority = false;
@@ -597,12 +604,14 @@ export class CampusMap {
         box: bounds(item.xy),
       })),
     }));
-    this.contextRoads = (data.backdrop.context_roads || []).map(item => ({
+    this.contextRoads = (data.context_roads_nearby || data.backdrop.context_roads || []).map(item => ({
       ...item,
       path: pathOf(item, false),
       box: bounds(item.xy),
     }));
     this.offroadTracks = buildOffroadTracks(bundle);
+    this.snapRoads = [...(data.roads || []), ...(data.context_roads_nearby || [])];
+    this.videoRecords = this.buildVideoRecords(bundle);
 
     this.blocks = [...data.buildings_geo].sort((a, b) => Number(a.registered) - Number(b.registered));
     for (const item of this.blocks) {
@@ -625,46 +634,11 @@ export class CampusMap {
       });
     }
 
-    this.corridors = Array.isArray(data.corridors) ? data.corridors : [];
+    // Empty compatibility surface for the separately loaded streetview module.
+    this.corridors = [];
     this.corridorsById = new Map();
     this.corridorMeta = new Map();
     this.corridorByKey = new Map();
-    for (const corridor of this.corridors) {
-      this.corridorsById.set(corridor.corridor_id, corridor);
-      const memberKeys = new Set();
-      const memberByKey = new Map();
-      const memberRoads = [];
-      for (const m of corridor.members || []) {
-        memberKeys.add(m.segment_key);
-        memberByKey.set(m.segment_key, m);
-        this.corridorByKey.set(m.segment_key, corridor);
-        const r = this.byKey.get(m.segment_key);
-        if (r) memberRoads.push(r);
-      }
-      const spine = Array.isArray(corridor.spine_xy) && corridor.spine_xy.length >= 2
-        ? corridor.spine_xy
-        : (memberRoads[0]?.xy || []);
-      const spineArcs = polylineArcs(spine);
-      const box = Array.isArray(corridor.bbox) && corridor.bbox.length === 4
-        ? corridor.bbox
-        : bounds(memberRoads.flatMap(r => r.xy));
-      this.corridorMeta.set(corridor.corridor_id, {
-        memberKeys,
-        memberByKey,
-        memberRoads,
-        spine,
-        spineArcs,
-        totalM: Math.max(0, Number(corridor.total_m) || spineArcs.totalLen || 0),
-        box,
-        isMain: corridor.kind === 'main',
-      });
-    }
-    for (const road of this.lines) {
-      if (!this.corridorByKey.has(road.segment_key) && road.corridor_id) {
-        const c = this.corridorsById.get(road.corridor_id);
-        if (c) this.corridorByKey.set(road.segment_key, c);
-      }
-    }
 
     const [l, b, r, t] = data.meta.bbox;
     this.home = bounds([[l, b], [r, t], ...data.roads.flatMap(road => road.xy)]);
@@ -685,14 +659,7 @@ export class CampusMap {
     this.bind(onPick);
   }
 
-  corridorForRoad(roadOrKey) {
-    if (!roadOrKey) return null;
-    if (typeof roadOrKey === 'string') return this.corridorByKey.get(roadOrKey) || null;
-    if (roadOrKey.corridor_id && this.corridorsById.has(roadOrKey.corridor_id)) {
-      return this.corridorsById.get(roadOrKey.corridor_id);
-    }
-    return this.corridorByKey.get(roadOrKey.segment_key) || null;
-  }
+  corridorForRoad() { return null; }
 
   isSpotlightRoad(road) {
     if (!road) return false;
@@ -700,39 +667,106 @@ export class CampusMap {
     return road === this.spotlightRoad;
   }
 
-  projectPointToCorridor(point, corridor) {
-    const meta = corridor ? this.corridorMeta.get(corridor.corridor_id) : null;
-    if (!meta || !meta.spine || meta.spine.length < 2) {
-      return { s_m: 0, p: 0, x: point?.[0] || 0, y: point?.[1] || 0, tx: 1, ty: 0 };
-    }
-    const u = projectToPolyline(point, meta.spine, meta.spineArcs.cum, meta.spineArcs.totalLen);
-    const totalM = meta.totalM || meta.spineArcs.totalLen || 0;
-    const sample = samplePolyline(meta.spine, u, meta.spineArcs);
-    return {
-      s_m: clamp(u * totalM, 0, totalM),
-      p: clamp(u, 0, 1),
-      x: sample?.x ?? point[0],
-      y: sample?.y ?? point[1],
-      tx: sample?.tx ?? 1,
-      ty: sample?.ty ?? 0,
-    };
+  projectPointToCorridor(point) {
+    return { s_m: 0, p: 0, x: point?.[0] || 0, y: point?.[1] || 0, tx: 1, ty: 0 };
   }
 
-  sampleCorridor(corridor, sM, dir = 'forward') {
-    const meta = corridor ? this.corridorMeta.get(corridor.corridor_id) : null;
-    if (!meta || !meta.spine || meta.spine.length < 2) return null;
-    const totalM = meta.totalM || meta.spineArcs.totalLen || 0;
-    const u = totalM > 1e-6 ? clamp(sM / totalM, 0, 1) : 0;
-    const pt = samplePolyline(meta.spine, u, meta.spineArcs);
-    if (!pt) return null;
-    const sign = dir === 'reverse' ? -1 : 1;
-    return {
-      x: pt.x,
-      y: pt.y,
-      tx: pt.tx,
-      ty: pt.ty,
-      yaw_deg: Math.atan2(sign * pt.ty, sign * pt.tx) * 180 / Math.PI,
+  sampleCorridor() { return null; }
+
+  setMapView(mode) {
+    if (!['video', 'coverage'].includes(mode) || mode === this.mapView) return;
+    this.mapView = mode;
+    this.invalidate();
+  }
+
+  setInteractionLocked(locked) { this.interactionLocked = Boolean(locked); }
+  worldToScreen(xy) { return this.screen(xy); }
+  screenToWorld(sx, sy) { return this.world([sx, sy]); }
+  getViewState() { return { x: this.x, y: this.y, z: this.z, width: this.w, height: this.h, dpr: this.dpr, mapView: this.mapView, district: this.district }; }
+  getSnapRoads() { return this.snapRoads; }
+  redraw() { this.invalidate(); }
+
+  setEditOverlay(overlay) {
+    this.editOverlay = overlay || null;
+    const handles = this.editOverlay && typeof this.editOverlay === 'object' &&
+      ['onPointerDown', 'onPointerMove', 'onPointerUp', 'onContextMenu'].some(key => typeof this.editOverlay[key] === 'function');
+    this.overlayCanvas.style.pointerEvents = handles ? 'auto' : 'none';
+    this.overlayCanvas.style.touchAction = handles ? 'none' : 'auto';
+    this.invalidate(false);
+  }
+
+  setVideoCursor(videoId, tSec = 0) {
+    const record = videoId ? this.videoRecords.get(videoId) : null;
+    this.activeVideoId = record?.route.video_id || null;
+    this.activeVideoTime = Number.isFinite(tSec) ? tSec : 0;
+    this.videoCursor = record ? this.routePosition(record, this.activeVideoTime) : null;
+    this.invalidate(false);
+  }
+
+  buildVideoRecords(bundle) {
+    const records = new Map();
+    for (const route of bundle.routes || []) {
+      const points = route.track || [];
+      const broken = new Set((route.physics_anomalies || []).map(item => item.index).filter(index => index > 0));
+      for (let i = 1; i < points.length; i++) if (points[i].break_before) broken.add(i);
+      const runs = [];
+      const breaks = [];
+      let run = [];
+      for (let i = 0; i < points.length; i++) {
+        if (i > 0 && broken.has(i)) { if (run.length) runs.push(run); run = []; breaks.push({ index: i, a: points[i - 1], b: points[i] }); }
+        run.push({ point: points[i], index: i });
+      }
+      if (run.length) runs.push(run);
+      records.set(route.video_id, { route, points, broken, runs, breaks });
+    }
+    return records;
+  }
+
+  routePosition(record, tSec) {
+    const points = record.points;
+    if (!points.length) return null;
+    if (tSec <= points[0].t_sec) return points[0].xy;
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1], b = points[i];
+      if (tSec > b.t_sec) continue;
+      if (record.broken.has(i) || b.t_sec <= a.t_sec) return tSec - a.t_sec < b.t_sec - tSec ? a.xy : b.xy;
+      const f = clamp((tSec - a.t_sec) / (b.t_sec - a.t_sec), 0, 1);
+      return a.xy.map((v, j) => mix(v, b.xy[j], f));
+    }
+    return points.at(-1).xy;
+  }
+
+  videosNear(point, maxDistance = 15) {
+    const found = new Map();
+    const distanceTo = (p, a, b) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const f = clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+      const xy = [a[0] + f * dx, a[1] + f * dy];
+      return { distance: Math.hypot(p[0] - xy[0], p[1] - xy[1]), f, xy };
     };
+    for (const record of this.videoRecords.values()) {
+      const { route, points, broken } = record;
+      for (let i = 1; i < points.length; i++) {
+        if (broken.has(i)) continue;
+        const a = points[i - 1], b = points[i], hit = distanceTo(point, a.xy, b.xy);
+        if (hit.distance > maxDistance) continue;
+        const pass = (route.passes || []).find(p => i > p.start_idx && i <= p.end_idx) || route.passes?.[0];
+        const passIdx = pass?.pass_idx ?? 0;
+        const matched = (route.matched_roads || []).find(item => item.pass_idx === passIdx);
+        const seg = (route.segments || []).find(item => item.seg_idx === matched?.seg_idx) || route.segments?.[0];
+        const candidate = { videoId: route.video_id, title: route.title, passIdx, direction: matched?.direction || 'stationary', tSec: a.t_sec + (b.t_sec - a.t_sec) * hit.f, distance: hit.distance, worldPoint: hit.xy, rating: matched?.rating || seg?.rating || 'fair', reviewStatus: matched?.review_status || seg?.review_status || route.review_status, route };
+        const key = route.video_id + '#' + passIdx;
+        if (!found.has(key) || found.get(key).distance > hit.distance) found.set(key, candidate);
+      }
+    }
+    return [...found.values()].sort((a, b) => a.distance - b.distance || a.videoId.localeCompare(b.videoId) || a.passIdx - b.passIdx);
+  }
+
+  replaceBundle(bundle) {
+    this.bundle = bundle; this.videoPaths.clear(); this.videoRecords = this.buildVideoRecords(bundle);
+    this.offroadTracks = buildOffroadTracks(bundle);
+    this.paths.forEach(meta => meta.modes?.clear()); this.sortRoads();
+    this.setVideoCursor(this.activeVideoId, this.activeVideoTime); this.invalidate();
   }
 
   getRoadModeData(road, mode = this.timeMode) {
@@ -790,10 +824,6 @@ export class CampusMap {
 
   sortRoads() {
     this.lines.sort((a, b) => {
-      const caCorr = this.corridorForRoad(a);
-      const cbCorr = this.corridorForRoad(b);
-      const mainDiff = Number(caCorr?.kind === 'main') - Number(cbCorr?.kind === 'main');
-      if (mainDiff) return mainDiff;
       const ma = this.paths.get(a), mb = this.paths.get(b);
       const tierDiff = ROAD_TIER_RANK[ma.tier] - ROAD_TIER_RANK[mb.tier];
       if (tierDiff) return tierDiff;
@@ -836,37 +866,9 @@ export class CampusMap {
     this.invalidate();
   }
 
-  setSpotlightCorridor(corridor, fit = true) {
-    if (!corridor) {
-      const had = Boolean(this.spotlightCorridor || this.spotlightRoad || this.spotlightTrack);
-      this.spotlightCorridor = null;
-      this.spotlightCorridorMeta = null;
-      this.spotlightRoad = null;
-      this.spotlightMeta = null;
-      this.spotlightTrack = null;
-      this.selected = null;
-      this.selectedPass = null;
-      this.hitMarker = null;
-      if (had) this.fitBBox(this.home, true);
-      else this.invalidate();
-      return;
-    }
-    const meta = this.corridorMeta.get(corridor.corridor_id);
-    if (!meta) return;
-    this.spotlightCorridor = corridor;
-    this.spotlightCorridorMeta = meta;
-    this.spotlightRoad = null;
-    this.spotlightMeta = null;
-    this.spotlightTrack = null;
-    this.selected = null;
-    if (fit) {
-      const [l, b, r, t] = meta.box;
-      const mx = Math.max(24, (r - l) * 0.11);
-      const my = Math.max(24, (t - b) * 0.14);
-      this.fitBBox([l - mx, b - my, r + mx, t + my], true);
-    } else {
-      this.invalidate();
-    }
+  setSpotlightCorridor() {
+    this.spotlightCorridor = this.spotlightCorridorMeta = null;
+    this.invalidate();
   }
 
   setSpotlightRoad(road) {
@@ -994,19 +996,9 @@ export class CampusMap {
   }
 
   showRoute(route) {
-    this.cursor = null;
-    this.track = (route?.segments || []).map(segment => {
-      const road = this.byKey.get(segment.road?.segment_key);
-      const direction = segment.road?.direction;
-      const xy = road?.xy || segment.anchors.map(a => a.xy);
-      const points = direction === 'reverse' ? [...xy].reverse() : xy;
-      return { points, path: pathOf({ xy: points }, false), moving: direction !== 'stationary' };
-    });
-    if (this.track.length) {
-      const anchors = route.segments.flatMap(s => s.anchors.map(a => a.xy));
-      this.fitBBox(bounds([...anchors, ...this.track.flatMap(part => part.points)]));
-    }
-    this.invalidate(false);
+    this.track = [];
+    this.setVideoCursor(route?.video_id || null, 0);
+    if (route?.track?.length) this.fitBBox(bounds(route.track.filter(p => Array.isArray(p.xy)).map(p => p.xy)));
   }
 
   setCursor(xy) {
@@ -1048,7 +1040,8 @@ export class CampusMap {
     if (this.dirty) this.drawBase();
     this.dirty = false;
     this.drawOverlay(this.reduced.matches ? 0 : time);
-    if (this.flight || (!this.reduced.matches && (this.priority || this.track.length || this.cameraPose || time < this.flash))) {
+    if (this.flight || (!this.reduced.matches && (this.priority || this.track.length || this.cameraPose ||
+        (this.mapView === 'video' && this.videoRecords.size) || time < this.flash))) {
       this.invalidate(false);
     }
   }
@@ -1062,18 +1055,8 @@ export class CampusMap {
     ctx.lineCap = ctx.lineJoin = 'round';
   }
 
-  roadWidth(tier, road = null) {
+  roadWidth(tier) {
     const z = this.z;
-    const corridor = road ? this.corridorForRoad(road) : null;
-    if (corridor?.kind === 'main') {
-      if (tier === 'primary') return clamp((this.primaryOnly ? 6.4 : 5.6) * z, 2.35, 9.6);
-      return clamp(4.4 * z, 1.8, 7.2);
-    }
-    if (corridor?.kind === 'branch') {
-      if (tier === 'primary') return clamp(3.2 * z, 1.3, 5.2);
-      if (tier === 'secondary') return clamp(2.4 * z, 1.0, 3.8);
-      return clamp(1.7 * z, 0.8, 2.8);
-    }
     if (tier === 'primary') return clamp((this.primaryOnly ? 5.8 : 5.2) * z, 2.1, 9.0);
     if (tier === 'secondary') return clamp(3.7 * z, 1.45, 6.2);
     return clamp(2.5 * z, 1.05, 4.3);
@@ -1083,7 +1066,9 @@ export class CampusMap {
     const ctx = this.base, z = this.z;
     const isNight = this.timeMode === 'night';
     const theme = isNight ? THEMES.night : THEMES.day;
-    const rColors = RATING_COLORS[isNight ? 'night' : 'day'];
+    const rColors = this.mapView === 'coverage'
+      ? { excellent: '#10b981', good: '#10b981', fair: '#f59e0b', poor: '#f59e0b', uncovered: isNight ? '#64748b' : '#cbd5d1' }
+      : RATING_COLORS[isNight ? 'night' : 'day'];
     this.zoomBucket = 2 ** (Math.round(Math.log2(z) * 16) / 16);
     this.visibleLanes.clear();
     this.passBadges.length = 0;
@@ -1164,14 +1149,11 @@ export class CampusMap {
       for (const road of visibleRoads) {
         if (spotlight && this.isSpotlightRoad(road)) continue;
         const meta = this.paths.get(road);
-        const corr = this.corridorForRoad(road);
-        const isBranch = corr?.kind === 'branch';
         const extension = road.scope === 'context_extension' || !road.primary_in_csv;
-        const w = this.roadWidth(meta.tier, road) * (extension ? 0.78 : 1);
-        const branchFade = isBranch && !spotlight ? (isNight ? 0.72 : 0.80) : 1;
-        ctx.globalAlpha = (this.active(road) ? 1 : 0.23) * (extension ? 0.72 : 1) * branchFade * dimAlpha;
+        const w = this.roadWidth(meta.tier) * (extension ? 0.78 : 1);
+        ctx.globalAlpha = (this.active(road) ? 1 : 0.23) * (extension ? 0.72 : 1) * dimAlpha;
         ctx.strokeStyle = casing ? theme.casing : rColors.uncovered;
-        ctx.lineWidth = (w + (casing ? (isBranch ? 1.1 : 1.9) : 0)) / z;
+        ctx.lineWidth = (w + (casing ? 1.9 : 0)) / z;
         ctx.stroke(meta.path);
       }
     }
@@ -1185,6 +1167,7 @@ export class CampusMap {
       const record = this.getRoadModeData(road);
       const isSpot = spotlight && this.isSpotlightRoad(road);
       if (isSpot) spotlightRoads.push({ road, meta, record });
+      if (this.mapView === 'video') continue;
       if (this.viewMode === 'passes' && record.passes.length) {
         const { lanes, badges } = laneGeometry(road, meta, record, this.zoomBucket);
         for (const lane of lanes) this.visibleLanes.set(lane.pass.pass_id, lane);
@@ -1199,10 +1182,8 @@ export class CampusMap {
       if (isSpot) continue;
       const { drawSpans } = record;
       if (!drawSpans.length) continue;
-      const corr = this.corridorForRoad(road);
-      const isBranch = corr?.kind === 'branch';
       const extension = road.scope === 'context_extension' || !road.primary_in_csv;
-      const spanW = (this.roadWidth(meta.tier, road) + (isBranch ? 0.9 : 1.9)) * (extension ? 0.76 : 1);
+      const spanW = (this.roadWidth(meta.tier) + 1.9) * (extension ? 0.76 : 1);
       const alpha = (this.active(road) ? 1 : 0.24) * (extension ? 0.72 : 1) * dimAlpha;
 
       if (isNight) {
@@ -1216,7 +1197,7 @@ export class CampusMap {
       for (const span of drawSpans) {
         ctx.globalAlpha = alpha;
         ctx.strokeStyle = theme.casing;
-        ctx.lineWidth = (spanW + (isBranch ? 1.1 : 1.8)) / z;
+        ctx.lineWidth = (spanW + 1.8) / z;
         ctx.stroke(span.path);
       }
       for (const span of drawSpans) {
@@ -1397,6 +1378,59 @@ export class CampusMap {
     this.scale.textContent = `${metres} m`;
   }
 
+  drawVideoRoutes(ctx, time) {
+    const z = this.z;
+    const active = this.activeVideoId;
+    const ordered = [...this.videoRecords.values()].sort((a, b) => Number(a.route.video_id === active) - Number(b.route.video_id === active));
+    for (const record of ordered) {
+      const selected = record.route.video_id === active;
+      const districtMatch = !this.district || record.route.districts?.includes(this.district);
+      ctx.globalAlpha = selected ? 1 : districtMatch ? 0.25 : 0.12;
+      const width = selected ? 4.0 : 1.55;
+      for (const run of record.runs) {
+        if (run.length < 2) continue;
+        const points = run.map(item => item.point.xy);
+        const path = pathOf({ xy: points }, false);
+        ctx.strokeStyle = selected ? '#fff' : '#4a62d5';
+        ctx.lineWidth = (width + (selected ? 3 : 0.7)) / z;
+        ctx.stroke(path);
+        ctx.strokeStyle = selected ? '#3958df' : '#344bb4';
+        ctx.lineWidth = width / z;
+        ctx.stroke(path);
+        if (selected) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.1 / z;
+          ctx.stroke(trackArrows({ points, arrowZoom: 0 }, this.zoomBucket, 5));
+        }
+      }
+      ctx.globalAlpha = 1;
+      for (const broken of record.breaks) {
+        const path = pathOf({ xy: [broken.a.xy, broken.b.xy] }, false);
+        ctx.setLineDash([10 / z, 7 / z]);
+        ctx.strokeStyle = 'rgba(255,255,255,.9)';
+        ctx.lineWidth = (selected ? 6.5 : 5.2) / z;
+        ctx.stroke(path);
+        ctx.strokeStyle = '#e02424';
+        ctx.lineWidth = (selected ? 4.2 : 3.2) / z;
+        ctx.stroke(path);
+        ctx.setLineDash([]);
+        const radius = (4 + (this.reduced.matches ? 0 : 2.5 * (1 + Math.sin(time / 180)) / 2)) / z;
+        for (const point of [broken.a.xy, broken.b.xy]) {
+          ctx.beginPath(); ctx.arc(point[0], point[1], radius, 0, Math.PI * 2);
+          ctx.fillStyle = '#e02424'; ctx.fill();
+          ctx.lineWidth = 1.4 / z; ctx.strokeStyle = '#fff'; ctx.stroke();
+        }
+      }
+    }
+    if (this.videoCursor) {
+      const [x, y] = this.videoCursor;
+      const pulse = this.reduced.matches ? 0 : (1 + Math.sin(time / 190)) / 2;
+      for (const [size, color] of [[9 + pulse * 5, 'rgba(255,255,255,.62)'], [6, '#fff'], [3.8, '#3657e8']]) {
+        ctx.beginPath(); ctx.arc(x, y, size / z, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
+      }
+    }
+  }
+
   drawSpotlightLabel(ctx, theme, isNight) {
     let label = '', center = null;
     if (this.spotlightCorridor && this.spotlightCorridorMeta) {
@@ -1485,18 +1519,8 @@ export class CampusMap {
         if (district.bbox) text(district.name, midpoint(district.bbox), theme.labelDistrict);
       }
     } else {
-      for (const corr of this.corridors) {
-        if (corr.kind !== 'main') continue;
-        if (this.district && !corr.districts?.includes(this.district)) continue;
-        const meta = this.corridorMeta.get(corr.corridor_id);
-        if (!meta?.spine?.length) continue;
-        const mid = samplePolyline(meta.spine, 0.5, meta.spineArcs);
-        if (mid) text(corr.name, [mid.x, mid.y], theme.labelRoad);
-      }
       for (let i = roads.length - 1; i >= 0; i--) {
         const road = roads[i];
-        const corr = this.corridorForRoad(road);
-        if (corr?.kind === 'main') continue;
         if (this.active(road) && road.name !== '未命名') {
           text(road.name, road.xy[Math.floor(road.xy.length / 2)], theme.labelRoad);
         }
@@ -1557,6 +1581,7 @@ export class CampusMap {
       ctx.lineWidth = 1.8 / z;
       ctx.stroke(trackArrows(track, this.zoomBucket, 6));
     }
+    if (this.mapView === 'video') this.drawVideoRoutes(ctx, time);
     const focus = spotlight ? this.selectedPass : (this.hoverPass || this.selectedPass);
     if (focus && spotlight) {
       const lane = this.visibleLanes.get(focus.pass_id);
@@ -1642,6 +1667,8 @@ export class CampusMap {
         ctx.fill();
       }
     }
+    const renderEditor = typeof this.editOverlay === 'function' ? this.editOverlay : this.editOverlay?.render;
+    renderEditor?.call(this.editOverlay, ctx, { map: this, time, screen: xy => this.screen(xy), world: (sx, sy) => this.world([sx, sy]) });
   }
 
   pickPass([x, y], point, touch) {
@@ -1828,14 +1855,29 @@ export class CampusMap {
       return [e.clientX - rect.left, e.clientY - rect.top];
     };
     const span = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const editPosition = e => { const r = this.overlayCanvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    const editEvent = (name, e) => {
+      const handler = this.editOverlay?.[name];
+      if (typeof handler !== 'function') return;
+      e.preventDefault(); e.stopPropagation();
+      const screenPoint = editPosition(e);
+      handler.call(this.editOverlay, e, screenPoint, this.world(screenPoint), this);
+      this.invalidate(false);
+    };
+    this.overlayCanvas.addEventListener('pointerdown', e => { editEvent('onPointerDown', e); if (this.editOverlay?.onPointerDown) this.overlayCanvas.setPointerCapture(e.pointerId); });
+    this.overlayCanvas.addEventListener('pointermove', e => editEvent('onPointerMove', e));
+    this.overlayCanvas.addEventListener('pointerup', e => editEvent('onPointerUp', e));
+    this.overlayCanvas.addEventListener('pointercancel', e => editEvent('onPointerUp', e));
+    this.overlayCanvas.addEventListener('contextmenu', e => editEvent('onContextMenu', e));
     let tap;
     canvas.addEventListener('wheel', e => {
+      if (this.interactionLocked) return;
       e.preventDefault();
       const delta = e.deltaY * (e.deltaMode ? 16 : 1);
       this.zoom(Math.exp(clamp(-delta * 0.002, -1, 1)), pos(e));
     }, { passive: false });
     canvas.onpointerdown = e => {
-      if (e.button !== 0 || fingers.size >= 2) return;
+      if (this.interactionLocked || e.button !== 0 || fingers.size >= 2) return;
       this.tooltip.hidden = true;
       this.setHoverPass(null);
       canvas.setPointerCapture(e.pointerId);
@@ -1844,6 +1886,7 @@ export class CampusMap {
       canvas.style.cursor = 'grabbing';
     };
     canvas.onpointermove = e => {
+      if (this.interactionLocked) return;
       const a = fingers.get(e.pointerId), b = pos(e);
       if (!a) {
         if (!fingers.size && e.pointerType === 'mouse') this.hover(b);
@@ -1859,9 +1902,12 @@ export class CampusMap {
     };
     canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = e => {
       if (!fingers.delete(e.pointerId)) return;
-      if (tap && e.type === 'pointerup') {
-        const picked = this.pickDetail(pos(e), e.pointerType !== 'mouse');
-        onPick(picked.item, false, false, picked.hitInfo, picked.worldPoint);
+      if (tap && e.type === 'pointerup' && !this.interactionLocked) {
+        const screenPoint = pos(e);
+        const worldPoint = this.world(screenPoint);
+        const nearbyVideos = this.videosNear(worldPoint, 15);
+        const picked = this.pickDetail(screenPoint, e.pointerType !== 'mouse');
+        onPick(picked.item, false, false, picked.hitInfo, picked.worldPoint, nearbyVideos, worldPoint);
       }
       tap = null;
       canvas.style.cursor = 'grab';

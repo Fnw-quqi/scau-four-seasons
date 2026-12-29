@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # 五山校园实拍路书与覆盖地图工具
 
-本目录提供一套独立的校园实拍视频两级采证、脱敏 L1 路书校验与静态矢量覆盖地图构建工具，采用 **MIT** 许可，基于 **Python 3.10+ 标准库**（零第三方 Python 依赖）与零框架原生前端（零 npm 依赖），本机只需安装 `ffmpeg` 和 `ffprobe`。
+本目录提供一套独立的校园实拍视频两级采证、脱敏 L1 路书校验、本机网页拉线纠偏与静态矢量覆盖地图构建工具，采用 **MIT** 许可，基于 **Python 3.10+ 标准库**（零第三方 Python 依赖）与零框架原生前端（零 npm 依赖），本机只需安装 `ffmpeg` 和 `ffprobe`。
 
 > **与 `tools/terrain_survey/fieldwork.py` 的区别**：[tools/terrain_survey/](../terrain_survey/README.md) 下的 `fieldwork.py` 是 GPL-3.0-only 的地形踏勘现场核对脚本，依赖 `shapely` 等科学计算库；本目录 `tools/fieldwork/` 专职校园实拍视频路书编录与全校 606 路 / 372 栋建筑实拍覆盖地图，二者定位独立、互不冲突。覆盖地图作为独立静态页按需打开，不改动游戏运行包 `SHELL`、锁文件或首页预加载。
 
@@ -9,25 +9,26 @@
 
 ## 目录与模块分工
 
+> **架构精简说明**：原 `corridors.py` 走廊拓扑合并模块已退役移除；现行工具回归「一条视频 = 一条连续轨迹 `track`」的 Schema v2 主线，道路覆盖由 `build.py` 在编译期做紧阈值几何匹配自动算出，本机素材库同步也回归按视频维护总台账与侧记卡。
+
 | 文件 / 目录 | 职责 |
 | --- | --- |
-| `common.py` | 十区、光照时段（`time_of_day`: `day`/`night`/`mixed`）、五档评级（`excellent`/`good`/`fair`/`poor` 与未拍 `uncovered`）及观察类别常量（含 `greenery` 行道树绿化与 `roadside_facility` 路侧设施）、UTF-8 BOM 安全 CSV 读取、[base.json](../../src/campus/terrain74/inputs/geo/base.json) 与进度表映射（606 逻辑路 / 628 折线段、主要道路 `road_tier` 分级、372 栋登记楼 / 235 轮廓 / 6 处共享轮廓 / 128 栋未定位楼栋）、校内平面坐标校验与周边候选查询 |
-| `extract_l1.py` | 0-token L1 预处理：调用 `ffprobe`/`ffmpeg` 读基础元信息（丢弃设备型号与原始 GPS），按 `0.2 fps`（短片 `0.5 fps`）生成带时间戳的 3×3 九宫格联系表、缩略图、本机 `manifest.local.json`、周边候选清单与含 `time_of_day`/`rating`/`scenery_note` 示例的 `.draft.json` 草稿 |
+| `common.py` | 十区、光照时段（`time_of_day`: `day`/`night`/`mixed`）、五档评级（`excellent`/`good`/`fair`/`poor` 与未拍 `uncovered`）、轨迹来源（`ai_draft`/`gpx`/`human_edit`/`migrated_v1`）及观察类别常量（含 `greenery` 行道树绿化与 `roadside_facility` 路侧设施）、UTF-8 BOM 安全 CSV 读取、[base.json](../../src/campus/terrain74/inputs/geo/base.json) 与进度表映射（606 逻辑路 / 628 折线段 + 校外 500 m 邻近路 `context_roads_nearby`、主要道路 `road_tier` 分级、372 栋登记楼 / 235 轮廓 / 6 处共享轮廓 / 128 栋未定位楼栋）、校内平面坐标校验（允许主底图外扩 800 m 含校外接驳段）与周边候选查询 |
+| `extract_l1.py` | 0-token L1 预处理：调用 `ffprobe`/`ffmpeg` 读基础元信息（丢弃设备型号与原始 GPS），按 `0.2 fps`（短片 `0.5 fps`）生成带时间戳的 3×3 九宫格联系表、缩略图、可选 480p 预览片、本机 `manifest.local.json`、周边候选清单与 `.draft.json` 草稿；支持 `--gpx` / `--gpx-offset` 导入 WGS84 轨迹（自动拦截 GCJ-02 火星坐标，0-token 输出脱敏米制轨迹到本机 `gpx_tracks/`） |
 | `extract_l2.py` | L2 开工按需精抽：按 `video_id` 与起止秒从本机原片截取原分辨率高清帧到 `<local-dir>/l2_frames/<site-id>/`，用于具体楼栋或路段精修前建档 |
-| `corridors.py` | 全校「主要道路走廊 + 岔路口/支路」确定性拓扑合并模型：将同名主干路（含别名归并与双幅并行路/桥面）合并为单线无折返主中轴并防重复计长，标注成员 `reversed`/`dual_lane` 与里程区间；将 `未命名` 路段按 `road_tier` 拆分为连续 2 度支链并基于连接主干与最近建筑自动命名，输出 `junctions` 岔路口刻度供地图与 OneDrive 索引复用 |
-| `sync_catalog.py` | 本机素材库 Markdown 索引同步：结合公开 L1 路书、`corridors.py` 合并模型与本机 `<local-dir>/source_map.local.json`、`manifest.local.json`、`l2_*`，在素材库根目录生成总台账、在各原视频同目录生成同名 `.md` 侧记卡，并在 `按道路整理（AI维护）/` 下按「主要道路 / 岔路口与支路」生成整路档案（含里程覆盖、缺口与沿途岔路口），安全清理淘汰的旧碎段 `.md`（零物理切片、只写/删目标目录 `.md`，绝不改动原片，也不进 Git） |
-| `validate.py` | 确定性门禁校验器：检查 [route.v1.schema.json](../../docs/progress/fieldwork/schema/route.v1.schema.json) 结构（向后兼容旧版路书，支持 `time_of_day`、五档 `rating`、锚点 `scenery_note`）、底图道路与楼栋主键、三态事实、夜景/晃动防脑补规则与夜景 `excellent` 提示、校内坐标边界、隐私脱敏正则，以及跨文件对向配对与单文件往返（`-rt-`）双向绑路对称性告警 |
-| `build.py` | 编译期裁瘦底图（保留 `width_m`、`road_tier` 主要道路分级及 `corridors.py` 产出的 `corridors` 主干/支路合并模型）并合并 [roads.csv](../../docs/progress/districts/roads.csv)、[exteriors.csv](../../docs/progress/districts/exteriors.csv)、[buildings.csv](../../docs/progress/districts/buildings.csv) 与已校验 L1 路书，生成日/夜分桶统计、`road_spans` 逐处最优评级与 `road_passes` 逐趟索引，输出静态站点到 `.wushan-parts/fieldwork/`（不进 Git），支持 `--serve` 多线程本机只读预览、3D 引擎托管与按需 Cycles 街景接口 |
+| `sync_catalog.py` | 按视频回归的本机素材库 Markdown 索引同步：结合公开 L1 路书（Schema v2 轨迹来源、物理异常红点与自动匹配道路）与本机 `<local-dir>/source_map.local.json`、`manifest.local.json`、`l2_*`，在素材库根目录生成总台账并在各原视频同目录生成同名 `.md` 侧记卡，同时白名单安全清理已退役的历史旧道路稿目录（绝不改动原片，也不进 Git） |
+| `validate.py` | 确定性门禁校验器：支持 Schema v2（顶层连续 `track` + 语义大段 `segments`，向下兼容 [route.v1.schema.json](../../docs/progress/fieldwork/schema/route.v1.schema.json)）、底图楼栋主键、三态事实、夜景/晃动防脑补、隐私脱敏正则（含 `.gpx` 路径拦截）以及**物理连续性体检**（`OUT_OF_BOUNDS` / `EXPLICIT_BREAK` / `SAME_TIME_JUMP` / `TELEPORT_JUMP` / `OVERSPEED`，`unverified` 告警标红、`human_verified` 或 `--strict-physics` 硬拦截） |
+| `build.py` | 编译期裁瘦底图（保留 `width_m`、`road_tier` 与 `context_roads_nearby`），将 v2 连续 `track` 按紧阈值（横向 ≤ 4 m、航向角 ≤ 30°、歧义差 ≥ 1.5 m）自动投影到官方道路生成日/夜分桶覆盖、`road_spans` 与 `road_passes`，输出静态站点到 `.wushan-parts/fieldwork/`（不进 Git）；`--serve` 模式仅监听 `127.0.0.1`，提供只读本地媒体直连、3D 引擎托管、按需 Cycles 街景接口以及本机安全编辑保存 API（`--routes-dir` / `--no-edit`） |
 | `render_daemon.py` | 本机 Cycles 街景渲染守护模块：懒启动单个后台 Blender 进程，解析 Cycles stdout 实时进度并估算剩余时间（`stage`/`stage_label`/`progress`/`elapsed_sec`/`eta_sec`/`sample`/`total_samples`/`first_frame_done`），支持 `stop()` 主动释放显存/内存并保留再次懒启动能力 |
 | `blender_streetview_worker.py` | 由 `render_daemon.py` 调用的后台 Blender 街景工作脚本：根据实拍地图坐标贴地求高、按需裁切周边场景并以 OPTIX/CUDA/CPU 渲染单帧 JPG |
-| `test_fieldwork.py` | 标准库 `unittest` 回归测试：覆盖真实底图与 `road_tier` 分级、`road_spans` 投影切分、`/__local__/` 与 `/_local/` 白名单、HTTP 206 Range 流、3D 引擎 `.gz` 静态头规则与街景渲染接口，以及多类隐私泄露、时段矛盾、夜景强填细部、非法引用反例的自动拦截 |
-| `web/` | 零构建纯静态 Canvas 2D 覆盖地图前端（`index.html`、`app.css`、`map.js`、`sidebar.js`、`local_mount.js`、`compare.js`、`streetview.js`、`app.js`），含独立严格 CSP，适配桌面与触屏 |
+| `test_fieldwork.py` | 标准库 `unittest` 回归测试：覆盖真实底图、Schema v2 校验与物理连续性门禁、GPX 脱敏导入与火星坐标拦截、紧阈值道路匹配、本机编辑保存 API 安全边界、`/__local__/` 与 `/_local/` 白名单、HTTP 206 Range 流、3D 引擎 `.gz` 静态头与多类隐私/夜景反例拦截 |
+| `web/` | 零构建纯静态 Canvas 2D 覆盖地图前端（`index.html`、`app.css`、`map.js`、`sidebar.js`、`editor.js`、`local_mount.js`、`compare.js`、`streetview.js`、`app.js`），其中 `editor.js` 为独立本机「点图拉线纠偏」工具；含独立严格 CSP，适配桌面与触屏 |
 
 ## 常用命令
 
-以下命令均在仓库根目录运行，支持 `python3 -I` 隔离模式。`<video-file>` 与 `<local-dir>` 为你本机未入库的视频文件与本地工作目录占位路径（绝不提交到 Git）。
+以下命令均在仓库根目录运行，支持 `python3 -I` 隔离模式。`<video-file>`、`<local-dir>` 与 `<wgs84.gpx>` 均为本机未入库路径占位符（绝不提交到 Git）。
 
-### 1. L1 预处理（抽九宫格联系表、缩略图与候选清单）
+### 1. L1 预处理（抽联系表、缩略图、候选清单与可选 GPX 定轨）
 
 ```sh
 python3 -I tools/fieldwork/extract_l1.py \
@@ -35,47 +36,61 @@ python3 -I tools/fieldwork/extract_l1.py \
   --video-id vid-202612-ts-route-01 \
   --title "泰山 · 路段起止示意" \
   --districts taishan \
-  --local-dir "<local-dir>"
+  --local-dir "<local-dir>" \
+  --preview-video \
+  --gpx "<wgs84.gpx>"
 ```
 
-若 `ffmpeg` / `ffprobe` 不在系统 `PATH` 中，可追加 `--ffmpeg` / `--ffprobe` 指定可执行路径。
+常用参数说明：
 
-### 2. 校验所有公开 L1 路书
+- `--gpx <file>`：导入 WGS84 原始坐标 `.gpx` 轨迹（不传时会自动探测与视频同名的 `.gpx`），自动侦测并拒绝 GCJ-02 火星坐标，仅把简化后的校内米制坐标与秒数写入 `<local-dir>/gpx_tracks/<video_id>.track.json`；
+- `--gpx-offset <sec>`：当视频元数据缺少 `creation_time` 时，指定 GPX 首点对齐到视频第几秒（默认 `0.0`）；
+- `--preview-video`：生成 480p 本机预览片，便于浏览器拖动播放以及在转弯处做 1 fps 局部加密复核；
+- `--ffmpeg` / `--ffprobe`：当 `ffmpeg` / `ffprobe` 不在系统 `PATH` 中时显式指定可执行文件。
+
+### 2. 校验所有公开 L1 路书（含物理连续性体检）
 
 ```sh
 python3 -I tools/fieldwork/validate.py --routes docs/progress/fieldwork/routes
 ```
 
-追加 `--strict-warnings` 可将警告升级为失败退出码。目录校验内置两类双向绑路对称性提醒（`WARN`，允许合理双幅/环线差异而不误杀）：
+常用参数说明：
 
-- **跨文件对向配对**（`n2s`↔`s2n`、`e2w`↔`w2e`、`cw`↔`ccw`、`in`↔`out`）：按 `(prefix, 方向轴)` 分组（支持跨版本后缀配对，不静默丢弃同向多文件；优先按相同后缀一一配对，剩余跨版本及单边多出文件与对端继续逐对校验），核对 `districts` 一致性、`segment_key` 集合重合度（Jaccard ≥ `0.6` 且单边独有 ≤ `2` 段）与 `road: null` 比例差（差值 ≥ `0.25` 且数量差 ≥ `2` 段时告警）。
-- **单文件往返**（`-rt-` 且无跨文件配对）：核对非空绑路同时覆盖 `forward` 与 `reverse`（忽略 `stationary`），以及去回程 `segment_key` 集合 Jaccard 重合度（重合度 < `0.5` 且不满足合法闭合环线特征——前后半程各至少 `2` 个有向绑路段、跨半程共享非“未命名”路名且首尾同段或端点距离 ≤ `150m`——时告警）。
+- `--strict-physics`：将物理连续性异常在未核验（`unverified`）草稿阶段也升级为错误拦截（默认草稿报 `WARNING`，已核验 `human_verified` 路书始终硬拦截）；
+- `--strict-warnings`：将所有警告升级为失败退出码；
+- `--local-dir <dir>`：仅在本机读取 `source_map.local.json` 的粗定位起点提示，发现首点偏差 > 350 m 时给出本机核对提醒。
 
-### 3. 构建覆盖地图并启动本地预览
+> 仅针对遗留 `schema_version: 1` 路书保留跨文件对向配对与单文件往返（`-rt-`）双向绑路对称性告警；现行 `schema_version: 2` 路书改由连续 `track` 物理连续性体检 + 编译期紧阈值几何匹配保障路线质量。
 
-```sh
-python3 -I tools/fieldwork/build.py --out .wushan-parts/fieldwork --serve 4387
-```
-
-若本机有 `extract_l1.py` 产出的未入库素材目录，可追加 `--local-dir "<local-dir>"` 在内存中开启只读白名单媒体直连（支持 HTTP 206 `Range` 拖动播放，**绝不把本地文件拷贝到 `--out` 构建目录或写入 Git**）：
+### 3. 构建覆盖地图、启动本机预览与网页「点图拉线纠偏」
 
 ```sh
-python3 -I tools/fieldwork/build.py --out .wushan-parts/fieldwork --serve 4387 --local-dir "<local-dir>"
+python3 -I tools/fieldwork/build.py \
+  --out .wushan-parts/fieldwork \
+  --serve 4387 \
+  --local-dir "<local-dir>" \
+  --routes-dir docs/progress/fieldwork/routes
 ```
 
-顶栏「3D 同机位对比」支持直接加载含 `baseline_manifest.json` 的包目录，也可向下查找父目录中的两层子目录。重复传入 `--baseline-dir` 可合并多个目录，重复 ID 保留第一次找到的有效包，面板默认打开第一个包。
+服务仅监听本机 `127.0.0.1`，在浏览器打开 `http://127.0.0.1:4387/` 即可按白天/夜景、主要道路分级（`road_tier`）与五档评级（很好/好/中/差/未拍）浏览全校 606 路实拍覆盖、372 栋建模盲区、物理异常红点与视频时间轴。
 
-```sh
-python3 -I tools/fieldwork/build.py --out .wushan-parts/fieldwork --serve 4387 --baseline-dir "<first-pack>" --baseline-dir "<more-packs>"
-```
+常用本机预览与编辑参数：
 
-服务仅监听本机 `127.0.0.1`，在浏览器打开 `http://127.0.0.1:4387/` 即可按白天/夜景、主要道路分级（`road_tier`）与五档评级（很好/好/中/差/未拍）浏览全校 606 路逐处子段覆盖（`road_spans`）、372 栋建模盲区与视频时间轴。
+- `--local-dir <dir>`：在内存中开启只读白名单媒体直连（支持 HTTP 206 `Range` 拖动播放，**绝不把本地文件拷贝到 `--out` 或写入 Git**）；
+- `--routes-dir <dir>`：指定本机安全保存 API（`/api/editor-config`、`/api/save-route`）允许回写的既有路书目录（默认 `docs/progress/fieldwork/routes`）；
+- `--no-edit`：显式关闭本机路书编辑与保存 API，纯只读预览；
+- `--baseline-dir <dir>`：挂载 3D 同机位对比包目录或其父目录（可重复传入，支持两层子目录发现，纯内存只读）。
 
-默认「多线轨迹」每趟一线，顺向和逆向各靠行进方向右侧，箭头指向拍摄者的行进方向，原地环拍用居中虚线。颜色随锚点画质变化。每侧最多展开 4 趟，`+N` 表示该侧另有 N 趟。悬停某条线可追踪整条视频路线，点击线或角标可查看该折线全部趟次并跳播。顶栏「单线总览」切回各处最优画质。
+#### 使用网页「点图拉线纠偏」（`web/editor.js`）
 
-`routes.bundle.json` 的 `road_passes[segment_key]` 按 `day`、`night` 分组，每个绑路片段生成唯一的 `video_id#seg_idx`。每趟保留起止秒、方向、整趟评级及按锚点切分的 `spans`，其中 `u0` 到 `u1` 为沿底图折线的里程占比。各组按画质从好到差、视频 ID 和片段序号排序，选「全部」时合并两组并按相同规则重排。`road_spans` 和 `road_coverage` 仍分别用于单线总览和道路统计。
+当视频无 GPX 或草稿存在红色物理异常点时，可直接在本地预览网页内边看视频边拉线纠偏：
 
-> **逐秒对照隐私红线**：`--baseline-dir` 仅提供只读内存接口 `/_local/baseline/status.json`（未挂载时返回 `200 {"enabled":false,"packs":[]}`，不产生 404）与 `/_local/baseline/<id>/<relpath>`（严格校验 `baseline_manifest.json` 白名单、扩展名白名单 `.json/.jpg/.jpeg/.png/.webp/.mp4`、`Path.resolve().is_relative_to()` 与 MP4 `Range 206`），**绝不向 `--out` 拷贝任何图片/视频或写入任何本机路径**。非本机公开部署不会探测 `/_local/baseline/`，仍可在浏览器内通过「挂载目录」零服务器只读加载本地对照包。
+1. **按当前秒选趟进入编辑**：在地图上点击目标视频或展开侧栏时间轴，拖动视频播放到待核对的秒数；存在往返多趟经过同一路段时，编辑器会**按当前视频播放秒自动锁定对应那一趟**，避免误拖错趟节点。
+2. **点图加点、拖点对齐与时间锁**：在地图上直接拖动轨迹节点、点选连线插入新点或微调折线贴合真实道路。对已对齐实拍画面标志物的关键节点打开**时间锁（`locked`）**，防止后续插值或重排改动它的秒数；原地停留点可记录离开时间 `t_end_sec`，真实跳段处可切换 `break_before`。
+3. **草稿保存**：点击「保存草稿」时，后端会校验同源会话令牌与乐观锁 `edit_version`，自动跑完 `validate.py` 并以 LF 行尾原子回写对应 `docs/progress/fieldwork/routes/<video_id>.json`（同时递增 `edit_version`、记为 `track_source: "human_edit"`）。草稿阶段允许保留未处理完的物理告警，方便分次校对。
+4. **锁定已人工核验（二次确认）**：当该条视频所有红点均已消除、路线与视频画面全程核对一致后，点击「锁定已人工核验」并完成**二次确认**弹窗；后端会强制以 `human_verified` 级别执行 `validate.py` 物理硬门禁，全部通过才正式锁定写入，存在任何超速/跳变/断轨/越界都会拒绝锁定并高亮提示位置。
+
+> **安全边界**：编辑保存 API 仅在 `--serve` 监听 `127.0.0.1` 且未传 `--no-edit` 时开启，只允许覆写 `--routes-dir` 内已有的合法 `video_id.json`（拦截路径穿越、软链接、超大包体与并发覆写）；纯静态公开部署不会暴露写接口。
 
 #### 实景对比（实时 3D 校园引擎 + 本机 Cycles 按需渲染）
 
@@ -109,9 +124,9 @@ python3 -I tools/fieldwork/extract_l2.py \
 
 默认输出到 `<local-dir>/l2_frames/<site-id>/`，可用 `--out` 覆盖输出目录，`--fps` 默认 `1.0`。
 
-### 5. 同步本机素材库总台账、逐片侧记卡与按道路档案
+### 5. 同步本机素材库总台账与逐片侧记卡（按视频回归）
 
-可在任意本机原片素材库目录运行 `sync_catalog.py`，结合公开 L1 路书、`corridors.py` 全校走廊合并模型与 `<local-dir>`（含私密原片映射 `source_map.local.json`、`manifest.local.json` 及 `l2_frames/`、`l2_dossiers/`），在素材库根目录生成 `视频索引与状态总览.md`，在每条视频同目录生成同名 `.md` 侧记卡（若同目录存在同名不同后缀视频，自动退化为 `<名>.<后缀>.md` 防覆盖），并在 `按道路整理（AI维护）/` 目录按合并后的「主要道路（主干走廊）」与「岔路口与支路」生成 `道路实拍索引总览.md` 与整路 `.md` 档案（零物理切片，按走廊主中轴换算正向/反向里程、`mm:ss–mm:ss` 时间窗、待补拍缺口与沿途岔路口；非 `--dry-run` 时安全清理该目录内已淘汰的旧碎段 `.md`）：
+可在任意本机原片素材库目录运行 `sync_catalog.py`，结合公开 L1 路书与 `<local-dir>`（含私密原片映射 `source_map.local.json`、`manifest.local.json` 及 `l2_frames/`、`l2_dossiers/`），在素材库根目录生成 `视频索引与状态总览.md`，并在每条视频同目录生成同名 `.md` 侧记卡（展示 Schema v2 轨迹来源、物理异常红点统计、自动匹配经过道路与关联 L2 精抽记录；若同目录存在同名不同后缀视频，自动退化为 `<名>.<后缀>.md` 防覆盖）：
 
 ```sh
 python3 -I tools/fieldwork/sync_catalog.py \
@@ -124,9 +139,9 @@ python3 -I tools/fieldwork/sync_catalog.py \
 - `--routes <dir>`：公开 L1 路书目录（默认 `docs/progress/fieldwork/routes`）；
 - `--source-map <file>`：显式指定原片相对路径与 `video_id` 的映射 JSON（覆盖 `<local-dir>/source_map.local.json`，格式为 `{"schema_version": 1, "mappings": {"subdir/clip_a.mp4": "vid-202612-demo-01"}}`）；
 - `--catalog-name <name>`：根目录总台账文件名（默认 `视频索引与状态总览.md`）；
-- `--dry-run`：仅输出将新建/更新/无变化/删除的 `.md` 文件列表与统计，不实际写盘或删除。
+- `--dry-run`：仅输出将新建/更新/无变化/白名单清理的 `.md` 文件列表与统计，不实际写盘或删除。
 
-> **安全与隐私边界**：`sync_catalog.py` 仅写入素材库目录内的 `.md` 文本（清理旧碎段时仅限删除 `按道路整理（AI维护）/` 下已淘汰的 `.md` 且拦截软链接与非 `.md` 文件），绝不修改、移动或重命名任何视频或照片原文件；`source_map.local.json` 与生成的总台账/侧记卡均只留存本机，**绝不提交到 Git**。
+> **安全与隐私边界**：`sync_catalog.py` 仅写入素材库目录内的 `.md` 文本，并在非 `--dry-run` 时按白名单安全清理早期遗留且已退役的旧道路索引 `.md`（校验自动生成标记、拦截软链接与非 `.md` 文件），绝不修改、移动或重命名任何视频或照片原文件；`source_map.local.json` 与生成的总台账/侧记卡均只留存本机，**绝不提交到 Git**。
 
 ### 6. 运行单元测试与仓库共建检查
 
@@ -136,7 +151,7 @@ git diff --cached --check
 python3 -I tools/ci/check_contributions.py
 ```
 
-提交 PR 前请按 [CONTRIBUTING.md](../../CONTRIBUTING.md) 核对暂存区，确认未混入 `<local-dir>` 或 `.wushan-parts/` 产物。
+提交 PR 前请按 [CONTRIBUTING.md](../../CONTRIBUTING.md) 核对暂存区，确认未混入 `<local-dir>`、`.gpx` 或 `.wushan-parts/` 产物。
 
 ## 在浏览器安全预览本机缩略图与原视频
 

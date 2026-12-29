@@ -20,12 +20,16 @@ ROOT_REQUIRED = {
     "segments", "sources_and_license",
 }
 ROOT_ALLOWED = ROOT_REQUIRED | {"gps_anchor_note", "time_of_day"}
+ROOT_V2_REQUIRED = ROOT_REQUIRED | {"track"}
+ROOT_V2_ALLOWED = ROOT_ALLOWED | {"track", "track_source", "edit_version"}
 SEGMENT_REQUIRED = {
     "seg_idx", "t_start", "t_end", "road", "quality", "night_degraded",
     "visible_buildings", "permanent_summary", "observations", "anchors",
     "review_status",
 }
 SEGMENT_ALLOWED = SEGMENT_REQUIRED | {"time_of_day", "rating"}
+SEGMENT_V2_REQUIRED = SEGMENT_REQUIRED - {"road", "anchors"}
+SEGMENT_V2_ALLOWED = SEGMENT_ALLOWED | {"label"}
 ROAD_REQUIRED = {"osm_id", "part", "segment_key", "road_name", "direction"}
 ROAD_ALLOWED = set(ROAD_REQUIRED)
 BUILDING_REQUIRED = {"building_id", "name", "side", "certainty"}
@@ -34,6 +38,9 @@ OBSERVATION_REQUIRED = {"category", "detail", "certainty", "basis", "permanence"
 OBSERVATION_ALLOWED = OBSERVATION_REQUIRED | {"t_sec"}
 ANCHOR_REQUIRED = {"t_sec", "xy", "label", "certainty"}
 ANCHOR_ALLOWED = ANCHOR_REQUIRED | {"rating", "scenery_note"}
+POINT_REQUIRED = {"t_sec", "xy"}
+POINT_ALLOWED = ANCHOR_ALLOWED | {"locked", "break_before", "t_end_sec"}
+SPEED_LIMITS = {"walk": 4.5, "bike": 15.0, "mixed": 15.0, "fixed_pan": 6.0}
 SOURCES_REQUIRED = {"road_basis", "license"}
 SOURCES_ALLOWED = set(SOURCES_REQUIRED)
 
@@ -43,6 +50,7 @@ PATH_RULES = (
     (re.compile(r"OneDrive", re.IGNORECASE), "OneDrive 本机路径"),
     (re.compile(r"review[/\\]fieldwork_local", re.IGNORECASE), "本机私密素材目录"),
     (re.compile(r"VID_[0-9]{8}_[0-9]{6}"), "原始视频文件名"),
+    (re.compile(r"\.gpx", re.IGNORECASE), "原始 .gpx 文件名或路径"),
 )
 GPS_RULES = (
     (re.compile(r"(?<!\d)113\.\d{3,}"), "原始经度"),
@@ -105,8 +113,7 @@ def _is_int(value) -> bool:
 
 
 def _is_number(value) -> bool:
-    return (isinstance(value, (int, float)) and not isinstance(value, bool)
-            and math.isfinite(value))
+    return type(value) in (int, float) and abs(value) <= sys.float_info.max
 
 
 def _is_text(value) -> bool:
@@ -152,7 +159,7 @@ def _validate_road(road, path: str, catalog: dict, errors: list[str]) -> None:
         _add(errors, f"{path}.segment_key", "格式必须为 layer:osm_id:part")
     if not _is_text(road.get("road_name")):
         _add(errors, f"{path}.road_name", "必须为非空文本")
-    if direction not in {"forward", "reverse", "stationary"}:
+    if direction not in ("forward", "reverse", "stationary"):
         _add(errors, f"{path}.direction", "必须为 forward/reverse/stationary")
     if _is_int(osm_id) and osm_id not in catalog["roads_by_id"]:
         _add(errors, f"{path}.osm_id", f"底图中不存在该主责道路 {osm_id}")
@@ -179,9 +186,9 @@ def _validate_visible_building(item, path: str, catalog: dict,
         _add(errors, f"{path}.building_id", f"登记楼栋中不存在 {building_id}")
     if not _is_text(item.get("name")):
         _add(errors, f"{path}.name", "必须为非空文本")
-    if item.get("side") not in common.VALID_SIDES:
+    if item.get("side") not in tuple(common.VALID_SIDES):
         _add(errors, f"{path}.side", "必须为 left/right/front/back/inside")
-    if item.get("certainty") not in common.VALID_CERTAINTIES:
+    if item.get("certainty") not in tuple(common.VALID_CERTAINTIES):
         _add(errors, f"{path}.certainty", "必须为 observed/estimated/unreadable")
 
 
@@ -192,15 +199,15 @@ def _validate_observation(item, path: str, t_start, t_end,
     category = item.get("category")
     certainty = item.get("certainty")
     basis = item.get("basis")
-    if category not in common.VALID_OBSERVATION_CATEGORIES:
+    if category not in tuple(common.VALID_OBSERVATION_CATEGORIES):
         _add(errors, f"{path}.category", f"未知观察类别 {category!r}")
     if not _is_text(item.get("detail")):
         _add(errors, f"{path}.detail", "必须为非空文本")
-    if certainty not in common.VALID_CERTAINTIES:
+    if certainty not in tuple(common.VALID_CERTAINTIES):
         _add(errors, f"{path}.certainty", "必须为 observed/estimated/unreadable")
-    if basis not in common.VALID_BASES:
+    if basis not in tuple(common.VALID_BASES):
         _add(errors, f"{path}.basis", "必须为 video_frame/map/visual_estimate/occluded_or_dark")
-    if item.get("permanence") not in common.VALID_PERMANENCES:
+    if item.get("permanence") not in tuple(common.VALID_PERMANENCES):
         _add(errors, f"{path}.permanence", "必须为 permanent/temp")
     t_sec = item.get("t_sec")
     if "t_sec" in item and (not _is_number(t_sec) or t_sec < 0):
@@ -210,7 +217,7 @@ def _validate_observation(item, path: str, t_start, t_end,
             _add(errors, f"{path}.t_sec", "observed 观察必须填写关键帧 t_sec")
         if basis != "video_frame":
             _add(errors, f"{path}.basis", "observed 观察的 basis 必须为 video_frame")
-    if certainty == "estimated" and basis not in {"map", "visual_estimate"}:
+    if certainty == "estimated" and basis not in ("map", "visual_estimate"):
         _add(errors, f"{path}.basis", "estimated 观察的 basis 必须为 map/visual_estimate")
     if (_is_number(t_sec) and _is_number(t_start) and _is_number(t_end)
             and not (t_start <= t_sec <= t_end)):
@@ -218,8 +225,10 @@ def _validate_observation(item, path: str, t_start, t_end,
 
 
 def _validate_anchor(item, path: str, duration, duration_ok: bool,
-                     errors: list[str]) -> None:
-    if not _check_object(item, path, ANCHOR_REQUIRED, ANCHOR_ALLOWED, errors):
+                     errors: list[str], *, track_point=False) -> None:
+    required = POINT_REQUIRED if track_point else ANCHOR_REQUIRED
+    allowed = POINT_ALLOWED if track_point else ANCHOR_ALLOWED
+    if not _check_object(item, path, required, allowed, errors):
         return
     t_sec = item.get("t_sec")
     if not _is_number(t_sec) or t_sec < 0:
@@ -231,13 +240,13 @@ def _validate_anchor(item, path: str, duration, duration_ok: bool,
         _add(errors, f"{path}.xy", "必须为两个数字组成的数组")
     elif not all(_is_number(value) for value in xy):
         _add(errors, f"{path}.xy", "必须为两个有限数字")
-    elif not common.is_campus_xy(xy):
+    elif common.looks_like_gps(xy):
         _add(errors, f"{path}.xy", "必须为校园平面米制坐标，禁止原始经纬度")
-    if not _is_text(item.get("label")):
+    if "label" in item and not _is_text(item.get("label")):
         _add(errors, f"{path}.label", "必须为非空文本")
-    if item.get("certainty") not in common.VALID_CERTAINTIES:
+    if "certainty" in item and item.get("certainty") not in tuple(common.VALID_CERTAINTIES):
         _add(errors, f"{path}.certainty", "必须为 observed/estimated/unreadable")
-    if "rating" in item and item.get("rating") not in common.VALID_RATINGS:
+    if "rating" in item and item.get("rating") not in tuple(common.VALID_RATINGS):
         _add(errors, f"{path}.rating", "必须为 excellent/good/fair/poor")
     if "scenery_note" in item:
         scenery_note = item.get("scenery_note")
@@ -247,10 +256,39 @@ def _validate_anchor(item, path: str, duration, duration_ok: bool,
             _add(errors, f"{path}.scenery_note", "不得超过 120 字")
 
 
-def _validate_segment(segment, path: str, duration, duration_ok: bool,
-                      catalog: dict, errors: list[str], warnings: list[str]) -> None:
-    if not _check_object(segment, path, SEGMENT_REQUIRED, SEGMENT_ALLOWED, errors):
+def _validate_track(track, duration, duration_ok: bool, errors: list[str]) -> None:
+    if not isinstance(track, list) or not track:
+        _add(errors, "track", "必须为非空点列")
         return
+    previous_end = 0
+    for index, point in enumerate(track):
+        path = f"track[{index}]"
+        _validate_anchor(point, path, duration, duration_ok, errors, track_point=True)
+        if not isinstance(point, dict):
+            continue
+        for key in ("locked", "break_before"):
+            if key in point and not isinstance(point[key], bool):
+                _add(errors, f"{path}.{key}", "必须为布尔值")
+        start = point.get("t_sec")
+        if not _is_number(start):
+            continue
+        if start < previous_end:
+            _add(errors, f"{path}.t_sec", "不得小于上一点的离开时间")
+        end = point.get("t_end_sec", start)
+        if not _is_number(end) or end < start or (duration_ok and end > duration):
+            _add(errors, f"{path}.t_end_sec", "必须为不早于 t_sec 且不超出视频时长的有限数")
+        else:
+            previous_end = end
+
+
+def _validate_segment(segment, path: str, duration, duration_ok: bool,
+                      catalog: dict, errors: list[str], warnings: list[str], *, v2=False) -> None:
+    required = SEGMENT_V2_REQUIRED if v2 else SEGMENT_REQUIRED
+    allowed = SEGMENT_V2_ALLOWED if v2 else SEGMENT_ALLOWED
+    if not _check_object(segment, path, required, allowed, errors):
+        return
+    if "label" in segment and not _is_text(segment["label"]):
+        _add(errors, f"{path}.label", "必须为非空文本")
     seg_idx = segment.get("seg_idx")
     t_start = segment.get("t_start")
     t_end = segment.get("t_end")
@@ -269,13 +307,14 @@ def _validate_segment(segment, path: str, duration, duration_ok: bool,
     if road is not None:
         _validate_road(road, f"{path}.road", catalog, errors)
     quality = segment.get("quality")
-    if quality not in common.VALID_SEGMENT_QUALITIES:
+    if quality not in tuple(common.VALID_SEGMENT_QUALITIES):
         _add(errors, f"{path}.quality", "必须为 day_clear/backlight_shaky/night")
+        quality = None
     if "time_of_day" in segment:
         seg_tod = segment.get("time_of_day")
-        if seg_tod not in common.VALID_TIMES_OF_DAY:
+        if seg_tod not in tuple(common.VALID_TIMES_OF_DAY):
             _add(errors, f"{path}.time_of_day", "必须为 day/night")
-        elif quality in common.VALID_SEGMENT_QUALITIES:
+        elif quality in tuple(common.VALID_SEGMENT_QUALITIES):
             expected_tod = "night" if quality == "night" else "day"
             if seg_tod != expected_tod:
                 _add(
@@ -284,7 +323,7 @@ def _validate_segment(segment, path: str, duration, duration_ok: bool,
                 )
     if "rating" in segment:
         seg_rating = segment.get("rating")
-        if seg_rating not in common.VALID_RATINGS:
+        if seg_rating not in tuple(common.VALID_RATINGS):
             _add(errors, f"{path}.rating", "必须为 excellent/good/fair/poor")
         elif seg_rating == "excellent" and (
             quality == "night" or segment.get("time_of_day") == "night"
@@ -302,7 +341,7 @@ def _validate_segment(segment, path: str, duration, duration_ok: bool,
         _add(errors, f"{path}.permanent_summary", "必须为字符串")
     elif len(segment["permanent_summary"]) > 200:
         _add(errors, f"{path}.permanent_summary", "不得超过 200 字")
-    if segment.get("review_status") not in common.VALID_REVIEW_STATUSES:
+    if segment.get("review_status") not in tuple(common.VALID_REVIEW_STATUSES):
         _add(errors, f"{path}.review_status", "必须为 unverified/human_verified")
     buildings = segment.get("visible_buildings")
     if not isinstance(buildings, list):
@@ -319,8 +358,8 @@ def _validate_segment(segment, path: str, duration, duration_ok: bool,
         for index, item in enumerate(observations):
             _validate_observation(
                 item, f"{path}.observations[{index}]", t_start, t_end, errors, warnings)
-    anchors = segment.get("anchors")
-    if not isinstance(anchors, list) or not anchors:
+    anchors = segment.get("anchors", [])
+    if not isinstance(anchors, list) or (not anchors and not v2):
         _add(errors, f"{path}.anchors", "必须为非空数组")
     else:
         previous_t = None
@@ -344,7 +383,7 @@ def _validate_segment(segment, path: str, duration, duration_ok: bool,
         for index, item in enumerate(observations):
             if not isinstance(item, dict):
                 continue
-            restricted = item.get("category") in common.NIGHT_RESTRICTED_CATEGORIES
+            restricted = item.get("category") in tuple(common.NIGHT_RESTRICTED_CATEGORIES)
             certainty = item.get("certainty")
             if restricted and certainty != "unreadable":
                 _add(
@@ -385,19 +424,78 @@ def _scan_privacy(value, path: str, errors: list[str]) -> None:
         _scan_text(value, path, errors)
 
 
-def validate_route(data, catalog=None) -> tuple[list[str], list[str]]:
+def analyze_track_physics(route: dict) -> list[dict]:
+    """index 指向异常边的终点（从 0 开始）。停留时间不计入移动时间。"""
+    track = common.extract_route_track(route)
+    mode = route.get("capture_mode", "mixed")
+    limit = SPEED_LIMITS.get(mode, 15.0)
+    jump_limit = 8.0 if mode == "walk" else 18.0
+    anomalies = []
+    for index, point in enumerate(track):
+        prev = track[index - 1] if index else point
+        t0 = prev.get("t_end_sec", prev["t_sec"]) if index else point["t_sec"]
+        t1 = point["t_sec"]
+        xy0, xy1 = prev["xy"], point["xy"]
+        dist, dt = math.dist(xy0, xy1), t1 - t0
+        speed = dist / dt if dt > 0 else None
+        info = {
+            "index": index, "t0": t0, "t1": t1, "xy0": xy0, "xy1": xy1,
+            "dist_m": round(dist, 3) if math.isfinite(dist) else None, "dt_sec": dt,
+            "speed_mps": round(speed, 3) if speed is not None and math.isfinite(speed) else None,
+        }
+        if not common.is_campus_xy(xy1):
+            anomalies.append({**info, "kind": "OUT_OF_BOUNDS", "message": "超出校园外扩 800 m 范围"})
+        if point.get("break_before"):
+            anomalies.append({**info, "kind": "EXPLICIT_BREAK", "message": "显式断轨，禁止插值"})
+        elif dt == 0 and dist > 3.0:
+            anomalies.append({**info, "kind": "SAME_TIME_JUMP", "message": f"同秒异位 {dist:.1f} m"})
+        elif dt > 0 and dist > 45.0 and speed > jump_limit:
+            anomalies.append({**info, "kind": "TELEPORT_JUMP",
+                              "message": f"跳变 {dist:.1f} m，速度 {speed:.1f} m/s"})
+        elif dt > 0 and dist > 15.0 and speed > limit:
+            anomalies.append({**info, "kind": "OVERSPEED",
+                              "message": f"速度 {speed:.1f} m/s 超过 {mode} 上限 {limit} m/s"})
+    return anomalies
+
+
+def _check_local_start(data, local_dir, warnings):
+    path = Path(local_dir) / "source_map.local.json"
+    if not path.is_file():
+        return
+    try:
+        local = common.load_json_strict(path)
+        xy = local.get("start_xy", {}).get(data["video_id"])
+        if xy is None:
+            return
+        if not isinstance(xy, list) or len(xy) != 2 or not all(map(_is_number, xy)):
+            raise ValueError
+        if math.dist(xy, common.extract_route_track(data)[0]["xy"]) > 350:
+            warnings.append("本机提示：首点距视频粗定位超过 350 m，请人工核对")
+    except (OSError, ValueError, AttributeError):
+        warnings.append("本机提示：无法读取起点粗定位")
+
+
+def validate_route(data, catalog=None, *, strict_physics=False, local_dir=None) -> tuple[list[str], list[str]]:
     errors: list[str] = []
     warnings: list[str] = []
     if catalog is None:
         catalog = common.load_campus_catalog()
     if not isinstance(data, dict):
         return ["根: 必须是对象"], warnings
-    _check_object(data, "", ROOT_REQUIRED, ROOT_ALLOWED, errors)
     schema_version = data.get("schema_version")
-    if not _is_int(schema_version) or schema_version != 1:
-        _add(errors, "schema_version", "必须为整数 1")
+    v2 = schema_version == 2
+    _check_object(data, "", ROOT_V2_REQUIRED if v2 else ROOT_REQUIRED,
+                  ROOT_V2_ALLOWED if v2 else ROOT_ALLOWED, errors)
+    if not _is_int(schema_version) or schema_version not in (1, 2):
+        _add(errors, "schema_version", "必须为整数 1 或 2")
+    if v2:
+        version = data.get("edit_version", 1)
+        if not _is_int(version) or version < 1:
+            _add(errors, "edit_version", "必须为正整数")
+        if "track_source" in data and data["track_source"] not in tuple(common.VALID_TRACK_SOURCES):
+            _add(errors, "track_source", "必须为 ai_draft/gpx/human_edit/migrated_v1")
     video_id = data.get("video_id")
-    if not isinstance(video_id, str) or not common.VIDEO_ID_RE.match(video_id):
+    if not isinstance(video_id, str) or not common.VIDEO_ID_RE.fullmatch(video_id):
         _add(errors, "video_id", "必须匹配 vid-YYMMDD-小写短横线标识")
     title = data.get("title")
     if not isinstance(title, str):
@@ -413,8 +511,10 @@ def validate_route(data, catalog=None) -> tuple[list[str], list[str]]:
         _add(errors, "duration_sec", "必须大于 0")
     else:
         duration_ok = True
-        if abs(duration * 10 - round(duration * 10)) > 1e-6:
+        if abs(duration - round(duration, 1)) > 1e-7:
             _add(errors, "duration_sec", "必须为 0.1 的倍数")
+    if v2:
+        _validate_track(data.get("track"), duration, duration_ok, errors)
     districts = data.get("districts")
     if not isinstance(districts, list):
         _add(errors, "districts", "必须为数组")
@@ -424,19 +524,19 @@ def validate_route(data, catalog=None) -> tuple[list[str], list[str]]:
         seen = set()
         for index, district in enumerate(districts):
             path = f"districts[{index}]"
-            if not isinstance(district, str) or district not in common.VALID_DISTRICTS:
+            if not isinstance(district, str) or district not in tuple(common.VALID_DISTRICTS):
                 _add(errors, path, f"未知片区 {district!r}")
             elif district in seen:
                 _add(errors, path, "片区重复")
             else:
                 seen.add(district)
-    if data.get("capture_mode") not in common.VALID_CAPTURE_MODES:
+    if data.get("capture_mode") not in tuple(common.VALID_CAPTURE_MODES):
         _add(errors, "capture_mode", "必须为 walk/bike/fixed_pan/mixed")
-    if "time_of_day" in data and data.get("time_of_day") not in common.VALID_ROUTE_TIMES_OF_DAY:
+    if "time_of_day" in data and data.get("time_of_day") not in tuple(common.VALID_ROUTE_TIMES_OF_DAY):
         _add(errors, "time_of_day", "必须为 day/night/mixed")
-    if data.get("overall_quality") not in common.VALID_OVERALL_QUALITIES:
+    if data.get("overall_quality") not in tuple(common.VALID_OVERALL_QUALITIES):
         _add(errors, "overall_quality", "必须为 day_clear/backlight_shaky/night/mixed")
-    if data.get("review_status") not in common.VALID_REVIEW_STATUSES:
+    if data.get("review_status") not in tuple(common.VALID_REVIEW_STATUSES):
         _add(errors, "review_status", "必须为 unverified/human_verified")
     if "gps_anchor_note" in data:
         note = data["gps_anchor_note"]
@@ -452,7 +552,7 @@ def validate_route(data, catalog=None) -> tuple[list[str], list[str]]:
         for index, segment in enumerate(segments):
             path = f"segments[{index}]"
             _validate_segment(
-                segment, path, duration, duration_ok, catalog, errors, warnings)
+                segment, path, duration, duration_ok, catalog, errors, warnings, v2=v2)
             if not isinstance(segment, dict):
                 continue
             seg_idx = segment.get("seg_idx")
@@ -464,13 +564,13 @@ def validate_route(data, catalog=None) -> tuple[list[str], list[str]]:
                     _add(errors, f"{path}.t_start", "不得小于上一段的 t_start")
                 previous_start = t_start
         if ("time_of_day" in data
-                and data.get("time_of_day") in common.VALID_ROUTE_TIMES_OF_DAY):
+                and data.get("time_of_day") in tuple(common.VALID_ROUTE_TIMES_OF_DAY)):
             actual_tods = {
                 common.infer_segment_time_of_day(seg)
                 for seg in segments
                 if isinstance(seg, dict) and (
-                    seg.get("time_of_day") in common.VALID_TIMES_OF_DAY
-                    or seg.get("quality") in common.VALID_SEGMENT_QUALITIES
+                    seg.get("time_of_day") in tuple(common.VALID_TIMES_OF_DAY)
+                    or seg.get("quality") in tuple(common.VALID_SEGMENT_QUALITIES)
                 )
             }
             if actual_tods:
@@ -495,6 +595,13 @@ def validate_route(data, catalog=None) -> tuple[list[str], list[str]]:
                 warnings.append(
                     f"segments[{index}].review_status: 路线已人工复核但片段仍未复核")
     _scan_privacy(data, "", errors)
+    if not errors:
+        report = errors if strict_physics or data["review_status"] == "human_verified" else warnings
+        for issue in analyze_track_physics(data):
+            _add(report, f"track[{issue['index']}]",
+                 f"{issue['kind']} ({issue['t0']}–{issue['t1']}s) {issue['message']}")
+        if local_dir:
+            _check_local_start(data, local_dir, warnings)
     return errors, warnings
 
 
@@ -772,7 +879,8 @@ def check_route_symmetry(entries: list[tuple[Path, dict]]) -> list[str]:
     return warnings
 
 
-def validate_routes_dir(routes_path, catalog=None) -> tuple[list[str], list[str]]:
+def validate_routes_dir(routes_path, catalog=None, *, strict_physics=False,
+                        local_dir=None) -> tuple[list[str], list[str]]:
     catalog = catalog or common.load_campus_catalog()
     path = Path(routes_path)
     errors: list[str] = []
@@ -789,7 +897,6 @@ def validate_routes_dir(routes_path, catalog=None) -> tuple[list[str], list[str]
             errors.append(f"{file_path}: 无法解析 JSON：{exc}")
             continue
         if isinstance(data, dict):
-            parsed_entries.append((file_path, data))
             video_id = data.get("video_id")
             if isinstance(video_id, str):
                 if file_path.stem != video_id:
@@ -799,7 +906,10 @@ def validate_routes_dir(routes_path, catalog=None) -> tuple[list[str], list[str]
                         f"{file_path}: video_id 重复，已出现在 {seen[video_id]}")
                 else:
                     seen[video_id] = file_path
-        route_errors, route_warnings = validate_route(data, catalog)
+        route_errors, route_warnings = validate_route(
+            data, catalog, strict_physics=strict_physics, local_dir=local_dir)
+        if not route_errors and data["schema_version"] == 1:
+            parsed_entries.append((file_path, data))
         errors.extend(f"{file_path}: {message}" for message in route_errors)
         warnings.extend(f"{file_path}: {message}" for message in route_warnings)
     warnings.extend(check_route_symmetry(parsed_entries))
@@ -815,6 +925,8 @@ def main(argv=None) -> int:
     )
     parser.add_argument(
         "--strict-warnings", action="store_true", help="将警告升级为错误")
+    parser.add_argument("--strict-physics", action="store_true", help="草稿也禁止物理异常")
+    parser.add_argument("--local-dir", help="仅本机读取起点粗定位提示")
     args = parser.parse_args(argv)
     try:
         catalog = common.load_campus_catalog()
@@ -822,13 +934,14 @@ def main(argv=None) -> int:
         print(f"ERROR 底图目录读取失败: {exc}", file=sys.stderr)
         return 1
     files = _route_files(args.routes)
-    errors, warnings = validate_routes_dir(args.routes, catalog)
+    errors, warnings = validate_routes_dir(args.routes, catalog, strict_physics=args.strict_physics,
+                                           local_dir=args.local_dir)
     if args.strict_warnings:
         errors = errors + [f"警告升级: {message}" for message in warnings]
     for message in errors:
         print(f"ERROR {message}")
     for message in warnings:
-        print(f"WARN {message}")
+        print(f"WARNING {message}")
     print(f"校验完成：{len(files)} 个文件，{len(errors)} 错误，{len(warnings)} 警告")
     return 1 if errors else 0
 

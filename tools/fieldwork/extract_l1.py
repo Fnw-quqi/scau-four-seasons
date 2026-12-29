@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import statistics
 import json
 import math
 import re
@@ -12,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -143,6 +145,185 @@ def _gps_from_probe(info: dict, stream: dict):
                 if parsed:
                     return parsed
     return None
+
+
+def _creation_time(info: dict, stream: dict):
+    for tags in _tag_sources(info, stream):
+        for key in ("creation_time", "com.apple.quicktime.creationdate", "date"):
+            raw = tags.get(key)
+            if not isinstance(raw, str):
+                continue
+            try:
+                value = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                if value.tzinfo is None:
+                    value = value.replace(tzinfo=dt.timezone.utc)
+                return value.astimezone(dt.timezone.utc)
+            except ValueError:
+                continue
+    return None
+
+
+def _perpendicular_distance(point, start, end):
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    length_sq = dx * dx + dy * dy
+    if not length_sq:
+        return math.dist(point, start)
+    u = max(0.0, min(1.0, ((point[0] - start[0]) * dx +
+                          (point[1] - start[1]) * dy) / length_sq))
+    return math.dist(point, (start[0] + u * dx, start[1] + u * dy))
+
+
+def _gcj02_forward(lon, lat):
+    """GCJ-02 偏移估算，仅作 WGS84 输入的火星坐标侦测。"""
+    a, ee = 6378245.0, 0.00669342162296594323
+    x, y = lon - 105.0, lat - 35.0
+    dlat = (-100 + 2*x + 3*y + .2*y*y + .1*x*y + .2*math.sqrt(abs(x))
+            + (20*math.sin(6*x*math.pi)+20*math.sin(2*x*math.pi))*2/3
+            + (20*math.sin(y*math.pi)+40*math.sin(y/3*math.pi))*2/3
+            + (160*math.sin(y/12*math.pi)+320*math.sin(y*math.pi/30))*2/3)
+    dlon = (300 + x + 2*y + .1*x*x + .1*x*y + .1*math.sqrt(abs(x))
+            + (20*math.sin(6*x*math.pi)+20*math.sin(2*x*math.pi))*2/3
+            + (20*math.sin(x*math.pi)+40*math.sin(x/3*math.pi))*2/3
+            + (150*math.sin(x/12*math.pi)+300*math.sin(x/30*math.pi))*2/3)
+    rad = lat * math.pi / 180
+    magic = 1 - ee * math.sin(rad) ** 2
+    root = math.sqrt(magic)
+    dlat = dlat * 180 / ((a * (1 - ee) / (magic * root)) * math.pi)
+    dlon = dlon * 180 / (a / root * math.cos(rad) * math.pi)
+    return lon + dlon, lat + dlat
+
+
+def _gcj02_inverse(lon, lat):
+    guess_lon, guess_lat = lon, lat
+    for _ in range(8):
+        forward_lon, forward_lat = _gcj02_forward(guess_lon, guess_lat)
+        guess_lon += lon - forward_lon
+        guess_lat += lat - forward_lat
+    return guess_lon, guess_lat
+
+
+def _douglas_peucker(points, tolerance=2.5):
+    keep = {0, len(points) - 1}
+    keep.update(i for i, point in enumerate(points) if point["locked"])
+    boundaries = sorted(keep)
+    stack = list(zip(boundaries, boundaries[1:]))
+    while stack:
+        start, end = stack.pop()
+        if end - start < 2:
+            continue
+        peak, index = max(
+            ((_perpendicular_distance(points[i]["xy"], points[start]["xy"],
+                                     points[end]["xy"]), i)
+             for i in range(start + 1, end)), default=(0.0, None))
+        if peak > tolerance:
+            keep.add(index)
+            stack.extend(((start, index), (index, end)))
+    return [points[i] for i in sorted(keep)]
+
+
+def _gpx_points(path: Path):
+    points = []
+    for item in ET.parse(path).getroot().iter():
+        if item.tag.rsplit("}", 1)[-1] != "trkpt":
+            continue
+        try:
+            lat, lon = float(item.attrib["lat"]), float(item.attrib["lon"])
+        except (KeyError, ValueError) as exc:
+            raise ValueError("GPX 每个 trkpt 必须有合法 WGS84 经纬度") from exc
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            raise ValueError("GPX 含越界的 WGS84 坐标")
+        raw_time = next((child.text for child in item
+                         if child.tag.rsplit("}", 1)[-1] == "time"), None)
+        if not raw_time:
+            raise ValueError("GPX 每个 trkpt 必须带 time 以对齐视频时间")
+        try:
+            timestamp = dt.datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("GPX time 必须为 ISO-8601 UTC 时间") from exc
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=dt.timezone.utc)
+        points.append((timestamp.astimezone(dt.timezone.utc), lon, lat))
+    if len(points) < 2:
+        raise ValueError("GPX 至少需要两个带时标的 trkpt")
+    return points
+
+
+def import_gpx_track(path, video_id, info, stream, duration, catalog, *, offset=0.0):
+    """返回只含本机平面米制 xy 与秒数的简化轨迹。"""
+    if not math.isfinite(offset):
+        raise ValueError("--gpx-offset 必须是有限秒数")
+    raw_points = _gpx_points(Path(path))
+    times = [point[0] for point in raw_points]
+    if any(b < a for a, b in zip(times, times[1:])):
+        raise ValueError("GPX 时间戳必须单调递增")
+    creation = _creation_time(info, stream)
+    if creation is None:
+        origin = times[0]
+        aligned = [(stamp - origin).total_seconds() + offset for stamp in times]
+    else:
+        aligned = [(stamp - creation).total_seconds() for stamp in times]
+    converted = [
+        {"t_sec": round(seconds, 3),
+         "xy": list(common.wgs84_to_campus_xy(lon, lat, catalog["meta"])),
+         "locked": i in (0, len(raw_points) - 1)}
+        for i, (seconds, (_, lon, lat)) in enumerate(zip(aligned, raw_points))
+        if -5 <= seconds <= duration + 5
+    ]
+    if len(converted) < 2:
+        raise ValueError("GPX 时间轴与视频无有效重合，请检查 creation_time 或 --gpx-offset")
+    bbox = catalog["meta"]["bbox"]
+    med_x = statistics.median(point["xy"][0] for point in converted)
+    med_y = statistics.median(point["xy"][1] for point in converted)
+    outside = math.hypot(max(bbox[0] - med_x, 0.0, med_x - bbox[2]),
+                         max(bbox[1] - med_y, 0.0, med_y - bbox[3]))
+    if not common.is_campus_xy([med_x, med_y], catalog["meta"], padding_m=800):
+        raise ValueError("GPX 中位点超出校园包围盒 +800 m，请核对 WGS84 坐标与视频时间轴")
+    sampled = converted[::max(1, len(converted) // 40)]
+    lines = [road["xy"] for road in catalog["roads"]]
+    lines.extend(road["xy"] for road in catalog["context_roads_nearby"])
+    def nearest_distance(xy):
+        return min((_perpendicular_distance(xy, a, b)
+                    for line in lines for a, b in zip(line, line[1:])), default=math.inf)
+    direct_dist = [nearest_distance(point["xy"]) for point in sampled]
+    inverse_xy = [common.wgs84_to_campus_xy(*_gcj02_inverse(lon, lat), catalog["meta"])
+                  for _, lon, lat in raw_points[::max(1, len(raw_points) // 40)]]
+    inverse_dist = [nearest_distance(xy) for xy in inverse_xy]
+    direct_med, inverse_med = statistics.median(direct_dist), statistics.median(inverse_dist)
+    if ((250 <= outside <= 1500 and direct_med > 180)
+            or (inverse_med <= 80 and direct_med >= 20
+                and direct_med - inverse_med >= 15)):
+        raise ValueError(
+            "GPX 整体偏离校园道路 250–1500 m，疑似 GCJ-02 火星坐标。"
+            "请改用 WGS84 原始坐标导出")
+    for i in range(1, len(converted) - 1):
+        a, p, b = converted[i - 1]["xy"], converted[i]["xy"], converted[i + 1]["xy"]
+        u, v = (p[0] - a[0], p[1] - a[1]), (b[0] - p[0], b[1] - p[1])
+        denom = math.hypot(*u) * math.hypot(*v)
+        if denom and (u[0] * v[0] + u[1] * v[1]) / denom < math.cos(math.radians(35)):
+            converted[i]["locked"] = True
+    simplified = _douglas_peucker(converted)
+    for point in simplified:
+        point["t_sec"] = min(round(duration, 3), max(0.0, point["t_sec"]))
+    return simplified
+
+
+def _write_local_start(local_dir, video_id, gps, meta):
+    if gps is None:
+        return
+    lat, lon = gps
+    xy = common.wgs84_to_campus_xy(lon, lat, meta)
+    path = local_dir / "source_map.local.json"
+    data = common.load_json_strict(path) if path.is_file() else {"schema_version": 1}
+    if not isinstance(data, dict):
+        data = {"schema_version": 1}
+    starts = data.setdefault("start_xy", {})
+    if not isinstance(starts, dict):
+        starts = data["start_xy"] = {}
+    starts[video_id] = [round(x, 1) for x in xy]
+    if not isinstance(data.get("mappings"), dict):
+        data["mappings"] = {k: v for k, v in data.items()
+                            if k not in {"schema_version", "start_xy"}}
+    common.write_json_lf(path, data)
 
 
 def parse_districts(text: str) -> list[str]:
@@ -392,6 +573,7 @@ def _write_candidates(local_dir: Path, video_id: str, selected, catalog: dict,
         "search_radius_m": 350.0,
         "district_hints": districts,
         "roads": candidates["roads"],
+        "context_roads": candidates["context_roads"],
         "buildings": candidates["buildings"],
         "note": "候选清单仅供 L1 编录缩小范围，不含任何原始定位或坐标。",
     }
@@ -491,8 +673,19 @@ def _run_pipeline(args) -> int:
     frames = _extract_thumbs(ffmpeg, input_path, thumbs_dir, fps)
     sheets_dir = local_dir / "contact_sheets" / video_id
     sheets = _make_contact_sheets(ffmpeg, input_path, sheets_dir, fps)
-    _write_candidates(local_dir, video_id, selected,
-                      common.load_campus_catalog(), gps)
+    catalog = common.load_campus_catalog()
+    _write_candidates(local_dir, video_id, selected, catalog, gps)
+    _write_local_start(local_dir, video_id, gps, catalog["meta"])
+    gpx_path = Path(args.gpx).resolve() if args.gpx else input_path.with_suffix(".gpx")
+    if args.gpx and not gpx_path.is_file():
+        raise FileNotFoundError("显式指定的 GPX 文件不存在")
+    if gpx_path.is_file():
+        track = import_gpx_track(gpx_path, video_id, info, stream, duration, catalog,
+                                 offset=args.gpx_offset)
+        common.write_json_lf(local_dir / "gpx_tracks" / f"{video_id}.track.json", {
+            "schema_version": 2, "video_id": video_id, "track_source": "gpx",
+            "track": track, "review_status": "unverified", "edit_version": 1,
+        })
     _write_draft(local_dir, video_id, args.title, month,
                  duration, selected, args.capture_mode)
     thumb_files = []
@@ -528,6 +721,10 @@ def main(argv=None) -> int:
     parser.add_argument("--local-dir", required=True, help="本机私密素材目录")
     parser.add_argument("--capture-mode", default="walk",
                         help="walk/bike/fixed_pan/mixed")
+    parser.add_argument("--gpx", default=None,
+                        help="WGS84 GPX 轨迹（默认探测与视频同名 .gpx）")
+    parser.add_argument("--gpx-offset", type=float, default=0.0,
+                        help="无 creation_time 时 GPX 首点对齐到视频第几秒")
     parser.add_argument("--fps", type=float, default=None,
                         help="默认 <60s 用 0.5，否则 0.2")
     parser.add_argument("--preview-video", action="store_true",

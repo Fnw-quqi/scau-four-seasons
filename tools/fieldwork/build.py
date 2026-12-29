@@ -6,22 +6,28 @@ from __future__ import annotations
 import argparse
 import errno
 import functools
+import hmac
 import http.server
+import itertools
 import json
 import math
 import os
 import re
+import secrets
 import shutil
 import socket
 import sys
+import tempfile
+import threading
 import urllib.parse
+from collections import defaultdict
 from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import common
-import corridors
 import render_daemon
 import validate
 
@@ -32,7 +38,9 @@ COPYRIGHT = (
 )
 GENERATED_FROM = "base.json + extension.json + districts/*.csv"
 QUALITY_RANK = {"day_clear": 0, "backlight_shaky": 1, "night": 2}
-DIRECTION_RANK = {"forward": 0, "reverse": 1, "stationary": 2}
+DEFAULT_ROUTES_DIR = common.REPO_ROOT / "docs/progress/fieldwork/routes"
+ROUTE_MAX_BODY_BYTES = 2_097_152
+WRITE_LOCK = threading.Lock()
 RATING_KEYS = ("excellent", "good", "fair", "poor", "uncovered")
 RANGE_RE = re.compile(r"^(\d*)-(\d*)$")
 ROUTE_TITLE_DATE_RE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}(?=\s|$)")
@@ -109,7 +117,6 @@ def _district_bboxes(catalog: dict) -> dict[str, list[float]]:
 
 
 def build_campus_map(catalog: dict) -> dict:
-    corridors_list, seg_to_corridor_id = corridors.build_corridors(catalog)
     bboxes = _district_bboxes(catalog)
     districts = []
     for district in catalog["districts"]:
@@ -122,7 +129,10 @@ def build_campus_map(catalog: dict) -> dict:
             "segment_key": road["segment_key"],
             "osm_id": road["osm_id"],
             "part": road["part"],
+            "source_layer": road["source_layer"],
             "layer": road["layer"],
+            "bridge": road["bridge"],
+            "tunnel": road["tunnel"],
             "primary_in_csv": road["primary_in_csv"],
             "name": road["name"],
             "highway": road["highway"],
@@ -132,17 +142,11 @@ def build_campus_map(catalog: dict) -> dict:
             "length_m": road["length_m"],
             "width_m": road["width_m"],
             "road_tier": road["road_tier"],
-            "corridor_id": seg_to_corridor_id[road["segment_key"]],
             "todo": road["todo"],
             "xy": common.quantize_xy_list(road["xy"], 1),
         })
     counts = dict(catalog["counts"])
-    corridors_main = sum(1 for c in corridors_list if c["kind"] == "main")
-    counts.update({
-        "corridors_total": len(corridors_list),
-        "corridors_main": corridors_main,
-        "corridors_branch": len(corridors_list) - corridors_main,
-    })
+    counts["context_roads_nearby"] = len(catalog["context_roads_nearby"])
     buildings_geo = []
     for polygon in catalog["buildings_geo"]:
         buildings_geo.append({
@@ -180,13 +184,17 @@ def build_campus_map(catalog: dict) -> dict:
         "meta": {
             "bbox": catalog["meta"]["bbox"],
             "origin": catalog["meta"]["origin"],
+            "metres_per_degree": catalog["meta"]["metres_per_degree"],
             "copyright": COPYRIGHT,
             "generated_from": GENERATED_FROM,
             "counts": counts,
         },
         "districts": districts,
         "roads": roads,
-        "corridors": corridors_list,
+        "context_roads_nearby": [
+            {**road, "xy": common.quantize_xy_list(road["xy"], 1)}
+            for road in catalog["context_roads_nearby"]
+        ],
         "buildings_geo": buildings_geo,
         "buildings_index": {
             building_id: dict(building)
@@ -209,393 +217,433 @@ def _route_files(routes_path) -> list[Path]:
     return []
 
 
-def _normalize_routes(routes: list[dict]) -> list[dict]:
-    normalized = []
-    for route in routes:
-        route_copy = dict(route)
-        route_copy["time_of_day"] = common.infer_route_time_of_day(route)
-        segments = []
-        for segment in route.get("segments", []):
-            seg_copy = dict(segment)
-            seg_copy["time_of_day"] = common.infer_segment_time_of_day(segment)
-            seg_copy["rating"] = common.infer_segment_rating(segment)
-            anchors = []
-            for anchor in segment.get("anchors", []):
-                anchor_copy = dict(anchor)
-                anchor_copy["rating"] = common.infer_anchor_rating(anchor, segment)
-                anchors.append(anchor_copy)
-            seg_copy["anchors"] = anchors
-            segments.append(seg_copy)
-        route_copy["segments"] = segments
-        normalized.append(route_copy)
-    return normalized
+def _normalize_route(route: dict) -> dict:
+    """带上 v1 的全部点注释，包内只维护一份几何。"""
+    segments = []
+    for source in route["segments"]:
+        segment = dict(source)
+        segment.pop("anchors", None)
+        segment.pop("road", None)
+        segment["time_of_day"] = common.infer_segment_time_of_day(source)
+        segment["rating"] = common.infer_segment_rating(source)
+        segments.append(segment)
+    return {
+        **route, "schema_version": 2, "edit_version": route.get("edit_version", 1),
+        "time_of_day": common.infer_route_time_of_day(route),
+        "track_source": route.get("track_source", "migrated_v1" if route["schema_version"] == 1
+                                  else "ai_draft"),
+        "track": common.extract_route_track(route), "segments": segments,
+    }
 
 
-def _polyline_arcs(xy: list) -> tuple[list[float], float]:
-    cum = [0.0]
-    for (ax, ay), (bx, by) in zip(xy, xy[1:]):
-        cum.append(cum[-1] + math.hypot(bx - ax, by - ay))
-    return cum, cum[-1]
+MAX_LATERAL_M = 4.0
+AMBIGUITY_M = 1.5
+MIN_HEADING_COS = math.cos(math.radians(30))
+GRID_M = 64
+EPS = 1e-9
 
 
-def _project_to_polyline(point, xy: list, cum: list[float],
-                         total_len: float) -> float:
-    if len(xy) < 2 or total_len <= 1e-9:
-        return 0.0
-    px, py = point
-    best_dist_sq = math.inf
-    best_arc = 0.0
-    for idx, ((ax, ay), (bx, by)) in enumerate(zip(xy, xy[1:])):
-        dx, dy = bx - ax, by - ay
-        len_sq = dx * dx + dy * dy
-        if len_sq <= 1e-18:
-            t = 0.0
-            qx, qy = ax, ay
-        else:
-            t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / len_sq))
-            qx, qy = ax + t * dx, ay + t * dy
-        dist_sq = (px - qx) ** 2 + (py - qy) ** 2
-        arc = cum[idx] + t * (cum[idx + 1] - cum[idx])
-        if dist_sq < best_dist_sq:
-            best_dist_sq = dist_sq
-            best_arc = arc
-    return max(0.0, min(1.0, best_arc / total_len))
+def _track_passes(track: list[dict], anomalies: list[dict]) -> list[dict]:
+    # index 为断边终点。越界点前后都不参与投影，防止穿越校园的假覆盖。
+    breaks = {a["index"] for a in anomalies}
+    breaks.update(a["index"] + 1 for a in anomalies if a["kind"] == "OUT_OF_BOUNDS")
+    passes = []
+    start, length, heading = 0, 0.0, None
 
-
-def _span_label(start: str, end: str) -> str:
-    return start if start == end else f"{start} → {end}"
-
-
-def _merge_tod_spans(raw_intervals: list[dict]) -> list[dict]:
-    if not raw_intervals:
-        return []
-    endpoints = sorted(
-        {item["u0"] for item in raw_intervals}
-        | {item["u1"] for item in raw_intervals}
-    )
-    atomic = []
-    for a, b in zip(endpoints, endpoints[1:]):
-        if b - a < 1e-4:
-            continue
-        mid = 0.5 * (a + b)
-        covering = [
-            item for item in raw_intervals
-            if item["u0"] - 1e-9 <= mid <= item["u1"] + 1e-9
-        ]
-        if not covering:
-            continue
-        best = min(
-            covering,
-            key=lambda item: (
-                common.RATING_RANK[item["rating"]],
-                item["video_id"],
-                item["seg_idx"],
-                item["t_start"],
-            ),
-        )
-        if (atomic
-                and abs(a - atomic[-1]["u1"]) < 1e-4
-                and atomic[-1]["rating"] == best["rating"]
-                and atomic[-1]["video_id"] == best["video_id"]
-                and atomic[-1]["seg_idx"] == best["seg_idx"]):
-            prev = atomic[-1]
-            prev["u1"] = b
-            if best["t_start"] < prev["t_start"]:
-                prev["t_start"] = best["t_start"]
-                prev["start_label"] = best["start_label"]
-            if best["t_end"] > prev["t_end"]:
-                prev["t_end"] = best["t_end"]
-                prev["end_label"] = best["end_label"]
-        else:
-            atomic.append({
-                "u0": a,
-                "u1": b,
-                "rating": best["rating"],
-                "video_id": best["video_id"],
-                "seg_idx": best["seg_idx"],
-                "t_start": best["t_start"],
-                "t_end": best["t_end"],
-                "start_label": best["start_label"],
-                "end_label": best["end_label"],
+    def finish(end):
+        if length > EPS:
+            passes.append({
+                "pass_idx": len(passes), "start_idx": start, "end_idx": end,
+                "t_start": track[start]["t_sec"],
+                "t_end": track[end].get("t_end_sec", track[end]["t_sec"]),
+                "length_m": round(length, 3),
             })
-    result = []
-    for item in atomic:
-        u0 = round(item["u0"], 4)
-        u1 = round(item["u1"], 4)
-        if u1 <= u0:
+
+    for i, (a, b) in enumerate(itertools.pairwise(track), 1):
+        if i in breaks or b.get("break_before"):
+            finish(i - 1)
+            start, length, heading = i, 0.0, None
             continue
-        result.append({
-            "u0": u0,
-            "u1": u1,
-            "rating": item["rating"],
-            "video_id": item["video_id"],
-            "seg_idx": item["seg_idx"],
-            "t_start": item["t_start"],
-            "t_end": item["t_end"],
-            "label": _span_label(item["start_label"], item["end_label"]),
-        })
+        dx, dy = b["xy"][0] - a["xy"][0], b["xy"][1] - a["xy"][1]
+        dist = math.hypot(dx, dy)
+        if dist < EPS:
+            continue  # 原地停留仍沿用进站航向，离站时可识别折返。
+        if heading and (dx * heading[0] + dy * heading[1]) < -0.5 * dist - EPS:
+            finish(i - 1)
+            start, length = i - 1, 0.0
+        heading = dx / dist, dy / dist
+        length += dist
+    finish(len(track) - 1)
+    return passes
+
+
+def _cells(a, b, pad=0):
+    for x in range(math.floor((min(a[0], b[0]) - pad) / GRID_M),
+                   math.floor((max(a[0], b[0]) + pad) / GRID_M) + 1):
+        for y in range(math.floor((min(a[1], b[1]) - pad) / GRID_M),
+                       math.floor((max(a[1], b[1]) + pad) / GRID_M) + 1):
+            yield x, y
+
+
+@dataclass(frozen=True)
+class _RoadEdge:
+    key: str
+    x: float
+    y: float
+    dx: float  # 单位向量
+    dy: float
+    arc: float
+    length: float
+
+
+class _RoadIndex:
+    def __init__(self, roads):
+        self.roads = {}
+        self.lengths = {}
+        self.grid = defaultdict(list)
+        for road in roads.values() if isinstance(roads, dict) else roads:
+            key = road["segment_key"]
+            self.roads[key] = road
+            arc = 0.0
+            for a, b in itertools.pairwise(road["xy"]):
+                length = math.dist(a, b)
+                if length <= EPS:
+                    continue
+                edge = _RoadEdge(key, *a, (b[0] - a[0]) / length, (b[1] - a[1]) / length,
+                                 arc, length)
+                for cell in _cells(a, b, MAX_LATERAL_M):
+                    self.grid[cell].append(edge)
+                arc += length
+            self.lengths[key] = arc
+
+    def nearby(self, a, b):
+        return dict.fromkeys(edge for cell in _cells(a, b) for edge in self.grid.get(cell, ()))
+
+
+@dataclass(frozen=True)
+class _Projection:
+    key: str
+    lo: float  # 轨迹边上的有效参数范围 [lo, hi]
+    hi: float
+    arc: float  # 投影里程 arc + along * u
+    along: float
+    lateral: float  # 有符号横距 lateral + cross * u
+    cross: float
+
+
+def _project(a, b, edge):
+    """解析裁切到道路边的正交投影带，不给端点人工延伸覆盖。"""
+    x, y = a[0] - edge.x, a[1] - edge.y
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    along = dx * edge.dx + dy * edge.dy
+    if abs(along) < EPS or abs(along) + EPS < math.hypot(dx, dy) * MIN_HEADING_COS:
+        return None
+    start = x * edge.dx + y * edge.dy
+    lateral = y * edge.dx - x * edge.dy
+    cross = dy * edge.dx - dx * edge.dy
+    lo, hi = sorted((-start / along, (edge.length - start) / along))
+    lo, hi = max(0, lo), min(1, hi)
+    if abs(cross) <= EPS:
+        if abs(lateral) > MAX_LATERAL_M + EPS:
+            return None
+    else:
+        left, right = sorted(((-MAX_LATERAL_M - lateral) / cross, (MAX_LATERAL_M - lateral) / cross))
+        lo, hi = max(lo, left), min(hi, right)
+    if hi - lo > EPS:
+        return _Projection(edge.key, lo, hi, edge.arc + start, along, lateral, cross)
+    return None
+
+
+def _cuts(candidates, segments, t0, dt):
+    # 分割点包含道路端点、画质切换和 |横距 A|-|横距 B| 经过 0、±1.5 m 的位置。
+    cuts = {u for c in candidates for u in (c.lo, c.hi)}
+    for seg in segments:
+        for t in (seg["t_start"], seg["t_end"]):
+            if t0 < t < t0 + dt:
+                cuts.add((t - t0) / dt)
+    for a, b in itertools.combinations(candidates, 2):
+        lo, hi = max(a.lo, b.lo), min(a.hi, b.hi)
+        if hi <= lo:
+            continue
+        for sign in (1, -1):
+            slope = a.cross - sign * b.cross
+            if abs(slope) < EPS:
+                continue
+            for target in (0, -AMBIGUITY_M, AMBIGUITY_M):
+                u = (target - a.lateral + sign * b.lateral) / slope
+                if lo < u < hi:
+                    cuts.add(u)
+    return sorted(cuts)
+
+
+def _road_layer(road):
+    if road.get("tunnel"):
+        return min(-1, road.get("layer", 0))
+    if road.get("bridge"):
+        return max(1, road.get("layer", 0))
+    return road.get("layer", 0)
+
+
+def _choose_projection(candidates, mid, roads, label):
+    # 无高程的点不能单凭较小的平面距离消除桥上、桥下的歧义。
+    below = re.search(r"桥下|涵洞|隧道|下穿|地下通道", label)
+    above = re.search(r"桥面|桥上|上跨|高架上", label)
+    ranked = []
+    for c in candidates:
+        if not c.lo <= mid <= c.hi:
+            continue
+        layer = _road_layer(roads[c.key])
+        if (below and layer > 0) or (above and layer <= 0):
+            continue
+        ranked.append((abs(c.lateral + mid * c.cross), layer, c))
+    if not ranked:
+        return None, []
+    ranked.sort(key=lambda r: (r[0], r[2].key))
+    distance, layer, best = ranked[0]
+    alternatives = sorted({c.key for d, level, c in ranked[1:] if c.key != best.key
+                           and (d - distance < AMBIGUITY_M
+                                or (_road_layer(roads[c.key]) != layer
+                                    and not below and not above))})
+    return best, [best.key, *alternatives] if alternatives else []
+
+
+def _indoor(route, segment, point):
+    label = segment.get("label", "") + point.get("label", "")
+    if re.search(r"室内|馆内|楼内|室内环拍|indoor", label, re.I):
+        return True
+    if re.search(r"室外|外景|户外", label):
+        return False
+    if "heyuan" in route.get("video_id", ""):
+        # 荷园既有多层室内巡览，又有室外绕行，优先看本段标注。
+        return not re.search(r"室外|广场|环道|人行道|步道|草坡", segment.get("permanent_summary", ""))
+    return bool(re.search(r"纯室内|室内环拍|indoor", route.get("title", "") + route.get("video_id", ""), re.I)
+                or re.search(r"室内巡览|室内环拍|纯室内", segment.get("permanent_summary", "")))
+
+
+def _interval_union(ranges):
+    result = []
+    for lo, hi in sorted(ranges):
+        if result and lo <= result[-1][1] + EPS:
+            result[-1][1] = max(result[-1][1], hi)
+        else:
+            result.append([lo, hi])
     return result
 
 
-def _road_pass(route: dict, segment: dict, intervals: list[dict]) -> dict:
-    # 保留锚点的时间顺序，逆向趟次的每个区间仍按底图里程从小到大记。
-    spans = [{
-        "u0": round(item["u0"], 4),
-        "u1": round(item["u1"], 4),
-        "rating": item["rating"],
-        "t_start": item["t_start"],
-        "t_end": item["t_end"],
-        "label": _span_label(item["start_label"], item["end_label"]),
-    } for item in intervals]
-    return {
-        "pass_id": f"{route['video_id']}#{segment['seg_idx']}",
-        "video_id": route["video_id"],
-        "route_title": route["title"],
-        "seg_idx": segment["seg_idx"],
-        "segment_key": segment["road"]["segment_key"],
-        "direction": segment["road"]["direction"],
-        "time_of_day": segment["time_of_day"],
-        "rating": segment["rating"],
-        "u0": min(span["u0"] for span in spans),
-        "u1": max(span["u1"] for span in spans),
-        "t_start": segment["t_start"],
-        "t_end": segment["t_end"],
-        "label": _span_label(intervals[0]["start_label"], intervals[-1]["end_label"]),
-        "spans": spans,
-    }
+def _union_length(refs, length):
+    intervals = _interval_union((r["u0"], r["u1"]) for r in refs)
+    return sum(b - a for a, b in intervals) * length
 
 
-def _build_road_indexes(routes: list[dict], catalog: dict) -> tuple[dict, dict]:
-    """共用一次锚点投影。总览按位置择优，多线索引逐趟保留全部绑路片段。"""
-    buckets: dict[str, dict[str, list[dict]]] = {}
-    passes: dict[str, dict[str, list[dict]]] = {}
-    arc_cache: dict[str, tuple[list[float], float]] = {}
-    for route in routes:
-        video_id = route["video_id"]
-        for segment in route["segments"]:
-            road = segment.get("road")
-            if not road:
+def _add_match(refs, ref):
+    # 仅合并同一趟时间、空间均连续，画质和方向一致的相邻微段。
+    if refs:
+        prev = refs[-1]
+        forward = ref["direction"] == "forward"
+        gap = ref["u0"] - prev["u1"] if forward else prev["u0"] - ref["u1"]
+        if (abs(gap) < EPS and abs(prev["t_end"] - ref["t_start"]) < EPS
+                and all(prev[k] == ref[k] for k in
+                        ("direction", "seg_idx", "rating", "quality", "time_of_day",
+                         "review_status"))):
+            prev["t_end"] = ref["t_end"]
+            prev["u1" if forward else "u0"] = ref["u1" if forward else "u0"]
+            return
+    refs.append(ref)
+
+
+def match_track_to_roads(route: dict, roads, anomalies: list[dict]) -> dict:
+    """逐趟投影。返回 passes、matched_roads（每个连续区间一项）和 ambiguous_matches。"""
+    track = common.extract_route_track(route)
+    passes = _track_passes(track, anomalies)
+    matched, ambiguous = [], []
+    result = {"passes": passes, "matched_roads": matched, "ambiguous_matches": ambiguous}
+    if route.get("capture_mode") == "fixed_pan" or not passes:
+        return result
+    index = roads if isinstance(roads, _RoadIndex) else _RoadIndex(roads)
+    segments = route.get("segments", [])
+    fallback = {"quality": route.get("overall_quality", "day_clear"), "seg_idx": None}
+    if fallback["quality"] == "mixed":
+        fallback["quality"] = "backlight_shaky"
+    for trip in passes:
+        grouped = defaultdict(list)
+        for i in range(trip["start_idx"], trip["end_idx"]):
+            a, b = track[i], track[i + 1]
+            t0 = a.get("t_end_sec", a["t_sec"])
+            dt = b["t_sec"] - t0
+            if dt <= 0 or a["xy"] == b["xy"]:
                 continue
-            segment_key = road["segment_key"]
-            poly_road = catalog["roads_by_key"].get(segment_key)
-            if poly_road is None:
+            candidates = [p for edge in index.nearby(a["xy"], b["xy"])
+                          if (p := _project(a["xy"], b["xy"], edge)) is not None]
+            if not candidates:
                 continue
-            anchors = segment.get("anchors") or []
-            if not anchors:
-                continue
-            if segment_key not in arc_cache:
-                arc_cache[segment_key] = _polyline_arcs(poly_road["xy"])
-            cum, total_len = arc_cache[segment_key]
-            tod = common.infer_segment_time_of_day(segment)
-            us = [
-                _project_to_polyline(anchor["xy"], poly_road["xy"], cum, total_len)
-                for anchor in anchors
-            ]
-            rs = [common.infer_anchor_rating(anchor, segment) for anchor in anchors]
-            pad = min(0.15, max(0.04, 15.0 / max(total_len, 1.0)))
-            seg_intervals = []
-            if len(anchors) == 1:
-                seg_intervals.append({
-                    "u0": max(0.0, us[0] - pad),
-                    "u1": min(1.0, us[0] + pad),
-                    "rating": rs[0],
-                    "video_id": video_id,
-                    "seg_idx": segment["seg_idx"],
-                    "t_start": segment["t_start"],
-                    "t_end": segment["t_end"],
-                    "start_label": anchors[0]["label"],
-                    "end_label": anchors[0]["label"],
+            for lo, hi in itertools.pairwise(_cuts(candidates, segments, t0, dt)):
+                if hi - lo <= EPS:
+                    continue
+                mid = (lo + hi) / 2
+                segment = next((s for s in reversed(segments)
+                                if s["t_start"] <= t0 + mid * dt <= s["t_end"]), fallback)
+                if _indoor(route, segment, a):
+                    continue
+                label = segment.get("label", "") + a.get("label", "")
+                best, conflicts = _choose_projection(candidates, mid, index.roads, label)
+                if best is None:
+                    continue
+                timing = {
+                    "video_id": route["video_id"], "pass_idx": trip["pass_idx"],
+                    "t_start": t0 + lo * dt, "t_end": t0 + hi * dt,
+                }
+                if conflicts:
+                    ambiguous.append({**timing, "ambiguous": True, "index": i + 1,
+                                      "segment_keys": conflicts})
+                    continue
+                key = best.key
+                road = index.roads[key]
+                length = index.lengths[key]
+                u0, u1 = sorted((best.arc + u * best.along) / length for u in (lo, hi))
+                _add_match(grouped[key], {
+                    **timing, "segment_key": key, "osm_id": road["osm_id"],
+                "name": road.get("name", ""), "seg_idx": segment.get("seg_idx"),
+                    "bridge": road.get("bridge", False), "tunnel": road.get("tunnel", False),
+                    "layer": road.get("layer", 0),
+                    "quality": segment["quality"], "time_of_day": common.infer_segment_time_of_day(segment),
+                    "rating": common.infer_anchor_rating(a, segment),
+                    "direction": "forward" if best.along > 0 else "reverse",
+                    "review_status": route.get("review_status", "unverified"),
+                    "u0": max(0.0, u0), "u1": min(1.0, u1),
                 })
+        for key, refs in grouped.items():
+            length = index.lengths[key]
+            if _union_length(refs, length) + EPS < min(12.0, length * 0.70):
+                continue
+            for ref in refs:
+                ref["length_m"] = round((ref["u1"] - ref["u0"]) * length, 3)
+                for field in ("u0", "u1", "t_start", "t_end"):
+                    ref[field] = round(ref[field], 7)
+                matched.append(ref)
+    matched.sort(key=lambda r: (r["pass_idx"], r["t_start"], r["segment_key"]))
+    return result
+
+
+def _directions(refs):
+    values = {r["direction"] for r in refs}
+    return "both" if len(values) == 2 else next(iter(values), None)
+
+
+def _quality(refs):
+    if not refs:
+        return "uncovered"
+    return "day_clear" if any(r["quality"] == "day_clear" for r in refs) else "needs_reshoot"
+
+
+def _rating_key(ref):
+    return (common.RATING_RANK[ref["rating"]], QUALITY_RANK[ref["quality"]],
+            ref["video_id"], ref["t_start"])
+
+
+def _ref_summary(refs):
+    refs = sorted(refs, key=_rating_key)
+    return {"status": _quality(refs), "directions": _directions(refs),
+            "best_rating": refs[0]["rating"] if refs else "uncovered", "route_refs": refs}
+
+
+def _coverage(refs):
+    return {**_ref_summary(refs), "by_time": {
+        tod: _ref_summary([r for r in refs if r["time_of_day"] == tod])
+        for tod in common.VALID_TIMES_OF_DAY
+    }}
+
+
+def _coverage_intervals(refs):
+    """按重合区间选最佳来源，同时保留双向并集及交集，不跨未拍空隙。"""
+    events = defaultdict(list)
+    for i, ref in enumerate(refs):
+        events[ref["u0"]].append((i, True))
+        events[ref["u1"]].append((i, False))
+    active = {}
+    for lo, hi in itertools.pairwise(sorted(events)):
+        for i, start in events[lo]:
+            if start:
+                active[i] = refs[i]
             else:
-                for idx in range(len(anchors) - 1):
-                    ui, uj = us[idx], us[idx + 1]
-                    ai, aj = anchors[idx], anchors[idx + 1]
-                    ts = ai["t_sec"]
-                    te = aj["t_sec"] if aj["t_sec"] > ts else segment["t_end"]
-                    if abs(uj - ui) < 1e-4:
-                        mid = 0.5 * (ui + uj)
-                        lo, hi = max(0.0, mid - pad), min(1.0, mid + pad)
-                    else:
-                        lo, hi = min(ui, uj), max(ui, uj)
-                    seg_intervals.append({
-                        "u0": lo,
-                        "u1": hi,
-                        "rating": rs[idx],
-                        "video_id": video_id,
-                        "seg_idx": segment["seg_idx"],
-                        "t_start": ts,
-                        "t_end": te,
-                        "start_label": ai["label"],
-                        "end_label": aj["label"],
-                    })
-                u_min, u_max = min(us), max(us)
-                min_lo = min(item["u0"] for item in seg_intervals)
-                max_hi = max(item["u1"] for item in seg_intervals)
-                if u_min * total_len <= 15.0:
-                    for item in seg_intervals:
-                        if abs(item["u0"] - min_lo) < 1e-9:
-                            item["u0"] = 0.0
-                if (1.0 - u_max) * total_len <= 15.0:
-                    for item in seg_intervals:
-                        if abs(item["u1"] - max_hi) < 1e-9:
-                            item["u1"] = 1.0
-            target = buckets.setdefault(segment_key, {"day": [], "night": []})
-            target[tod].extend(seg_intervals)
-            by_time = passes.setdefault(segment_key, {"day": [], "night": []})
-            by_time[tod].append(_road_pass(route, segment, seg_intervals))
-    road_spans = {}
-    road_passes = {}
-    for segment_key in sorted(buckets):
-        day_spans = _merge_tod_spans(buckets[segment_key]["day"])
-        night_spans = _merge_tod_spans(buckets[segment_key]["night"])
-        if day_spans or night_spans:
-            road_spans[segment_key] = {"day": day_spans, "night": night_spans}
-        for group in passes[segment_key].values():
-            group.sort(key=lambda item: (
-                common.RATING_RANK[item["rating"]], item["video_id"], item["seg_idx"],
-            ))
-        road_passes[segment_key] = passes[segment_key]
-    return road_spans, road_passes
+                active.pop(i, None)
+        if not active:
+            continue
+        best = min(active.values(), key=_rating_key)
+        yield {"u0": lo, "u1": hi, "status": _quality(active.values()),
+               "directions": _directions(active.values()),
+               **{k: best[k] for k in ("rating", "video_id", "pass_idx", "seg_idx", "t_start", "t_end")}}
 
 
-def _coverage(routes: list[dict], catalog: dict):
-    roads = {
-        str(osm_id): {
-            "status": "uncovered",
-            "best_rating": "uncovered",
-            "segment_keys": [],
-            "directions": [],
-            "route_refs": [],
-            "by_time": {
-                "day": {"best_rating": "uncovered", "route_refs": []},
-                "night": {"best_rating": "uncovered", "route_refs": []},
-            },
-        }
-        for osm_id in catalog["roads_by_id"]
-    }
-    buildings = {
-        building_id: {
-            "best_quality": "none",
-            "best_rating": "uncovered",
-            "route_refs": [],
-            "by_time": {
-                "day": {"best_rating": "uncovered", "route_refs": []},
-                "night": {"best_rating": "uncovered", "route_refs": []},
-            },
-        }
-        for building_id in catalog["buildings_index"]
-    }
+def _road_coverage(routes, index):
+    refs_by_key = defaultdict(list)
+    refs_by_osm = defaultdict(list)
+    by_segment, by_osm, spans, passes = {}, {}, {}, {}
     for route in routes:
-        video_id = route["video_id"]
+        for ref in route["matched_roads"]:
+            refs_by_key[ref["segment_key"]].append(ref)
+            refs_by_osm[str(ref["osm_id"])].append(ref)
+    for key, road in index.roads.items():
+        osm_id = str(road["osm_id"])
+        if osm_id not in by_osm:
+            by_osm[osm_id] = {
+                **_coverage(refs_by_osm[osm_id]), "segment_keys": [],
+                "covered_m": 0.0, "both_m": 0.0,
+            }
+        summary = by_osm[osm_id]
+        refs = refs_by_key[key]
+        cov = by_segment[key] = _coverage(refs)
+        cov["intervals"] = list(_coverage_intervals(refs))
+        length = index.lengths[key]
+        cov["covered_m"] = round(_union_length(refs, length), 3)
+        cov["both_m"] = round(sum((r["u1"] - r["u0"]) * length for r in cov["intervals"]
+                                  if r["directions"] == "both"), 3)
+        if not refs:
+            continue
+        summary["segment_keys"].append(key)
+        for metric in ("covered_m", "both_m"):
+            summary[metric] = round(summary[metric] + cov[metric], 3)
+        spans[key], passes[key] = {}, {}
+        for tod, bucket in cov["by_time"].items():
+            group = bucket["route_refs"]
+            spans[key][tod] = list(_coverage_intervals(group))
+            passes[key][tod] = [
+                {**ref, "pass_id": f"{ref['video_id']}#{ref['pass_idx']}",
+                 "spans": [{k: ref[k] for k in ("u0", "u1", "t_start", "t_end", "rating")}]}
+                for ref in group
+            ]
+    return by_osm, by_segment, spans, passes
+
+
+def _building_coverage(routes, catalog):
+    refs = defaultdict(list)
+    for route in routes:
         for segment in route["segments"]:
-            tod = common.infer_segment_time_of_day(segment)
-            seg_rating = common.infer_segment_rating(segment)
-            road = segment.get("road")
-            if road:
-                coverage = roads[str(road["osm_id"])]
-                if road["segment_key"] not in coverage["segment_keys"]:
-                    coverage["segment_keys"].append(road["segment_key"])
-                if road["direction"] not in coverage["directions"]:
-                    coverage["directions"].append(road["direction"])
-                road_ref = {
-                    "video_id": video_id,
-                    "seg_idx": segment["seg_idx"],
-                    "t_start": segment["t_start"],
-                    "t_end": segment["t_end"],
-                    "quality": segment["quality"],
-                    "time_of_day": tod,
-                    "rating": seg_rating,
-                    "direction": road["direction"],
-                    "segment_key": road["segment_key"],
-                }
-                coverage["route_refs"].append(road_ref)
-                coverage["by_time"][tod]["route_refs"].append(dict(road_ref))
             for building in segment["visible_buildings"]:
-                b_cov = buildings[building["building_id"]]
-                b_ref = {
-                    "video_id": video_id,
-                    "seg_idx": segment["seg_idx"],
-                    "t_start": segment["t_start"],
-                    "t_end": segment["t_end"],
-                    "quality": segment["quality"],
-                    "time_of_day": tod,
-                    "rating": seg_rating,
-                }
-                if road:
-                    b_ref["segment_key"] = road["segment_key"]
-                b_cov["route_refs"].append(b_ref)
-                b_cov["by_time"][tod]["route_refs"].append(dict(b_ref))
-    for coverage in roads.values():
-        refs = coverage["route_refs"]
-        refs.sort(key=lambda item: (
-            common.RATING_RANK[item["rating"]],
-            QUALITY_RANK[item["quality"]],
-            item["video_id"],
-            item["seg_idx"],
-        ))
-        coverage["segment_keys"].sort()
-        coverage["directions"].sort(key=lambda value: DIRECTION_RANK.get(value, 3))
-        if any(item["quality"] == "day_clear" for item in refs):
-            coverage["status"] = "day_clear"
-        elif refs:
-            coverage["status"] = "needs_reshoot"
-        coverage["best_rating"] = min(
-            (item["rating"] for item in refs),
-            key=common.RATING_RANK.__getitem__,
-            default="uncovered",
-        )
-        for tod in common.VALID_TIMES_OF_DAY:
-            t_refs = coverage["by_time"][tod]["route_refs"]
-            t_refs.sort(key=lambda item: (
-                common.RATING_RANK[item["rating"]],
-                item["video_id"],
-                item["seg_idx"],
-            ))
-            coverage["by_time"][tod]["best_rating"] = (
-                t_refs[0]["rating"] if t_refs else "uncovered"
-            )
-    for coverage in buildings.values():
-        refs = coverage["route_refs"]
-        refs.sort(key=lambda item: (
-            common.RATING_RANK[item["rating"]],
-            QUALITY_RANK[item["quality"]],
-            item["video_id"],
-            item["seg_idx"],
-        ))
-        if any(item["quality"] == "day_clear" for item in refs):
-            coverage["best_quality"] = "day_clear"
-        elif refs:
-            coverage["best_quality"] = "needs_reshoot"
-        coverage["best_rating"] = min(
-            (item["rating"] for item in refs),
-            key=common.RATING_RANK.__getitem__,
-            default="uncovered",
-        )
-        for tod in common.VALID_TIMES_OF_DAY:
-            t_refs = coverage["by_time"][tod]["route_refs"]
-            t_refs.sort(key=lambda item: (
-                common.RATING_RANK[item["rating"]],
-                item["video_id"],
-                item["seg_idx"],
-            ))
-            coverage["by_time"][tod]["best_rating"] = (
-                t_refs[0]["rating"] if t_refs else "uncovered"
-            )
-    return roads, buildings
+                refs[building["building_id"]].append({
+                    "video_id": route["video_id"], "direction": "stationary",
+                    **{k: segment[k] for k in ("seg_idx", "t_start", "t_end", "quality",
+                                              "time_of_day", "rating", "review_status")},
+                })
+    result = {}
+    for bid in catalog["buildings_index"]:
+        cov = _coverage(refs[bid])
+        cov["best_quality"] = cov["status"] if refs[bid] else "none"
+        result[bid] = cov
+    return result
 
 
 def _build_time_stats(tod: str, road_coverage: dict, building_coverage: dict,
-                      catalog: dict) -> dict:
+                      catalog: dict, by_segment: dict, index: _RoadIndex) -> dict:
     roads_by_rating = {key: 0 for key in RATING_KEYS}
     primary_by_rating = {key: 0 for key in RATING_KEYS}
     buildings_by_rating = {key: 0 for key in RATING_KEYS}
-    roads_covered_m = 0.0
+    roads_covered_m = sum(
+        _union_length(cov["by_time"][tod]["route_refs"], index.lengths[key])
+        for key, cov in by_segment.items() if index.roads[key].get("primary_in_csv"))
     primary_total = 0
     for osm_id, road in catalog["roads_by_id"].items():
         rating = road_coverage[str(osm_id)]["by_time"][tod]["best_rating"]
         roads_by_rating[rating] += 1
-        if rating != "uncovered":
-            roads_covered_m += road["length_m"]
         if road["primary_in_csv"] and road["road_tier"] == "primary":
             primary_total += 1
             primary_by_rating[rating] += 1
@@ -617,36 +665,64 @@ def _build_time_stats(tod: str, road_coverage: dict, building_coverage: dict,
 
 
 def build_routes_bundle(routes: list[dict], catalog: dict) -> dict:
-    normalized_routes = _normalize_routes(routes)
-    road_coverage, building_coverage = _coverage(normalized_routes, catalog)
-    road_spans, road_passes = _build_road_indexes(normalized_routes, catalog)
+    normalized_routes = [_normalize_route(route) for route in routes]
+    index = _RoadIndex([*catalog["roads"], *catalog["context_roads_nearby"]])
+    for route in normalized_routes:
+        anomalies = route["physics_anomalies"] = validate.analyze_track_physics(route)
+        route.update(match_track_to_roads(route, index, anomalies))
+    road_coverage, by_segment, road_spans, road_passes = _road_coverage(normalized_routes, index)
+    building_coverage = _building_coverage(normalized_routes, catalog)
     roads_total = len(catalog["roads_by_id"])
-    roads_total_m = round(
-        sum(road["length_m"] for road in catalog["roads_by_id"].values()), 1)
+    primary_keys = [key for key, road in index.roads.items() if road.get("primary_in_csv")]
+    context_keys = [key for key in index.roads if key not in set(primary_keys)]
+    roads_total_m = round(sum(index.lengths[key] for key in primary_keys), 1)
+    official_ids = {str(osm_id) for osm_id in catalog["roads_by_id"]}
     day_clear_ids = [
         osm_id for osm_id, coverage in road_coverage.items()
-        if coverage["status"] == "day_clear"
+        if osm_id in official_ids and coverage["status"] == "day_clear"
     ]
     needs_reshoot_ids = [
         osm_id for osm_id, coverage in road_coverage.items()
-        if coverage["status"] == "needs_reshoot"
+        if osm_id in official_ids and coverage["status"] == "needs_reshoot"
     ]
     uncovered_ids = [
         osm_id for osm_id, coverage in road_coverage.items()
-        if coverage["status"] == "uncovered"
+        if osm_id in official_ids and coverage["status"] == "uncovered"
     ]
-    roads_day_clear_m = round(sum(
-        catalog["roads_by_id"][int(osm_id)]["length_m"] for osm_id in day_clear_ids), 1)
-    roads_needs_reshoot_m = round(sum(
-        catalog["roads_by_id"][int(osm_id)]["length_m"]
-        for osm_id in needs_reshoot_ids), 1)
+    lengths = defaultdict(float)
+    directions = defaultdict(float)
+    for key, cov in by_segment.items():
+        for interval in cov["intervals"]:
+            distance = (interval["u1"] - interval["u0"]) * index.lengths[key]
+            if key in primary_keys:
+                lengths[interval["status"]] += distance
+                directions[interval["directions"]] += distance
+    union = sum(directions.values())
+    both = directions["both"]
     stats = {
+        "route_count": len(routes),
+        "physics_anomalies": sum(len(r["physics_anomalies"]) for r in normalized_routes),
+        "ambiguous_matches": sum(len(r["ambiguous_matches"]) for r in normalized_routes),
         "roads_total": roads_total,
         "roads_total_m": roads_total_m,
+        "road_segments_total": len(index.roads),
+        "context_roads_total": len(context_keys),
+        "context_roads_covered": sum(bool(by_segment[key]["route_refs"]) for key in context_keys),
+        "context_roads_covered_m": round(sum(
+            _union_length(by_segment[key]["route_refs"], index.lengths[key])
+            for key in context_keys), 1),
+        "roads_covered": roads_total - len(uncovered_ids),
+        "roads_covered_m": round(union, 1),
+        "symmetry": {
+            "forward_m": round(directions["forward"] + both, 1),
+            "reverse_m": round(directions["reverse"] + both, 1),
+            "both_m": round(both, 1), "union_m": round(union, 1),
+            "ratio": round(both / union, 5) if union else 0.0,
+        },
         "roads_day_clear": len(day_clear_ids),
-        "roads_day_clear_m": roads_day_clear_m,
+        "roads_day_clear_m": round(lengths["day_clear"], 1),
         "roads_needs_reshoot": len(needs_reshoot_ids),
-        "roads_needs_reshoot_m": roads_needs_reshoot_m,
+        "roads_needs_reshoot_m": round(lengths["needs_reshoot"], 1),
         "roads_uncovered": len(uncovered_ids),
         "buildings_total": len(catalog["buildings_index"]),
         "buildings_day_clear": sum(
@@ -661,16 +737,18 @@ def build_routes_bundle(routes: list[dict], catalog: dict) -> dict:
             and building_coverage[building_id]["best_quality"] != "day_clear"),
         "priority_gap_roads": len(uncovered_ids),
         "by_time": {
-            tod: _build_time_stats(tod, road_coverage, building_coverage, catalog)
+            tod: _build_time_stats(tod, road_coverage, building_coverage, catalog, by_segment, index)
             for tod in common.VALID_TIMES_OF_DAY
         },
     }
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "route_count": len(normalized_routes),
+        "summary": stats,
         "stats": stats,
         "routes": normalized_routes,
         "road_coverage": road_coverage,
+        "road_coverage_by_segment": by_segment,
         "road_spans": road_spans,
         "road_passes": road_passes,
         "building_coverage": building_coverage,
@@ -693,23 +771,27 @@ def _copy_web(web_dir, out_dir) -> int:
     return copied
 
 
-def build_site(routes_path, web_dir, out_dir) -> int:
-    catalog = common.load_campus_catalog()
-    errors, warnings = validate.validate_routes_dir(routes_path, catalog)
-    for message in warnings:
-        print(f"WARN {message}")
-    if errors:
-        for message in errors:
-            print(f"ERROR {message}", file=sys.stderr)
-        print(f"构建中止：{len(errors)} 个路书错误", file=sys.stderr)
-        return 1
-    route_files = _route_files(routes_path)
+def _ordered_routes(route_files) -> list[dict]:
     routes = [common.load_json_strict(path) for path in route_files]
     routes.sort(key=lambda route: route["video_id"])
     routes.sort(
         key=lambda route: route["title"][:10] if ROUTE_TITLE_DATE_RE.match(route["title"]) else "",
         reverse=True,
     )
+    return routes
+
+
+def build_site(routes_path, web_dir, out_dir) -> int:
+    catalog = common.load_campus_catalog()
+    errors, warnings = validate.validate_routes_dir(routes_path, catalog)
+    for message in warnings:
+        print(f"WARNING {message}")
+    if errors:
+        for message in errors:
+            print(f"ERROR {message}", file=sys.stderr)
+        print(f"构建中止：{len(errors)} 个路书错误", file=sys.stderr)
+        return 1
+    routes = _ordered_routes(_route_files(routes_path))
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     copied = _copy_web(web_dir, out_dir)
@@ -1061,6 +1143,13 @@ def _reject_json_constant(token: str):
     raise ValueError(f"JSON 不允许非常规数值：{token}")
 
 
+def _parse_json_float(token: str):
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError(f"JSON 数值超出范围：{token}")
+    return value
+
+
 class _LocalHandler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {
         **http.server.SimpleHTTPRequestHandler.extensions_map,
@@ -1080,7 +1169,9 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
     }
 
     def __init__(self, *args, local_dir=None, baseline_dir: BaselineDirs = None,
-                 engine_dir=None, streetview_daemon=None, streetview_cache=None, **kwargs):
+                 engine_dir=None, streetview_daemon=None, streetview_cache=None,
+                 routes_dir=None, editor_enabled=False, edit_token=None, edit_versions=None,
+                 **kwargs):
         self.local_dir = Path(local_dir) if local_dir else None
         self.baseline_dir = baseline_dir
         self.engine_dir = Path(engine_dir) if engine_dir else None
@@ -1091,6 +1182,11 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
             self.streetview_cache = Path(streetview_daemon.cache_dir)
         else:
             self.streetview_cache = None
+        self.routes_dir = Path(routes_dir) if routes_dir else DEFAULT_ROUTES_DIR
+        self.editor_enabled = bool(editor_enabled)
+        self.edit_token = edit_token
+        self.edit_versions = edit_versions or {}
+        self.route_allowlist = set(self.edit_versions)
         super().__init__(*args, **kwargs)
 
     def _raw_url_path(self) -> str:
@@ -1140,7 +1236,7 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
             return None, 411, "不支持分块请求体"
         raw_len = self.headers.get("Content-Length")
         if raw_len is None:
-            return {}, None, None
+            return None, 411, "缺少 Content-Length"
         try:
             length = int(raw_len.strip())
         except ValueError:
@@ -1156,13 +1252,153 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
             return {}, None, None
         try:
             parsed = json.loads(
-                raw.decode("utf-8"), parse_constant=_reject_json_constant
+                raw.decode("utf-8"), parse_constant=_reject_json_constant,
+                parse_float=_parse_json_float,
             )
         except (UnicodeDecodeError, ValueError):
             return None, 400, "请求体须为合法 UTF-8 JSON"
         if not isinstance(parsed, dict):
             return None, 400, "请求体须为 JSON 对象"
         return parsed, None, None
+
+    def _valid_editor_host(self):
+        allowed = {f"127.0.0.1:{self.server.server_port}",
+                   f"localhost:{self.server.server_port}"}
+        return self.headers.get("Host", "").lower() in allowed
+
+    def _valid_editor_request(self):
+        if not self._valid_editor_host():
+            return False
+        origin = self.headers.get("Origin")
+        if origin:
+            try:
+                parsed = urllib.parse.urlsplit(origin)
+                username = parsed.username
+            except ValueError:
+                return False
+            if (parsed.scheme != "http"
+                    or parsed.netloc.lower() != self.headers.get("Host", "").lower()
+                    or parsed.netloc.lower() not in {
+                    f"127.0.0.1:{self.server.server_port}",
+                    f"localhost:{self.server.server_port}"}
+                    or parsed.path or parsed.query or parsed.fragment or username):
+                return False
+        supplied = self.headers.get("X-Fieldwork-Token", "")
+        return bool(self.editor_enabled and self.edit_token and
+                    hmac.compare_digest(supplied, self.edit_token))
+
+    def _editor_config(self, send_body):
+        if not self._valid_editor_host():
+            self._send_json_bytes({"error": "invalid_host"}, send_body, status=403)
+            return
+        versions = dict(self.edit_versions) if self.editor_enabled else {}
+        self._send_json_bytes({
+            "editable": bool(self.editor_enabled),
+            "token": self.edit_token if self.editor_enabled else None,
+            "routes_count": len(self.route_allowlist) if self.editor_enabled else 0,
+            "edit_versions": versions,
+        }, send_body)
+
+    def _save_route(self):
+        if not self._valid_editor_request():
+            self._send_json_bytes({"error": "forbidden"}, True, status=403)
+            return
+        data, status, message = self._read_json_body(ROUTE_MAX_BODY_BYTES)
+        if status:
+            self._send_json_bytes({"error": message}, True, status=status)
+            return
+        video_id = data.get("video_id")
+        if (not isinstance(video_id, str) or not common.VIDEO_ID_RE.fullmatch(video_id)
+                or "/" in video_id or "\\" in video_id or video_id not in self.route_allowlist):
+            self._send_json_bytes({"error": "unknown_video_id"}, True, status=403)
+            return
+        target = self.routes_dir / f"{video_id}.json"
+        if (target.is_symlink() or not target.is_file()
+                or not _is_safe_path(target, self.routes_dir)):
+            self._send_json_bytes({"error": "unsafe_route_path"}, True, status=403)
+            return
+        expected = data.pop("expected_edit_version", None)
+        confirm = data.pop("confirm_verified", False)
+        if not isinstance(confirm, bool):
+            self._send_json_bytes({"error": "confirm_verified must be boolean"}, True, status=400)
+            return
+        verified = data.get("review_status") == "human_verified"
+        if verified and confirm is not True:
+            self._send_json_bytes({"error": "confirm_verified_required"}, True, status=422)
+            return
+        with WRITE_LOCK:
+            current_version = self.edit_versions.get(video_id, 1)
+            if not isinstance(expected, int) or isinstance(expected, bool) or expected != current_version:
+                self._send_json_bytes({"error": "edit_version_conflict",
+                                       "current_edit_version": current_version}, True, status=409)
+                return
+            if "schema_version" not in data:
+                self._send_json_bytes({"error": "route_validation_failed",
+                                       "errors": ["schema_version: 缺少版本号"]}, True, status=422)
+                return
+            initial_errors, initial_warnings = validate.validate_route(data)
+            if initial_errors:
+                self._send_json_bytes({"error": "route_validation_failed", "errors": initial_errors,
+                                       "warnings": initial_warnings}, True, status=422)
+                return
+            if data.get("schema_version") == 1:
+                data = _normalize_route(data)
+            if (target.is_symlink() or not target.is_file()
+                    or not _is_safe_path(target, self.routes_dir)):
+                self._send_json_bytes({"error": "unsafe_route_path"}, True, status=403)
+                return
+            data["edit_version"] = current_version + 1
+            errors, warnings = validate.validate_route(
+                data, strict_physics=verified)
+            if errors:
+                self._send_json_bytes({"error": "route_validation_failed", "errors": errors,
+                                       "warnings": warnings}, True, status=422)
+                return
+            try:
+                original = target.read_bytes()
+                backup = target.with_name(f".{target.name}.backup")
+                if backup.is_symlink() or not _is_safe_path(backup, self.routes_dir):
+                    raise OSError("unsafe backup path")
+                with backup.open("wb") as stream:
+                    stream.write(original)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                temp_path = target.with_name(f".{target.name}.{secrets.token_hex(8)}.tmp")
+                raw = (json.dumps(data, ensure_ascii=False, allow_nan=False, indent=2) + "\n").encode("utf-8")
+                try:
+                    with temp_path.open("xb") as stream:
+                        stream.write(raw)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    os.replace(temp_path, target)
+                    if build_site(self.routes_dir, common.REPO_ROOT / "tools/fieldwork/web",
+                                  self.directory) != 0:
+                        raise RuntimeError("bundle rebuild failed")
+                except Exception:
+                    if temp_path.exists() and not temp_path.is_symlink():
+                        temp_path.unlink()
+                    rollback = target.with_name(f".{target.name}.{secrets.token_hex(8)}.rollback")
+                    with rollback.open("xb") as stream:
+                        stream.write(original)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    os.replace(rollback, target)
+                    try:
+                        build_site(self.routes_dir, common.REPO_ROOT / "tools/fieldwork/web",
+                                   self.directory)
+                    except Exception:
+                        pass
+                    raise
+                self.edit_versions[video_id] = data["edit_version"]
+                self._send_json_bytes({
+                    "ok": True, "video_id": video_id, "edit_version": data["edit_version"],
+                    "review_status": data["review_status"],
+                    "physics_anomalies": validate.analyze_track_physics(data),
+                    "bundle_rebuilt": True,
+                }, True)
+            except Exception as exc:
+                self._send_json_bytes({"error": "save_failed", "message": str(exc)}, True,
+                                       status=500)
 
     def _serve_file_with_range(
         self,
@@ -1561,6 +1797,9 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         try:
+            if self._raw_url_path() == "/api/editor-config":
+                self._editor_config(send_body=True)
+                return
             if self._is_local_route():
                 self._serve_local(send_body=True)
                 return
@@ -1597,10 +1836,13 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         try:
+            if self._raw_url_path() == "/api/save-route":
+                self._save_route()
+                return
             if self._is_streetview_route():
                 self._serve_streetview_post()
                 return
-            self._send_method_not_allowed("GET, HEAD", send_body=True)
+            self._send_method_not_allowed("GET, HEAD, POST", send_body=True)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
 
@@ -1665,9 +1907,30 @@ def _resolve_streetview_cache(out_dir, local_dir=None, streetview_cache=None) ->
     return Path(out_dir).resolve().parent / "streetview_renders"
 
 
+def _editor_versions(routes_dir):
+    versions = {}
+    root = Path(routes_dir)
+    if root.is_symlink() or not root.is_dir():
+        return versions
+    for path in root.glob("*.json"):
+        if path.is_symlink() or not path.is_file() or not _is_safe_path(path, root):
+            continue
+        try:
+            route = common.load_json_strict(path)
+            video_id = route.get("video_id") if isinstance(route, dict) else None
+            if (path.stem == video_id and isinstance(video_id, str)
+                    and common.VIDEO_ID_RE.fullmatch(video_id)):
+                version = route.get("edit_version", 1)
+                if isinstance(version, int) and not isinstance(version, bool) and version > 0:
+                    versions[video_id] = version
+        except (OSError, ValueError, TypeError):
+            continue
+    return versions
+
+
 def _serve(out_dir, port: int, local_dir=None, baseline_dir: BaselineDirs = None,
            engine_dir=None, blend_file=None, blender_exe=None,
-           streetview_cache=None) -> int:
+           streetview_cache=None, routes_dir=DEFAULT_ROUTES_DIR, no_edit=False) -> int:
     if not 0 < port < 65536:
         print("ERROR 端口必须在 1–65535", file=sys.stderr)
         return 1
@@ -1678,6 +1941,11 @@ def _serve(out_dir, port: int, local_dir=None, baseline_dir: BaselineDirs = None
         out_dir, local_dir=local_dir, streetview_cache=streetview_cache)
     blend_path = Path(blend_file) if blend_file else None
     blender_path = blender_exe if blender_exe else None
+    routes_path = Path(routes_dir) if routes_dir else DEFAULT_ROUTES_DIR
+    versions = _editor_versions(routes_path) if not no_edit else {}
+    editable = bool(not no_edit and routes_path.is_dir()
+                    and not routes_path.is_symlink())
+    edit_token = secrets.token_hex(32) if editable else None
     daemon = None
     if blend_path is not None and cache_path is not None:
         daemon = render_daemon.StreetviewRenderDaemon(
@@ -1685,7 +1953,9 @@ def _serve(out_dir, port: int, local_dir=None, baseline_dir: BaselineDirs = None
     handler = functools.partial(
         _LocalHandler, directory=str(Path(out_dir).resolve()), local_dir=local_dir,
         baseline_dir=baseline_dir, engine_dir=engine_path,
-        streetview_daemon=daemon, streetview_cache=cache_path)
+        streetview_daemon=daemon, streetview_cache=cache_path,
+        routes_dir=routes_path, editor_enabled=editable, edit_token=edit_token,
+        edit_versions=versions)
     try:
         server = _LocalHTTPServer(("127.0.0.1", port), handler, streetview_daemon=daemon)
     except OSError as exc:
@@ -1751,6 +2021,9 @@ def main(argv=None) -> int:
         "--local-dir", default=None,
         help="本机私密素材目录（仅 --serve 时只读提供 /__local__/ 白名单媒体流，不写入构建目录）",
     )
+    parser.add_argument("--routes-dir", default=str(DEFAULT_ROUTES_DIR),
+                        help="本机安全保存 API 的既有路书目录")
+    parser.add_argument("--no-edit", action="store_true", help="禁用本机路书编辑 API")
     parser.add_argument(
         "--baseline-dir", action="append", default=[],
         help="本机 3D 同机位对比包目录或其父目录，可按默认展示顺序重复传入（仅 --serve 时只读挂载）",
@@ -1791,6 +2064,8 @@ def main(argv=None) -> int:
         blend_file=args.blend_file or None,
         blender_exe=args.blender or None,
         streetview_cache=args.streetview_cache,
+        routes_dir=args.routes_dir,
+        no_edit=args.no_edit,
     )
 
 

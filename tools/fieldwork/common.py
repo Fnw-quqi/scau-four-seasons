@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import functools
 import json
 import math
 from pathlib import Path
@@ -23,6 +24,7 @@ VALID_CAPTURE_MODES = {"walk", "bike", "fixed_pan", "mixed"}
 VALID_SEGMENT_QUALITIES = {"day_clear", "backlight_shaky", "night"}
 VALID_OVERALL_QUALITIES = VALID_SEGMENT_QUALITIES | {"mixed"}
 VALID_REVIEW_STATUSES = {"unverified", "human_verified"}
+VALID_TRACK_SOURCES = ("ai_draft", "gpx", "human_edit", "migrated_v1")
 VALID_CERTAINTIES = {"observed", "estimated", "unreadable"}
 VALID_BASES = {"video_frame", "map", "visual_estimate", "occluded_or_dark"}
 VALID_PERMANENCES = {"permanent", "temp"}
@@ -49,24 +51,40 @@ EXCLUDED_CONTEXT_HIGHWAYS = frozenset({
 })
 CONTEXT_ROAD_BBOX_PAD_M = 80.0
 CONTEXT_ROAD_CONNECT_M = 15.0
+NEARBY_ROAD_PAD_M = 500.0
+TRACK_PAD_M = 800.0
 VIDEO_ID_RE = re.compile(r"^vid-[0-9]{6}-[a-z0-9-]{2,40}$")
 CAPTURED_MONTH_RE = re.compile(r"^[0-9]{4}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12][0-9]|3[01]))?$")
 
-# 与 meta.bbox 同序 (xmin, ymin, xmax, ymax)，单位米。登记道路向北延伸至 1218.25 m。
-CAMPUS_XY_BOUNDS = (-1600, -900, 1700, 1300)
+def extract_route_track(route: dict) -> list[dict]:
+    """v2 只读顶层点列。v1 不按时间或位置去重，段界同秒点也各自保留。"""
+    if route.get("schema_version", 2) == 2:
+        return route.get("track", [])
+    return [point for segment in route["segments"] for point in segment["anchors"]]
 
 
-def is_campus_xy(xy) -> bool:
-    """校验公开锚点。广州经纬度数值也在矩形内，需额外排除正反序经纬区间。"""
+@functools.lru_cache(maxsize=1)
+def campus_meta() -> dict:
+    """单独校验轨迹、换算坐标时无需加载楼栋和进度表。"""
+    return load_json_strict(REPO_ROOT / "src/campus/terrain74/inputs/geo/base.json")["meta"]
+
+
+def looks_like_gps(xy) -> bool:
+    x, y = xy
+    return ((113 <= x < 114 and 23 <= y < 24)
+            or (23 <= x < 24 and 113 <= y < 114))
+
+
+def is_campus_xy(xy, meta=None, padding_m=TRACK_PAD_M) -> bool:
+    """基于底图主 bbox 外扩，含校外接驳段。排除正反序广州经纬度。"""
     if not isinstance(xy, (list, tuple)) or len(xy) != 2:
         return False
     if any(type(n) not in (int, float) for n in xy):
         return False
     x, y = xy
-    xmin, ymin, xmax, ymax = CAMPUS_XY_BOUNDS
-    is_guangzhou_gps = ((113 <= x < 114 and 23 <= y < 24)
-                        or (23 <= x < 24 and 113 <= y < 114))
-    return xmin <= x <= xmax and ymin <= y <= ymax and not is_guangzhou_gps
+    xmin, ymin, xmax, ymax = (meta or campus_meta())["bbox"]
+    return (xmin - padding_m <= x <= xmax + padding_m
+            and ymin - padding_m <= y <= ymax + padding_m and not looks_like_gps(xy))
 
 
 def read_csv_utf8_sig(path) -> list[dict[str, str]]:
@@ -98,11 +116,20 @@ def write_json_lf(path, data, indent=2) -> None:
     write_text_lf(path, text + "\n")
 
 
-def wgs84_to_campus_xy(lon, lat, meta) -> tuple[float, float]:
+def wgs84_to_campus_xy(lon, lat, meta=None) -> tuple[float, float]:
     """单点仅供本机内存查候选，不能由此生成公开锚点或推断轨迹。"""
+    meta = meta or campus_meta()
     lon0, lat0 = meta["origin"]
     mx, my = meta["metres_per_degree"]
     return (lon - lon0) * mx, (lat - lat0) * my
+
+
+def campus_xy_to_wgs84(x, y, meta=None) -> tuple[float, float]:
+    """仅用于本机换算。返回经度、纬度，禁止写入公开路书。"""
+    meta = meta or campus_meta()
+    lon0, lat0 = meta["origin"]
+    mx, my = meta["metres_per_degree"]
+    return lon0 + x / mx, lat0 + y / my
 
 
 def quantize_xy_list(xy, decimals=1) -> list[list[float]]:
@@ -202,6 +229,14 @@ def _index_csv(path, column, convert=str):
     return rows
 
 
+def _road_level(line: dict) -> dict:
+    tags = line.get("tags") or {}
+    bridge = tags.get("bridge") not in (None, "no", "false", "0")
+    tunnel = tags.get("tunnel") not in (None, "no", "false", "0")
+    return {"bridge": bridge, "tunnel": tunnel,
+            "layer": int(tags.get("layer", int(bridge) - int(tunnel)))}
+
+
 def _load_roads(base, progress):
     rows = _index_csv(progress / "roads.csv", "底图道路编号", int)
     by_key, primary = {}, {}
@@ -221,7 +256,8 @@ def _load_roads(base, progress):
             name = row["底图路名"]
             highway = row["类型"]
             road = {
-                "segment_key": key, "osm_id": osm_id, "part": part, "layer": layer,
+                "segment_key": key, "osm_id": osm_id, "part": part, "source_layer": layer,
+                **_road_level(line),
                 "primary_in_csv": is_primary,
                 "scope": "primary" if is_primary else "context_extension",
                 "name": name, "highway": highway,
@@ -337,6 +373,39 @@ def _extract_context_roads(base: dict, roads_by_id: dict,
     return result
 
 
+def line_in_buffer(line, bbox, pad: float) -> bool:
+    """线段与外扩矩形相交，包括两个端点都在外面的穿越。"""
+    for a, b in zip(line, line[1:]):
+        lo, hi = 0.0, 1.0
+        for axis in (0, 1):
+            low, high = bbox[axis] - pad, bbox[axis + 2] + pad
+            start, delta = a[axis], b[axis] - a[axis]
+            if delta == 0:
+                if not low <= start <= high:
+                    break
+            else:
+                u, v = (low - start) / delta, (high - start) / delta
+                lo, hi = max(lo, min(u, v)), min(hi, max(u, v))
+                if lo > hi:
+                    break
+        else:
+            return True
+    return False
+
+
+def _nearby_context_roads(base, by_key):
+    """另供底图、吸附和候选使用，不增加登记道路分母。"""
+    for line in base["context_roads"]:
+        key = f"context_roads:{line['id']}:{line['part']}"
+        if key in by_key or not line_in_buffer(line["xy"], base["meta"]["bbox"], NEARBY_ROAD_PAD_M):
+            continue
+        yield {
+            "segment_key": key, "osm_id": line["id"], "part": line["part"],
+            "name": line.get("name") or "", "highway": line.get("tags", {}).get("highway", ""),
+            "xy": line["xy"], **_road_level(line),
+        }
+
+
 def load_campus_catalog(repo_root=REPO_ROOT) -> dict:
     """读取全精度目录。roads_by_id 只含主段，roads_by_key 可查全部折线。"""
     geo = Path(repo_root) / "src/campus/terrain74/inputs/geo"
@@ -387,6 +456,7 @@ def load_campus_catalog(repo_root=REPO_ROOT) -> dict:
     return {
         "meta": base["meta"], "counts": counts, "districts": districts,
         "roads": list(by_key.values()), "roads_by_key": by_key, "roads_by_id": primary,
+        "context_roads_nearby": list(_nearby_context_roads(base, by_key)),
         "buildings_index": buildings, "buildings_geo": polygons,
         "unmapped_buildings": unmapped, "unmapped_by_district": groups, "backdrop": backdrop,
     }
@@ -432,4 +502,18 @@ def find_nearby_candidates(catalog, xy=None, radius_m=350.0, districts=None) -> 
             buildings.append({
                 "building_id": bid, "name": building["name"], "district_id": building["district_id"],
             })
-    return {"roads": roads, "buildings": buildings}
+    # 片区候选按各自的包围盒外扩，单点定位独立加取附近 500 m 道路。
+    boxes = []
+    for district in sorted(selected):
+        points = [p for road in catalog["roads"] if road["district_id"] == district
+                  for p in road["xy"]]
+        if points:
+            xs, ys = zip(*points)
+            boxes.append((min(xs), min(ys), max(xs), max(ys)))
+    context = [
+        {k: v for k, v in road.items() if k != "xy"}
+        for road in catalog.get("context_roads_nearby", [])
+        if all_items or (xy is not None and _near_line(xy, road["xy"], NEARBY_ROAD_PAD_M))
+        or any(line_in_buffer(road["xy"], box, NEARBY_ROAD_PAD_M) for box in boxes)
+    ]
+    return {"roads": roads, "buildings": buildings, "context_roads": context}

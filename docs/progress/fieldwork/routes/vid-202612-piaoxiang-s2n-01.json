@@ -1,5 +1,7 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "edit_version": 1,
+  "track_source": "migrated_v1",
   "video_id": "vid-202612-piaoxiang-s2n-01",
   "title": "2026-12-26 · 泰山→启林南 · 飘香路自南向北单程",
   "captured_month": "2026-12",
@@ -12,19 +14,327 @@
   "time_of_day": "day",
   "overall_quality": "day_clear",
   "review_status": "unverified",
-  "gps_anchor_note": "起点单点定位仅用于本机候选片区提示，不含原始经纬度；路线经核对位于泰山至启林南东侧通道（未进入嵩山与启林北）；校外与未入库衔接段 road 置 null，锚点标 estimated 待实地复核。",
+  "gps_anchor_note": "起点单点定位仅用于本机候选片区提示，不含原始经纬度；路线按泰山经大丰路、启林南运动场西南角、宿舍西南墙外斜路及润华楼南侧宽路至 115 涵洞实拍地标校准。",
+  "track": [
+    {
+      "t_sec": 0.0,
+      "xy": [
+        1006.5,
+        -483.7
+      ],
+      "label": "紫荆路泰山宿舍西端（献血屋旁）起点",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "沥青路面黄色虚线中线清楚，左侧见粉红底层商铺，右侧白蓝立面宿舍与刷白树干行道树成排",
+      "locked": true
+    },
+    {
+      "t_sec": 10.0,
+      "xy": [
+        1057.6,
+        -483.6
+      ],
+      "label": "紫荆路泰山宿舍红砖广场临街中段",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "红砖人行道清晰，右侧宿舍底层卷闸门与空调外机密集，树冠连续遮阴"
+    },
+    {
+      "t_sec": 20.0,
+      "xy": [
+        1120.5,
+        -483.6
+      ],
+      "label": "紫荆路泰山东端铁艺滑门出入口",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "左侧岗亭与高围网、正前黑色滑门敞开，右侧蓝底路牌字迹模糊，门外直连水泥大棚路"
+    },
+    {
+      "t_sec": 20.0,
+      "xy": [
+        1160.2,
+        -483.5
+      ],
+      "label": "紫荆路东段西南端接滑门外入口",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "滑门外路面转为水泥，右侧出现半透明棚膜与矮围墙，两侧乔木树干刷白成列",
+      "break_before": true
+    },
+    {
+      "t_sec": 35.0,
+      "xy": [
+        1227.4,
+        -454.3
+      ],
+      "label": "紫荆路左侧围网与非机动车棚段",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "水泥路通直，右侧半透明棚膜与矮墙清楚，左侧浓密细干高大乔木遮荫"
+    },
+    {
+      "t_sec": 50.0,
+      "xy": [
+        1279.2,
+        -431.8
+      ],
+      "label": "紫荆路农用大棚与林荫夹道中段",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "两侧刷白细干高大乔木成排，右侧连续可见多跨白色拱形大棚，左侧为围网与非机动车棚"
+    },
+    {
+      "t_sec": 65.0,
+      "xy": [
+        1353.2,
+        -399.6
+      ],
+      "label": "紫荆路东段林荫直道接近东北拐角",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "两侧细干高大乔木夹道，右侧见单层白灰墙平房与蓝色彩钢围挡，前方临近左弯拐角"
+    },
+    {
+      "t_sec": 70.0,
+      "xy": [
+        1393.2,
+        -382.2
+      ],
+      "label": "紫荆路东北拐角（蓝白彩钢棚转角） / 紫荆路北端南口左弯处",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "林荫直道尽头抵达东北拐角，准备左弯进入紫荆路北端管控道闸段；拐角处左转北行，路面衔接双黄线管控口与红色注水水马"
+    },
+    {
+      "t_sec": 80.0,
+      "xy": [
+        1393.0,
+        -348.8
+      ],
+      "label": "左弯出口道闸前双黄线段",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "路面划双黄线，蓝底“出口”牌与红色注水水马围挡分流清楚，右侧停放蓝色三轮车"
+    },
+    {
+      "t_sec": 90.0,
+      "xy": [
+        1393.0,
+        -337.8
+      ],
+      "label": "水马窄道与红白起落杆处",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "白铁护栏与红水马形成单车通道，红白道闸杆抬起，后方可见芭蕉林与电线杆"
+    },
+    {
+      "t_sec": 100.0,
+      "xy": [
+        1393.1,
+        -321.8
+      ],
+      "label": "紫荆路北界保卫出口道闸（出铁门）",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "穿过金属栅门汇入外侧大丰路水泥道，门旁绿色铁皮围挡与对面砖柱铁艺围墙明显"
+    },
+    {
+      "t_sec": 100.0,
+      "xy": [
+        1393.4,
+        -317.3
+      ],
+      "label": "大丰路南端校界铁门外汇入处（未入库）",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "混凝土路面宽敞，左侧路边开始出现顺停小汽车，右侧为砖柱铁艺围墙与绿植",
+      "break_before": true
+    },
+    {
+      "t_sec": 120.0,
+      "xy": [
+        1328.9,
+        -252.9
+      ],
+      "label": "大丰路白砖柱铁栏与路边停车段",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "右侧红砖人行道配瓷砖方柱铁艺围栏，院内可见芭蕉树与白色拱棚"
+    },
+    {
+      "t_sec": 135.0,
+      "xy": [
+        1283.6,
+        -197.1
+      ],
+      "label": "广东省农科院茶叶研究所门前",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "正前偏右见“广东省农科院茶叶研究所”主楼牌匾，路面设黑黄减速带，右侧红砖人行道清晰"
+    },
+    {
+      "t_sec": 145.0,
+      "xy": [
+        1242.6,
+        -141.4
+      ],
+      "label": "岭南波形白墙与毛石挡墙夹道",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "右侧灰色瓦压顶白色波形围墙配镂空花窗极具辨识度，左侧为毛石矮墙挡土护坡与浓密行道树"
+    },
+    {
+      "t_sec": 155.0,
+      "xy": [
+        1223.4,
+        -115.2
+      ],
+      "label": "大丰路北口接飘香路中段（未入库） / 大丰路北口转入飘香路中段（未入库）",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "路面微弯，左侧白柱黑铁围墙后露红顶建筑与红横幅，右侧转入灌木绿地边缘；左侧白柱铁艺围墙配毛石基座，红横幅醒目，右侧为疏林与红砖窄人行道"
+    },
+    {
+      "t_sec": 175.0,
+      "xy": [
+        1146.3,
+        -23.8
+      ],
+      "label": "高压铁塔与变电围墙段",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "右侧瓷砖柱围栏加装刺丝网，紧邻大型钢桁架输电铁塔与变电设备箱"
+    },
+    {
+      "t_sec": 185.0,
+      "xy": [
+        1123.0,
+        -7.3
+      ],
+      "label": "禁停与“全路段禁止机动车”牌",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "右侧蓝底红叉禁停牌及白底辅牌清晰，两侧藤蔓覆盖围墙，路幅略收窄"
+    },
+    {
+      "t_sec": 205.0,
+      "xy": [
+        1076.2,
+        25.9
+      ],
+      "label": "大院铁门与绿色围网球场外缘段",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "左侧围墙外攀附藤蔓，右侧沿绿色包塑围网与敞开的黑色铁艺院门北行"
+    },
+    {
+      "t_sec": 220.0,
+      "xy": [
+        1013.3,
+        60.7
+      ],
+      "label": "右侧带棚智能快递柜（运动场西南角） / 运动场西南角快递柜西北向衔接点",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "右侧人行道边设多格白色智能快递柜与遮雨棚，前方可见蓝色遮阳篷与小吃街红招牌；蓝棚下停有多辆电动车，前方视野转开，左侧高台红底门头开始显现"
+    },
+    {
+      "t_sec": 235.0,
+      "xy": [
+        920.4,
+        97.2
+      ],
+      "label": "启林南小吃街/启林美食街段",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "左侧混凝土挡墙上红底黄字“启林美食街”清晰，右侧划窄非机动区配黄黑防撞柱"
+    },
+    {
+      "t_sec": 255.0,
+      "xy": [
+        840.7,
+        170.9
+      ],
+      "label": "粉色矮墙与黄绿设备柜段",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "左侧粉色弧形院墙盛开三角梅，右侧为亮黄绿色箱式设备柜，路面可见旧黄色网格线"
+    },
+    {
+      "t_sec": 270.0,
+      "xy": [
+        787.5,
+        227.3
+      ],
+      "label": "毛石挡墙北端斑马线出口 / 斑马线左转并入润华楼南侧宽幅沥青干道",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "经高耸毛石挡墙汇出斑马线，正前绿色施工围挡后露弧形挑檐现代大楼，接宽幅沥青路；并入双黄线宽幅沥青路，右侧为连续绿色围挡，上方仍可见现代大楼挑檐"
+    },
+    {
+      "t_sec": 295.0,
+      "xy": [
+        675.0,
+        236.4
+      ],
+      "label": "下穿华南东侧路米黄色高架桥底",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "宽幅米黄色混凝土高架桥斜跨上方，桥墩旁停放车辆，远方显现更高的灰色高架桥身"
+    },
+    {
+      "t_sec": 310.0,
+      "xy": [
+        612.0,
+        236.9
+      ],
+      "label": "逼近华南快速高耸灰色高架桥墩",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "车道白色直行箭头清晰，两侧绿围挡与停放小车夹持，正前方直对双层高架桥墩"
+    },
+    {
+      "t_sec": 315.0,
+      "xy": [
+        599.1,
+        232.5
+      ],
+      "label": "华南快速高架桥下球形石墩口 / 华南快速高架桥东侧球形石墩入口",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "水泥坡口排列灰色球形石墩阻车，右侧见粗壮圆柱桥墩与岗亭，左侧绿围挡遮蔽边坡；地面排列五枚灰色球形石墩，高架圆柱桥墩耸立于右侧，绿围挡夹道通向闸口"
+    },
+    {
+      "t_sec": 325.0,
+      "xy": [
+        582.0,
+        240.0
+      ],
+      "label": "华南快速桥墩下刷卡道闸通道",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "闸杆绿底白字“入闸请刷卡 一车一杆，损坏赔偿500元”清楚，左侧设禁停蓝牌与岗房"
+    },
+    {
+      "t_sec": 335.0,
+      "xy": [
+        556.6,
+        248.9
+      ],
+      "label": "“115”彩绘下穿涵洞东口（终点）",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "矩形涵洞右侧翼墙绿色山水与粉色“115”彩绘鲜明，斑马线清晰；末四格联系表停留于此画面",
+      "locked": true
+    }
+  ],
   "segments": [
     {
       "seg_idx": 0,
       "t_start": 0.0,
       "t_end": 20.0,
-      "road": {
-        "osm_id": 852603756,
-        "part": 0,
-        "segment_key": "roads:852603756:0",
-        "road_name": "紫荆路",
-        "direction": "reverse"
-      },
+      "label": "紫荆路泰山宿舍西端（献血屋旁）起点→紫荆路泰山东端铁艺滑门出入口",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -100,54 +410,13 @@
           "t_sec": 15.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 0.0,
-          "xy": [
-            1006.5,
-            -483.7
-          ],
-          "label": "紫荆路泰山宿舍西端（献血屋旁）起点",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "沥青路面黄色虚线中线清楚，左侧见粉红底层商铺，右侧白蓝立面宿舍与刷白树干行道树成排"
-        },
-        {
-          "t_sec": 10.0,
-          "xy": [
-            1057.6,
-            -483.6
-          ],
-          "label": "紫荆路泰山宿舍红砖广场临街中段",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "红砖人行道清晰，右侧宿舍底层卷闸门与空调外机密集，树冠连续遮阴"
-        },
-        {
-          "t_sec": 20.0,
-          "xy": [
-            1120.5,
-            -483.6
-          ],
-          "label": "紫荆路泰山东端铁艺滑门出入口",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "左侧岗亭与高围网、正前黑色滑门敞开，右侧蓝底路牌字迹模糊，门外直连水泥大棚路"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 1,
       "t_start": 20.0,
       "t_end": 70.0,
-      "road": {
-        "osm_id": 853584756,
-        "part": 0,
-        "segment_key": "roads:853584756:0",
-        "road_name": "紫荆路",
-        "direction": "reverse"
-      },
+      "label": "紫荆路东段西南端接滑门外入口→紫荆路东北拐角（蓝白彩钢棚转角）",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -196,76 +465,13 @@
           "t_sec": 65.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 20.0,
-          "xy": [
-            1160.2,
-            -483.5
-          ],
-          "label": "紫荆路东段西南端接滑门外入口",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "滑门外路面转为水泥，右侧出现半透明棚膜与矮围墙，两侧乔木树干刷白成列"
-        },
-        {
-          "t_sec": 35.0,
-          "xy": [
-            1227.4,
-            -454.3
-          ],
-          "label": "紫荆路左侧围网与非机动车棚段",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "水泥路通直，右侧半透明棚膜与矮墙清楚，左侧浓密细干高大乔木遮荫"
-        },
-        {
-          "t_sec": 50.0,
-          "xy": [
-            1279.2,
-            -431.8
-          ],
-          "label": "紫荆路农用大棚与林荫夹道中段",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "两侧刷白细干高大乔木成排，右侧连续可见多跨白色拱形大棚，左侧为围网与非机动车棚"
-        },
-        {
-          "t_sec": 65.0,
-          "xy": [
-            1353.2,
-            -399.6
-          ],
-          "label": "紫荆路东段林荫直道接近东北拐角",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "两侧细干高大乔木夹道，右侧见单层白灰墙平房与蓝色彩钢围挡，前方临近左弯拐角"
-        },
-        {
-          "t_sec": 70.0,
-          "xy": [
-            1393.2,
-            -382.2
-          ],
-          "label": "紫荆路东北拐角（蓝白彩钢棚转角）",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "林荫直道尽头抵达东北拐角，准备左弯进入紫荆路北端管控道闸段"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 2,
       "t_start": 70.0,
       "t_end": 100.0,
-      "road": {
-        "osm_id": 188244784,
-        "part": 0,
-        "segment_key": "roads:188244784:0",
-        "road_name": "紫荆路",
-        "direction": "reverse"
-      },
+      "label": "紫荆路北端南口左弯处→紫荆路北界保卫出口道闸（出铁门）",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -314,59 +520,13 @@
           "t_sec": 100.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 70.0,
-          "xy": [
-            1393.2,
-            -382.2
-          ],
-          "label": "紫荆路北端南口左弯处",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "拐角处左转北行，路面衔接双黄线管控口与红色注水水马"
-        },
-        {
-          "t_sec": 80.0,
-          "xy": [
-            1393.0,
-            -348.8
-          ],
-          "label": "左弯出口道闸前双黄线段",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "路面划双黄线，蓝底“出口”牌与红色注水水马围挡分流清楚，右侧停放蓝色三轮车"
-        },
-        {
-          "t_sec": 90.0,
-          "xy": [
-            1393.0,
-            -337.8
-          ],
-          "label": "水马窄道与红白起落杆处",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "白铁护栏与红水马形成单车通道，红白道闸杆抬起，后方可见芭蕉林与电线杆"
-        },
-        {
-          "t_sec": 100.0,
-          "xy": [
-            1393.1,
-            -321.8
-          ],
-          "label": "紫荆路北界保卫出口道闸（出铁门）",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "穿过金属栅门汇入外侧大丰路水泥道，门旁绿色铁皮围挡与对面砖柱铁艺围墙明显"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 3,
       "t_start": 100.0,
       "t_end": 155.0,
-      "road": null,
+      "label": "大丰路南端校界铁门外汇入处（未入库）→大丰路北口接飘香路中段（未入库）",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -423,76 +583,19 @@
           "t_sec": 140.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 100.0,
-          "xy": [
-            1393.4,
-            -317.3
-          ],
-          "label": "大丰路南端校界铁门外汇入处（未入库）",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "混凝土路面宽敞，左侧路边开始出现顺停小汽车，右侧为砖柱铁艺围墙与绿植"
-        },
-        {
-          "t_sec": 120.0,
-          "xy": [
-            1328.9,
-            -252.9
-          ],
-          "label": "大丰路白砖柱铁栏与路边停车段",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "右侧红砖人行道配瓷砖方柱铁艺围栏，院内可见芭蕉树与白色拱棚"
-        },
-        {
-          "t_sec": 135.0,
-          "xy": [
-            1283.6,
-            -197.1
-          ],
-          "label": "广东省农科院茶叶研究所门前",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "正前偏右见“广东省农科院茶叶研究所”主楼牌匾，路面设黑黄减速带，右侧红砖人行道清晰"
-        },
-        {
-          "t_sec": 145.0,
-          "xy": [
-            1242.6,
-            -141.4
-          ],
-          "label": "岭南波形白墙与毛石挡墙夹道",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "右侧灰色瓦压顶白色波形围墙配镂空花窗极具辨识度，左侧为毛石矮墙挡土护坡与浓密行道树"
-        },
-        {
-          "t_sec": 155.0,
-          "xy": [
-            1223.4,
-            -115.2
-          ],
-          "label": "大丰路北口接飘香路中段（未入库）",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "路面微弯，左侧白柱黑铁围墙后露红顶建筑与红横幅，右侧转入灌木绿地边缘"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 4,
       "t_start": 155.0,
       "t_end": 220.0,
-      "road": null,
+      "label": "大丰路北口转入飘香路中段（未入库）→右侧带棚智能快递柜（运动场西南角）",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
       "night_degraded": false,
       "visible_buildings": [],
-      "permanent_summary": "飘香路中段（校界东缘外围未入库折线，对应背景层 context_roads:852603753:0），自大丰路北口西北行至启林南路南口，夹行左侧白柱铁艺围墙与右侧变电站高压铁塔、绿色围网仓库及快递柜。",
+      "permanent_summary": "飘香路中段（校界东缘外围折线 context_roads:852603753:0），自大丰路北口西北行至启林南运动场西南角，夹行左侧白柱铁艺围墙与右侧变电站高压铁塔、绿色围网仓库及快递柜。",
       "observations": [
         {
           "category": "road_surface",
@@ -543,95 +646,44 @@
           "t_sec": 205.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 155.0,
-          "xy": [
-            1223.4,
-            -115.2
-          ],
-          "label": "大丰路北口转入飘香路中段（未入库）",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "左侧白柱铁艺围墙配毛石基座，红横幅醒目，右侧为疏林与红砖窄人行道"
-        },
-        {
-          "t_sec": 175.0,
-          "xy": [
-            1146.3,
-            -23.8
-          ],
-          "label": "高压铁塔与变电围墙段",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "右侧瓷砖柱围栏加装刺丝网，紧邻大型钢桁架输电铁塔与变电设备箱"
-        },
-        {
-          "t_sec": 185.0,
-          "xy": [
-            1123.0,
-            -7.3
-          ],
-          "label": "禁停与“全路段禁止机动车”牌",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "右侧蓝底红叉禁停牌及白底辅牌清晰，两侧藤蔓覆盖围墙，路幅略收窄"
-        },
-        {
-          "t_sec": 205.0,
-          "xy": [
-            1076.2,
-            25.9
-          ],
-          "label": "大院铁门与绿色围网球场外缘段",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "左侧围墙外攀附藤蔓，右侧沿绿色包塑围网与敞开的黑色铁艺院门北行"
-        },
-        {
-          "t_sec": 220.0,
-          "xy": [
-            1013.3,
-            60.7
-          ],
-          "label": "右侧带棚智能快递柜（接启林南路）",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "右侧人行道边设多格白色智能快递柜与遮雨棚，前方可见蓝色遮阳篷与小吃街红招牌"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 5,
       "t_start": 220.0,
       "t_end": 270.0,
-      "road": {
-        "osm_id": 205491390,
-        "part": 0,
-        "segment_key": "roads:205491390:0",
-        "road_name": "启林南路",
-        "direction": "forward"
-      },
+      "label": "启林南西南墙外斜路 · 运动场西南角→启林美食街→毛石挡墙北口",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
       "night_degraded": false,
       "visible_buildings": [
         {
-          "building_id": "QN-009",
-          "name": "启林南学生宿舍33栋",
-          "side": "left",
+          "building_id": "QN-007",
+          "name": "启林南学生宿舍31栋",
+          "side": "right",
           "certainty": "estimated"
         },
         {
-          "building_id": "QN-011",
-          "name": "启林南学生宿舍35栋",
-          "side": "left",
+          "building_id": "QN-008",
+          "name": "启林南学生宿舍32栋",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "QN-009",
+          "name": "启林南学生宿舍33栋",
+          "side": "right",
+          "certainty": "estimated"
+        },
+        {
+          "building_id": "QN-001",
+          "name": "第五教学楼A栋（润华楼、外国语学院）",
+          "side": "front",
           "certainty": "estimated"
         }
       ],
-      "permanent_summary": "沿启林南路南段（实名飘香路北端衔接段）的东线校外路（围墙外侧，区别于西侧约 8 m 的校内宿舍路）自南向北行，左侧高台依次为“启林南小吃街/启林美食街”红框门面与高耸毛石挡墙，右侧配黄绿设备柜，尽端斑马线直对宽幅沥青路。",
+      "permanent_summary": "自启林南运动场西南角沿宿舍区西南围墙外侧斜向校外水泥路西北行，左侧高台依次为“启林南小吃街/启林美食街”红框门面、粉色院墙与高耸毛石挡墙，右侧紧邻校界围墙并配黄绿设备柜，尽端斑马线直对润华楼南侧宽幅沥青路。",
       "observations": [
         {
           "category": "signage",
@@ -674,84 +726,26 @@
           "t_sec": 270.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 220.0,
-          "xy": [
-            1013.330731,
-            74.8
-          ],
-          "label": "启林南路南端快递柜北侧衔接点",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "蓝棚下停有多辆电动车，前方视野转开，左侧高台红底门头开始显现"
-        },
-        {
-          "t_sec": 235.0,
-          "xy": [
-            1013.624512,
-            132.0
-          ],
-          "label": "启林南小吃街/启林美食街段",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "左侧混凝土挡墙上红底黄字“启林美食街”清晰，右侧划窄非机动区配黄黑防撞柱"
-        },
-        {
-          "t_sec": 255.0,
-          "xy": [
-            1013.862255,
-            178.0
-          ],
-          "label": "粉色矮墙与黄绿设备柜段",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "左侧粉色弧形院墙盛开三角梅，右侧为亮黄绿色箱式设备柜，路面可见旧黄色网格线"
-        },
-        {
-          "t_sec": 270.0,
-          "xy": [
-            1014.204398,
-            244.2
-          ],
-          "label": "毛石挡墙北端斑马线出口",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "经高耸毛石挡墙汇出斑马线，正前绿色施工围挡后露弧形挑檐现代大楼，接宽幅沥青路"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 6,
       "t_start": 270.0,
       "t_end": 315.0,
-      "road": {
-        "osm_id": 1149815584,
-        "part": 0,
-        "segment_key": "roads:1149815584:0",
-        "road_name": "启林南路",
-        "direction": "forward"
-      },
+      "label": "润华楼南侧校外宽路 · 西南斜路北口→下穿跨线桥→桥底石墩口",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
       "night_degraded": false,
       "visible_buildings": [
         {
-          "building_id": "QN-015",
-          "name": "启林南学生宿舍39栋",
-          "side": "left",
-          "certainty": "estimated"
-        },
-        {
-          "building_id": "QN-006",
-          "name": "荷园饭堂",
-          "side": "left",
+          "building_id": "QN-001",
+          "name": "第五教学楼A栋（润华楼、外国语学院）",
+          "side": "right",
           "certainty": "estimated"
         }
       ],
-      "permanent_summary": "沿启林南路双向四车道沥青干道自南向北行（双黄中线、右侧连续绿色施工围挡），先后下穿米黄色高架桥（形态与广州环城高速一致）并驶向高耸灰混凝土高架桥墩。",
+      "permanent_summary": "左转沿第五教学楼（润华楼）南侧校外双向四车道沥青干道自东向西行（双黄中线、右侧连续绿色施工围挡），先后下穿华南东侧路米黄色混凝土跨线桥并驶向华南快速高耸灰混凝土高架桥墩。",
       "observations": [
         {
           "category": "road_surface",
@@ -786,71 +780,19 @@
           "t_sec": 275.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 270.0,
-          "xy": [
-            1014.305142,
-            265.6
-          ],
-          "label": "斑马线并入启林南路宽幅沥青干道",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "并入双黄线宽幅沥青路，右侧为连续绿色围挡，上方仍可见现代大楼挑檐"
-        },
-        {
-          "t_sec": 295.0,
-          "xy": [
-            1013.34071,
-            313.1
-          ],
-          "label": "启林南路下穿米黄色高架桥底",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "宽幅米黄色混凝土高架桥斜跨上方，桥墩旁停放车辆，远方显现更高的灰色高架桥身"
-        },
-        {
-          "t_sec": 310.0,
-          "xy": [
-            1012.629894,
-            348.0
-          ],
-          "label": "逼近高耸灰色高架桥墩",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "车道白色直行箭头清晰，两侧绿围挡与停放小车夹持，正前方直对双层高架桥墩"
-        },
-        {
-          "t_sec": 315.0,
-          "xy": [
-            1012.255,
-            366.405
-          ],
-          "label": "启林南路北口高架桥下球形石墩口",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "水泥坡口排列灰色球形石墩阻车，右侧见粗壮圆柱桥墩与岗亭，左侧绿围挡遮蔽边坡"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 7,
       "t_start": 315.0,
       "t_end": 341.4,
-      "road": {
-        "osm_id": 896046313,
-        "part": 0,
-        "segment_key": "roads:896046313:0",
-        "road_name": "未命名",
-        "direction": "forward"
-      },
+      "label": "华南快速桥底闸口 · 石墩入口→刷卡道闸→115彩绘下穿涵洞东口",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
       "night_degraded": false,
       "visible_buildings": [],
-      "permanent_summary": "经灰色球形石墩与高架桥墩下的启林南刷卡道闸进校，进入涵洞前广场，直对带粉色“115”与绿色山水彩绘的矩形下穿涵洞东口；待实地比对底图确定其具体涵洞编号。",
+      "permanent_summary": "经灰色球形石墩与华南快速高架桥墩下的启林南西端刷卡道闸进校，进入涵洞前水泥广场，直对带粉色“115”与绿色山水彩绘的矩形下穿涵洞东口。",
       "observations": [
         {
           "category": "entrance",
@@ -883,41 +825,6 @@
           "basis": "video_frame",
           "permanence": "permanent",
           "t_sec": 330.0
-        }
-      ],
-      "anchors": [
-        {
-          "t_sec": 315.0,
-          "xy": [
-            984.9,
-            407.9
-          ],
-          "label": "高架桥东侧球形石墩入口",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "地面排列五枚灰色球形石墩，高架圆柱桥墩耸立于右侧，绿围挡夹道通向闸口"
-        },
-        {
-          "t_sec": 325.0,
-          "xy": [
-            983.4,
-            428.9
-          ],
-          "label": "桥墩下刷卡道闸通道",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "闸杆绿底白字“入闸请刷卡 一车一杆，损坏赔偿500元”清楚，左侧设禁停蓝牌与岗房"
-        },
-        {
-          "t_sec": 335.0,
-          "xy": [
-            1013.0,
-            468.6
-          ],
-          "label": "“115”彩绘下穿涵洞东口（终点）",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "矩形涵洞右侧翼墙绿色山水与粉色“115”彩绘鲜明，斑马线清晰；末四格联系表停留于此画面"
         }
       ],
       "review_status": "unverified"

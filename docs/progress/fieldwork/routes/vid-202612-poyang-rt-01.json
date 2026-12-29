@@ -1,5 +1,7 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
+  "edit_version": 1,
+  "track_source": "migrated_v1",
   "video_id": "vid-202612-poyang-rt-01",
   "title": "2026-12-26 · 南区 · 鄱阳路自东始往返",
   "captured_month": "2026-12",
@@ -13,18 +15,391 @@
   "overall_quality": "day_clear",
   "review_status": "unverified",
   "gps_anchor_note": "起点单点定位仅用于本机候选片区提示，不含原始经纬度；路线须按沿途地标、道路段与时间锚点校准。",
+  "track": [
+    {
+      "t_sec": 0.0,
+      "xy": [
+        -138.1,
+        -303.0
+      ],
+      "label": "岳洲路口西侧起点斑马线",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "日间晴朗，斑马线清晰，前景树荫下可见两侧红砖楼体与双向沥青车道。",
+      "locked": true
+    },
+    {
+      "t_sec": 10.0,
+      "xy": [
+        -195.5,
+        -302.8
+      ],
+      "label": "第六教学楼北侧双向车道段",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "黄线与直行箭头清楚，左右两侧均顺停社会车辆，左侧红砖立面贴近路缘。"
+    },
+    {
+      "t_sec": 20.0,
+      "xy": [
+        -251.5,
+        -302.7
+      ],
+      "label": "第六教学楼西北角附近",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "左侧建筑转角逐渐收束，双侧行道树冠合拢，路侧灯杆挂有粉红竖旗。"
+    },
+    {
+      "t_sec": 25.0,
+      "xy": [
+        -283.5,
+        -302.6
+      ],
+      "label": "丁颖西路口前北侧挡墙段",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "左侧见厢式货车与斑马线，右侧高台石砌挡墙及顶部护栏轮廓清晰。"
+    },
+    {
+      "t_sec": 30.0,
+      "xy": [
+        -321.5,
+        -302.4
+      ],
+      "label": "花廊隔离段东端衔接处 / 花廊段东端入口",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "道路视野向西放宽，前方斑马线后过渡至机非隔离带与藤蔓花廊路段；由停车密集段过渡至宽阔隔离直道，左侧人行道开始出现深色花廊构件。"
+    },
+    {
+      "t_sec": 35.0,
+      "xy": [
+        -353.4,
+        -302.3
+      ],
+      "label": "双侧藤蔓花廊与护栏中段",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "视野开阔无车遮挡，双侧白色弧形护栏、灰白花池矮墙与藤蔓花廊对称清晰。"
+    },
+    {
+      "t_sec": 38.0,
+      "xy": [
+        -373.4,
+        -302.2
+      ],
+      "label": "花廊西端出口 / 华农巢湖路东侧引道起点",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "穿过花廊后接近华农巢湖路口东侧引道及蓝色指示牌；自花廊西端驶向华农巢湖路东口斑马线。"
+    },
+    {
+      "t_sec": 40.0,
+      "xy": [
+        -383.8,
+        -302.1
+      ],
+      "label": "华农巢湖路口蓝色指路牌前",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "右侧蓝色指路牌、白线导向箭头及斑马线横过行人清楚，左侧护栏整齐。"
+    },
+    {
+      "t_sec": 43.0,
+      "xy": [
+        -390.8,
+        -302.0
+      ],
+      "label": "华农巢湖路口东缘",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "通过交叉口并继续西行进入西段林荫大道。"
+    },
+    {
+      "t_sec": 45.0,
+      "xy": [
+        -419.0,
+        -301.9
+      ],
+      "label": "华农巢湖路西侧宽斑马线",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "画面通透，两名行人横过白色斑马线，双侧白涂树干与绿地展开。"
+    },
+    {
+      "t_sec": 55.0,
+      "xy": [
+        -476.9,
+        -299.7
+      ],
+      "label": "独立非机动车道与草坪段",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "路面绘清晰自行车标志，右侧林下草坪与浅灰砖人行道平整，左侧隐现亭廊。"
+    },
+    {
+      "t_sec": 60.0,
+      "xy": [
+        -508.0,
+        -294.4
+      ],
+      "label": "限速30龙门架测速处",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "跨路金属龙门架悬限速30圆牌与绿色显示屏，两侧树荫与步道台阶清晰。"
+    },
+    {
+      "t_sec": 70.0,
+      "xy": [
+        -593.9,
+        -273.8
+      ],
+      "label": "粤汉路口斑马线与棕榈大道起点",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "越过斑马线后两侧乔木转为整齐棕榈树列，正前方可见多层红白建筑轮廓。"
+    },
+    {
+      "t_sec": 75.0,
+      "xy": [
+        -625.7,
+        -276.9
+      ],
+      "label": "棕榈夹道减速带与禁行牌处",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "黄色减速带横向铺设，右侧立黄底禁行牌，两侧树干涂白棕榈夹道延伸。"
+    },
+    {
+      "t_sec": 85.0,
+      "xy": [
+        -674.8,
+        -293.7
+      ],
+      "label": "棕榈弯道近西端广场处",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "弧形道路收束至西端，正前可见竖柱红白立面建筑，右侧边缘初露红褐色巨石。"
+    },
+    {
+      "t_sec": 90.0,
+      "xy": [
+        -699.7,
+        -306.5
+      ],
+      "label": "鄱阳路西端折返点（红褐色景观石前） / 西端折返点起步处",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "到达华农长江路口折返处，画面正对花坛内红褐色大型景观石与后方灰白楼体；自华农长江路口红褐色景观石前完成掉头，开始沿鄱阳路西段返程东行。",
+      "locked": true
+    },
+    {
+      "t_sec": 95.0,
+      "xy": [
+        -674.8,
+        -293.7
+      ],
+      "label": "西端禁行货车与禁停提示牌旁",
+      "certainty": "observed",
+      "rating": "fair",
+      "scenery_note": "右侧黄底限行牌与蓝底禁停提示牌文字清晰，后方绿篱墙上可见红白多层楼立面。"
+    },
+    {
+      "t_sec": 100.0,
+      "xy": [
+        -645.2,
+        -281.6
+      ],
+      "label": "棕榈大道东望斑马线",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "阳光照亮棕榈树列，左侧上方清楚显现校行政办公大楼绿瓦红墙屋顶。"
+    },
+    {
+      "t_sec": 105.0,
+      "xy": [
+        -610.8,
+        -275.2
+      ],
+      "label": "弯道远眺行政楼与指路牌段",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "白色弧形护栏顺弯道铺设，左侧行政楼重檐轮廓突出，右侧石砌矮墙夹持步道。"
+    },
+    {
+      "t_sec": 115.0,
+      "xy": [
+        -546.0,
+        -283.9
+      ],
+      "label": "西段支口宽幅斑马线",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "沥青斑马线明晰，棕榈树列至此结束并转为宽冠行道乔木与林荫草坪。"
+    },
+    {
+      "t_sec": 125.0,
+      "xy": [
+        -508.0,
+        -294.4
+      ],
+      "label": "返程限速30龙门架与黄格区",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "正前方跨路龙门架含限速30圆牌与绿色显示屏，右侧辅道前见黄色网格标线。"
+    },
+    {
+      "t_sec": 130.0,
+      "xy": [
+        -471.8,
+        -300.5
+      ],
+      "label": "右侧红柱绿瓦亭廊段",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "右侧林荫草坪边缘露传统红柱绿瓦亭廊一角，白色弧形护栏引导东行。"
+    },
+    {
+      "t_sec": 140.0,
+      "xy": [
+        -423.0,
+        -301.9
+      ],
+      "label": "华农巢湖路西口前直道",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "笔直林荫道视野畅通，前方右侧立蓝底指路牌，接近华农巢湖路交叉口。"
+    },
+    {
+      "t_sec": 145.0,
+      "xy": [
+        -383.8,
+        -302.1
+      ],
+      "label": "返程经过华农巢湖路口斑马线",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "日照斜穿十字路口，白色斑马线清楚，路口右侧行人候行并见粉色灯杆道旗。"
+    },
+    {
+      "t_sec": 148.0,
+      "xy": [
+        -373.4,
+        -302.2
+      ],
+      "label": "华农巢湖路口东侧引道出口",
+      "certainty": "estimated",
+      "rating": "good",
+      "scenery_note": "驶出交叉口进入中段藤蔓花廊隔离直道。"
+    },
+    {
+      "t_sec": 150.0,
+      "xy": [
+        -363.4,
+        -302.2
+      ],
+      "label": "返程花廊段西端入口",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "骑行于独立非机动车道，盲道、不锈钢果皮箱及前方深色花廊架清晰。"
+    },
+    {
+      "t_sec": 155.0,
+      "xy": [
+        -333.4,
+        -302.4
+      ],
+      "label": "花廊石砌花池与竹园餐厅招牌处",
+      "certainty": "observed",
+      "rating": "excellent",
+      "scenery_note": "右侧藤蔓花廊与石砌花池近景扎实，左侧绿荫间「竹园餐厅」红底白字招牌清晰。"
+    },
+    {
+      "t_sec": 160.0,
+      "xy": [
+        -309.5,
+        -302.5
+      ],
+      "label": "丁颖西路口西侧斑马线",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "白色弧形护栏收束，前方斑马线与左侧高台红砖教学楼轮廓清楚。"
+    },
+    {
+      "t_sec": 170.0,
+      "xy": [
+        -243.5,
+        -302.7
+      ],
+      "label": "第六教学楼红砖山墙与石砌基座",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "右侧第六教学楼红砖墙体及砌石基座近距清晰，双侧停车密集但行车线清楚。"
+    },
+    {
+      "t_sec": 175.0,
+      "xy": [
+        -209.5,
+        -302.8
+      ],
+      "label": "第六教学楼北侧窗列段",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "右侧多层红砖墙与玻璃窗列清楚，车道两侧社会车辆顺停。"
+    },
+    {
+      "t_sec": 180.0,
+      "xy": [
+        -176.5,
+        -302.9
+      ],
+      "label": "东端岳洲路口前接近段",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "行近第六教学楼东北转角，前方透光处可见岳洲路口交叉车流。"
+    },
+    {
+      "t_sec": 185.0,
+      "xy": [
+        -143.5,
+        -303.0
+      ],
+      "label": "岳洲路口停止线前",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "白线箭头与路口斑马线清楚，正前方绿荫间显现田家炳体育馆白绿立面。"
+    },
+    {
+      "t_sec": 190.0,
+      "xy": [
+        -133.6,
+        -303.0
+      ],
+      "label": "岳洲路口斑马线（正对田家炳体育馆）",
+      "certainty": "observed",
+      "rating": "good",
+      "scenery_note": "画面清楚显示田家炳体育馆白绿立面、蓝色指路牌与交叉口白色斑马线。"
+    },
+    {
+      "t_sec": 195.0,
+      "xy": [
+        -128.7,
+        -303.1
+      ],
+      "label": "东口红砖路缘停靠收尾",
+      "certainty": "observed",
+      "rating": "poor",
+      "scenery_note": "镜头下俯停拍斑马线、石砌路缘、井盖与红砖铺装，不含街景立面信息。",
+      "locked": true
+    }
+  ],
   "segments": [
     {
       "seg_idx": 0,
       "t_start": 0.0,
       "t_end": 30.0,
-      "road": {
-        "osm_id": 856284164,
-        "part": 0,
-        "segment_key": "roads:856284164:0",
-        "road_name": "鄱阳路",
-        "direction": "reverse"
-      },
+      "label": "鄱阳路 · 岳洲路口西侧起点斑马线→花廊隔离段东端衔接处",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -80,76 +455,13 @@
           "t_sec": 20.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 0.0,
-          "xy": [
-            -138.1,
-            -303.0
-          ],
-          "label": "岳洲路口西侧起点斑马线",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "日间晴朗，斑马线清晰，前景树荫下可见两侧红砖楼体与双向沥青车道。"
-        },
-        {
-          "t_sec": 10.0,
-          "xy": [
-            -195.5,
-            -302.8
-          ],
-          "label": "第六教学楼北侧双向车道段",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "黄线与直行箭头清楚，左右两侧均顺停社会车辆，左侧红砖立面贴近路缘。"
-        },
-        {
-          "t_sec": 20.0,
-          "xy": [
-            -251.5,
-            -302.7
-          ],
-          "label": "第六教学楼西北角附近",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "左侧建筑转角逐渐收束，双侧行道树冠合拢，路侧灯杆挂有粉红竖旗。"
-        },
-        {
-          "t_sec": 25.0,
-          "xy": [
-            -283.5,
-            -302.6
-          ],
-          "label": "丁颖西路口前北侧挡墙段",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "左侧见厢式货车与斑马线，右侧高台石砌挡墙及顶部护栏轮廓清晰。"
-        },
-        {
-          "t_sec": 30.0,
-          "xy": [
-            -321.5,
-            -302.4
-          ],
-          "label": "花廊隔离段东端衔接处",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "道路视野向西放宽，前方斑马线后过渡至机非隔离带与藤蔓花廊路段。"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 1,
       "t_start": 30.0,
       "t_end": 38.0,
-      "road": {
-        "osm_id": 962341680,
-        "part": 0,
-        "segment_key": "roads:962341680:0",
-        "road_name": "鄱阳路",
-        "direction": "reverse"
-      },
+      "label": "鄱阳路 · 花廊段东端入口→花廊西端出口",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -182,54 +494,13 @@
           "t_sec": 35.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 30.0,
-          "xy": [
-            -321.5,
-            -302.4
-          ],
-          "label": "花廊段东端入口",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "由停车密集段过渡至宽阔隔离直道，左侧人行道开始出现深色花廊构件。"
-        },
-        {
-          "t_sec": 35.0,
-          "xy": [
-            -353.4,
-            -302.3
-          ],
-          "label": "双侧藤蔓花廊与护栏中段",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "视野开阔无车遮挡，双侧白色弧形护栏、灰白花池矮墙与藤蔓花廊对称清晰。"
-        },
-        {
-          "t_sec": 38.0,
-          "xy": [
-            -373.4,
-            -302.2
-          ],
-          "label": "花廊西端出口",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "穿过花廊后接近华农巢湖路口东侧引道及蓝色指示牌。"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 2,
       "t_start": 38.0,
       "t_end": 43.0,
-      "road": {
-        "osm_id": 962341681,
-        "part": 0,
-        "segment_key": "roads:962341681:0",
-        "road_name": "鄱阳路",
-        "direction": "reverse"
-      },
+      "label": "鄱阳路 · 华农巢湖路东侧引道起点→华农巢湖路口东缘",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -262,54 +533,13 @@
           "t_sec": 40.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 38.0,
-          "xy": [
-            -373.4,
-            -302.2
-          ],
-          "label": "华农巢湖路东侧引道起点",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "自花廊西端驶向华农巢湖路东口斑马线。"
-        },
-        {
-          "t_sec": 40.0,
-          "xy": [
-            -383.8,
-            -302.1
-          ],
-          "label": "华农巢湖路口蓝色指路牌前",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "右侧蓝色指路牌、白线导向箭头及斑马线横过行人清楚，左侧护栏整齐。"
-        },
-        {
-          "t_sec": 43.0,
-          "xy": [
-            -390.8,
-            -302.0
-          ],
-          "label": "华农巢湖路口东缘",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "通过交叉口并继续西行进入西段林荫大道。"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 3,
       "t_start": 43.0,
       "t_end": 90.0,
-      "road": {
-        "osm_id": 614119182,
-        "part": 0,
-        "segment_key": "roads:614119182:0",
-        "road_name": "鄱阳路",
-        "direction": "reverse"
-      },
+      "label": "华农巢湖路西侧宽斑马线→鄱阳路西端折返点（红褐色景观石前）",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -374,98 +604,13 @@
           "t_sec": 80.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 45.0,
-          "xy": [
-            -419.0,
-            -301.9
-          ],
-          "label": "华农巢湖路西侧宽斑马线",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "画面通透，两名行人横过白色斑马线，双侧白涂树干与绿地展开。"
-        },
-        {
-          "t_sec": 55.0,
-          "xy": [
-            -476.9,
-            -299.7
-          ],
-          "label": "独立非机动车道与草坪段",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "路面绘清晰自行车标志，右侧林下草坪与浅灰砖人行道平整，左侧隐现亭廊。"
-        },
-        {
-          "t_sec": 60.0,
-          "xy": [
-            -508.0,
-            -294.4
-          ],
-          "label": "限速30龙门架测速处",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "跨路金属龙门架悬限速30圆牌与绿色显示屏，两侧树荫与步道台阶清晰。"
-        },
-        {
-          "t_sec": 70.0,
-          "xy": [
-            -593.9,
-            -273.8
-          ],
-          "label": "粤汉路口斑马线与棕榈大道起点",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "越过斑马线后两侧乔木转为整齐棕榈树列，正前方可见多层红白建筑轮廓。"
-        },
-        {
-          "t_sec": 75.0,
-          "xy": [
-            -625.7,
-            -276.9
-          ],
-          "label": "棕榈夹道减速带与禁行牌处",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "黄色减速带横向铺设，右侧立黄底禁行牌，两侧树干涂白棕榈夹道延伸。"
-        },
-        {
-          "t_sec": 85.0,
-          "xy": [
-            -674.8,
-            -293.7
-          ],
-          "label": "棕榈弯道近西端广场处",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "弧形道路收束至西端，正前可见竖柱红白立面建筑，右侧边缘初露红褐色巨石。"
-        },
-        {
-          "t_sec": 90.0,
-          "xy": [
-            -699.7,
-            -306.5
-          ],
-          "label": "鄱阳路西端折返点（红褐色景观石前）",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "到达华农长江路口折返处，画面正对花坛内红褐色大型景观石与后方灰白楼体。"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 4,
       "t_start": 90.0,
       "t_end": 143.0,
-      "road": {
-        "osm_id": 614119182,
-        "part": 0,
-        "segment_key": "roads:614119182:0",
-        "road_name": "鄱阳路",
-        "direction": "forward"
-      },
+      "label": "鄱阳路 · 西端折返点起步处→华农巢湖路西口前直道",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -529,109 +674,13 @@
           "t_sec": 140.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 90.0,
-          "xy": [
-            -699.7,
-            -306.5
-          ],
-          "label": "西端折返点起步处",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "自华农长江路口红褐色景观石前完成掉头，开始沿鄱阳路西段返程东行。"
-        },
-        {
-          "t_sec": 95.0,
-          "xy": [
-            -674.8,
-            -293.7
-          ],
-          "label": "西端禁行货车与禁停提示牌旁",
-          "certainty": "observed",
-          "rating": "fair",
-          "scenery_note": "右侧黄底限行牌与蓝底禁停提示牌文字清晰，后方绿篱墙上可见红白多层楼立面。"
-        },
-        {
-          "t_sec": 100.0,
-          "xy": [
-            -645.2,
-            -281.6
-          ],
-          "label": "棕榈大道东望斑马线",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "阳光照亮棕榈树列，左侧上方清楚显现校行政办公大楼绿瓦红墙屋顶。"
-        },
-        {
-          "t_sec": 105.0,
-          "xy": [
-            -610.8,
-            -275.2
-          ],
-          "label": "弯道远眺行政楼与指路牌段",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "白色弧形护栏顺弯道铺设，左侧行政楼重檐轮廓突出，右侧石砌矮墙夹持步道。"
-        },
-        {
-          "t_sec": 115.0,
-          "xy": [
-            -546.0,
-            -283.9
-          ],
-          "label": "西段支口宽幅斑马线",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "沥青斑马线明晰，棕榈树列至此结束并转为宽冠行道乔木与林荫草坪。"
-        },
-        {
-          "t_sec": 125.0,
-          "xy": [
-            -508.0,
-            -294.4
-          ],
-          "label": "返程限速30龙门架与黄格区",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "正前方跨路龙门架含限速30圆牌与绿色显示屏，右侧辅道前见黄色网格标线。"
-        },
-        {
-          "t_sec": 130.0,
-          "xy": [
-            -471.8,
-            -300.5
-          ],
-          "label": "右侧红柱绿瓦亭廊段",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "右侧林荫草坪边缘露传统红柱绿瓦亭廊一角，白色弧形护栏引导东行。"
-        },
-        {
-          "t_sec": 140.0,
-          "xy": [
-            -423.0,
-            -301.9
-          ],
-          "label": "华农巢湖路西口前直道",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "笔直林荫道视野畅通，前方右侧立蓝底指路牌，接近华农巢湖路交叉口。"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 5,
       "t_start": 143.0,
       "t_end": 148.0,
-      "road": {
-        "osm_id": 962341681,
-        "part": 0,
-        "segment_key": "roads:962341681:0",
-        "road_name": "鄱阳路",
-        "direction": "forward"
-      },
+      "label": "鄱阳路 · 返程经过华农巢湖路口斑马线→华农巢湖路口东侧引道出口",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -656,43 +705,13 @@
           "t_sec": 145.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 145.0,
-          "xy": [
-            -383.8,
-            -302.1
-          ],
-          "label": "返程经过华农巢湖路口斑马线",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "日照斜穿十字路口，白色斑马线清楚，路口右侧行人候行并见粉色灯杆道旗。"
-        },
-        {
-          "t_sec": 148.0,
-          "xy": [
-            -373.4,
-            -302.2
-          ],
-          "label": "华农巢湖路口东侧引道出口",
-          "certainty": "estimated",
-          "rating": "good",
-          "scenery_note": "驶出交叉口进入中段藤蔓花廊隔离直道。"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 6,
       "t_start": 148.0,
       "t_end": 158.0,
-      "road": {
-        "osm_id": 962341680,
-        "part": 0,
-        "segment_key": "roads:962341680:0",
-        "road_name": "鄱阳路",
-        "direction": "forward"
-      },
+      "label": "鄱阳路 · 返程花廊段西端入口→花廊石砌花池与竹园餐厅招牌处",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -732,43 +751,13 @@
           "t_sec": 150.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 150.0,
-          "xy": [
-            -363.4,
-            -302.2
-          ],
-          "label": "返程花廊段西端入口",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "骑行于独立非机动车道，盲道、不锈钢果皮箱及前方深色花廊架清晰。"
-        },
-        {
-          "t_sec": 155.0,
-          "xy": [
-            -333.4,
-            -302.4
-          ],
-          "label": "花廊石砌花池与竹园餐厅招牌处",
-          "certainty": "observed",
-          "rating": "excellent",
-          "scenery_note": "右侧藤蔓花廊与石砌花池近景扎实，左侧绿荫间「竹园餐厅」红底白字招牌清晰。"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 7,
       "t_start": 158.0,
       "t_end": 187.0,
-      "road": {
-        "osm_id": 856284164,
-        "part": 0,
-        "segment_key": "roads:856284164:0",
-        "road_name": "鄱阳路",
-        "direction": "forward"
-      },
+      "label": "鄱阳路 · 丁颖西路口西侧斑马线→岳洲路口停止线前",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -830,76 +819,13 @@
           "t_sec": 160.0
         }
       ],
-      "anchors": [
-        {
-          "t_sec": 160.0,
-          "xy": [
-            -309.5,
-            -302.5
-          ],
-          "label": "丁颖西路口西侧斑马线",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "白色弧形护栏收束，前方斑马线与左侧高台红砖教学楼轮廓清楚。"
-        },
-        {
-          "t_sec": 170.0,
-          "xy": [
-            -243.5,
-            -302.7
-          ],
-          "label": "第六教学楼红砖山墙与石砌基座",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "右侧第六教学楼红砖墙体及砌石基座近距清晰，双侧停车密集但行车线清楚。"
-        },
-        {
-          "t_sec": 175.0,
-          "xy": [
-            -209.5,
-            -302.8
-          ],
-          "label": "第六教学楼北侧窗列段",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "右侧多层红砖墙与玻璃窗列清楚，车道两侧社会车辆顺停。"
-        },
-        {
-          "t_sec": 180.0,
-          "xy": [
-            -176.5,
-            -302.9
-          ],
-          "label": "东端岳洲路口前接近段",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "行近第六教学楼东北转角，前方透光处可见岳洲路口交叉车流。"
-        },
-        {
-          "t_sec": 185.0,
-          "xy": [
-            -143.5,
-            -303.0
-          ],
-          "label": "岳洲路口停止线前",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "白线箭头与路口斑马线清楚，正前方绿荫间显现田家炳体育馆白绿立面。"
-        }
-      ],
       "review_status": "unverified"
     },
     {
       "seg_idx": 8,
       "t_start": 187.0,
       "t_end": 198.1,
-      "road": {
-        "osm_id": 865860598,
-        "part": 0,
-        "segment_key": "roads:865860598:0",
-        "road_name": "鄱阳路",
-        "direction": "forward"
-      },
+      "label": "鄱阳路 · 岳洲路口斑马线（正对田家炳体育馆）→东口红砖路缘停靠收尾",
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "fair",
@@ -937,30 +863,6 @@
           "basis": "occluded_or_dark",
           "permanence": "permanent",
           "t_sec": 190.0
-        }
-      ],
-      "anchors": [
-        {
-          "t_sec": 190.0,
-          "xy": [
-            -133.6,
-            -303.0
-          ],
-          "label": "岳洲路口斑马线（正对田家炳体育馆）",
-          "certainty": "observed",
-          "rating": "good",
-          "scenery_note": "画面清楚显示田家炳体育馆白绿立面、蓝色指路牌与交叉口白色斑马线。"
-        },
-        {
-          "t_sec": 195.0,
-          "xy": [
-            -128.7,
-            -303.1
-          ],
-          "label": "东口红砖路缘停靠收尾",
-          "certainty": "observed",
-          "rating": "poor",
-          "scenery_note": "镜头下俯停拍斑马线、石砌路缘、井盖与红砖铺装，不含街景立面信息。"
         }
       ],
       "review_status": "unverified"
