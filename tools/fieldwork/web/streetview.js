@@ -630,20 +630,24 @@ export class StreetviewWorkbench {
       .filter(Boolean).join(' · ') : '';
     const shortSummary = summary.length > 46 ? summary.slice(0, 45) + '…' : summary;
     const locationInfo = anchor?.label || track.at(-1)?.label || route.title || route.video_id;
-    $('sv-start-label').textContent = formatClock(this.target.tSec) + ' · ' +
-      (segment ? qualityLabel(segment) : '实拍全程') + ' · ' + shortSummary;
-    $('sv-start-label').title = summary + (observation ? '\n' + observation : '');
+    const clockText = formatClock(this.target.tSec) + ' / ' + formatClock(duration);
+    const startDetail = (segment ? qualityLabel(segment) : '实拍全程') + ' · ' + shortSummary;
+    $('sv-start-label').textContent = this.target.onAnomaly
+      ? ANOMALY_MESSAGE + ' · ' + startDetail
+      : startDetail;
+    $('sv-start-label').title = (this.target.onAnomaly ? ANOMALY_MESSAGE + '\n' : '') +
+      summary + (observation ? '\n' + observation : '');
     const shortObservation = observation.length > 32 ? observation.slice(0, 31) + '…' : observation;
     $('sv-end-label').textContent = (buildings.length ? '可见 ' + buildings.slice(0, 3).join('、') : locationInfo) +
       (shortObservation ? ' · ' + shortObservation : '');
     $('sv-end-label').title = [locationInfo, buildings.join('、'), anchorInfo].filter(Boolean).join(' · ');
-    const pieces = [formatClock(this.target.tSec) + ' / ' + formatClock(duration), segment ? qualityLabel(segment) : '实拍全程'];
+    const pieces = [clockText, segment ? qualityLabel(segment) : '实拍全程'];
     if (buildings.length) pieces.push('可见 ' + buildings.slice(0, 4).join('、') + (buildings.length > 4 ? '等' : ''));
     if (summary) pieces.push(summary);
     if (observation) pieces.push(observation);
     if (anchorInfo) pieces.push('锚点 ' + anchorInfo);
     if (this.target.onAnomaly) pieces.push(ANOMALY_MESSAGE);
-    $('sv-hud').textContent = this.target.onAnomaly ? ANOMALY_MESSAGE : pieces.slice(0, 3).join(' · ');
+    $('sv-hud').textContent = clockText;
     $('sv-hud').title = pieces.join('\n');
     $('sv-hud').setAttribute('aria-label', pieces.join('。'));
     this.renderPasses();

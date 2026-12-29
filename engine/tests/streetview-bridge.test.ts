@@ -2,7 +2,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {forward,wave} from '../src/kernel/math'
-import {postcard} from '../src/app/entry'
+import {enterWorld,postcard} from '../src/app/entry'
+import {compile} from '../src/content/compiler'
+import {loadSources} from '../src/content/load'
+import {ready} from '../src/kernel/physics'
+import {World} from '../src/kernel/world'
 import {
   DEFAULT_PITCH_DEG,
   DEFAULT_PITCH_RAD,
@@ -413,7 +417,7 @@ test('applyStreetviewCamera enforces first-person eye-level -4 deg pitch and res
   assert.equal(w.actor.pitch,-1.25)
 })
 
-test('attachStreetviewBridge forces -4 deg first-person before ready, handles pause/resume and blocks cross-origin',()=>{
+function streetviewHost(){
   const origin='https://campus.example'
   const listeners=new Map<string,Set<(ev:unknown)=>void>>()
   const sent:{msg:unknown;target:string}[]=[]
@@ -443,6 +447,26 @@ test('attachStreetviewBridge forces -4 deg first-person before ready, handles pa
   }
   ;(globalThis as Record<string,unknown>).performance={now:()=>1000}
 
+  function emitMessage(event:{origin:string;source:unknown;data:unknown}){
+    for(const fn of listeners.get('message')??[])fn(event)
+  }
+  function changeHash(hash:string){
+    window.location.hash=hash
+    for(const fn of listeners.get('hashchange')??[])fn({})
+  }
+  function restore(){
+    if(prevWindow===undefined)delete (globalThis as Record<string,unknown>).window
+    else (globalThis as Record<string,unknown>).window=prevWindow
+    if(prevDocument===undefined)delete (globalThis as Record<string,unknown>).document
+    else (globalThis as Record<string,unknown>).document=prevDocument
+    if(prevPerf===undefined)delete (globalThis as Record<string,unknown>).performance
+    else (globalThis as Record<string,unknown>).performance=prevPerf
+  }
+  return {origin,parent,sent,emitMessage,changeHash,restore}
+}
+
+test('attachStreetviewBridge forces -4 deg first-person before ready, handles pause/resume and blocks cross-origin',()=>{
+  const {origin,parent,sent,emitMessage,restore}=streetviewHost()
   try{
     const dir=forward(0,DEFAULT_PITCH_RAD)
     let pitchOnFrame=NaN
@@ -493,10 +517,6 @@ test('attachStreetviewBridge forces -4 deg first-person before ready, handles pa
     assert.equal(sent.length,1)
     assert.deepEqual(sent[0],{msg:{type:'wushan.streetview.ready',mapId:'campus'},target:origin})
 
-    const emitMessage=(event:{origin:string;source:unknown;data:unknown})=>{
-      for(const fn of listeners.get('message')??[])fn(event)
-    }
-
     // Cross-origin and wrong-source pause/resume messages are ignored
     emitMessage({origin:'https://evil.example',source:parent,data:{type:'wushan.streetview.pause'}})
     emitMessage({origin,source:{},data:{type:'wushan.streetview.pause'}})
@@ -520,14 +540,75 @@ test('attachStreetviewBridge forces -4 deg first-person before ready, handles pa
     bridge.dispose()
     emitMessage({origin,source:parent,data:{type:'wushan.streetview.pause'}})
     assert.deepEqual(pauseEvents,['pause','resume'])
-  }finally{
-    if(prevWindow===undefined)delete (globalThis as Record<string,unknown>).window
-    else (globalThis as Record<string,unknown>).window=prevWindow
-    if(prevDocument===undefined)delete (globalThis as Record<string,unknown>).document
-    else (globalThis as Record<string,unknown>).document=prevDocument
-    if(prevPerf===undefined)delete (globalThis as Record<string,unknown>).performance
-    else (globalThis as Record<string,unknown>).performance=prevPerf
+  }finally{restore()}
+})
+
+test('streetview / follow bridge decks past posts and keep underpasses at ground level',async t=>{
+  await ready()
+  const w=new World(compile(loadSources('campus'),'campus'))
+  t.after(()=>w.dispose())
+  const data=w.physics.stream!.data
+  const here=buildHereFragment({x:417,y:-480,yaw_deg:0})!
+  const zijing=/^surface\.zijing-(deck|walk)\./,ground=/^surface\.ground\./
+  const westHump=/^surface\.hump\.zijing-west$/
+  const check=(x:number,z:number,surface:RegExp)=>{
+    w.advance(6)
+    const [u,y,v]=w.actor.p,hit=w.physics.support(w.actor.p)
+    assert(Math.hypot(u-x,v-z)<1.1&&w.actor.grounded&&w.physics.canStand(w.actor.p),w.actor.p.join(','))
+    assert(hit)
+    assert.match(hit.id,surface,w.actor.p.join(','))
+    const rise=westHump.test(hit.id)?.06:0
+    const expected=ground.test(hit.id)?data.height(u,v):data.roads!.upper(u,v)!+rise
+    assert(Math.abs(y-expected)<.04,'expected '+expected+' at '+w.actor.p.join(','))
   }
+  enterWorld(w,here,{streetview:true})
+  check(417,480,zijing)
+  // An ordinary shared link at the very same XZ still reaches the lower road.
+  enterWorld(w,here)
+  check(417,480,ground)
+
+  const host=streetviewHost()
+  const bridge=attachStreetviewBridge({
+    w,view:{camera:{fov:56,aspect:16/9}} as never,hud:{dismissForApp(){}} as never,
+    params:new URLSearchParams('embed=streetview'),
+  })
+  t.after(()=>{bridge.dispose();host.restore()})
+  const follow=(x:number,y:number,yaw_deg:number,surface:RegExp)=>{
+    host.emitMessage({origin:host.origin,source:host.parent,data:{
+      type:'wushan.streetview.teleport',x,y,yaw_deg,pitch_deg:-4,
+    }})
+    const pose=host.sent.at(-1)!.msg as StreetviewPose
+    assert.equal(pose.type,'wushan.streetview.pose')
+    assert(Math.abs(pose.z-w.actor.p[1]-1.6)<1e-5)
+    check(x,-y,surface)
+  }
+  for(const [x,y] of [[555.6,-478.2],[435.2,-479.3],[433.2,-479.3],[345.9,-480.2],[310.9,-480.5]])follow(x,y,180,zijing)
+  await t.test('Zijing west approach / both lanes including the 6 cm hump and deck seam',()=>{
+    const west=(x:number)=>{
+      if(x===282)return westHump
+      if(x===307)return /^surface\.zijing-(approach|deck)\./
+      return x<307?/^surface\.zijing-approach\./:zijing
+    }
+    for(let x=310;x>=259;x--)follow(x,-480-.5*(x-259)/51,180,west(x))
+    for(let x=259;x<=310;x++)follow(x,-487-.4*(x-259)/51,0,west(x))
+  })
+  for(const [x,y] of [[311.5,-487.4],[417,-485.8],[433.2,-485.6],[555,-483.8]])follow(x,y,0,zijing)
+  follow(417,-489.5,0,zijing) // covered footway
+  follow(416,-476.7,180,zijing) // find a clear spot beside the planter
+  await t.test('Yuquan / cross all 40 m and revisit the filmed anchors above the lake bed',()=>{
+    // vid-202612-chaohu-rt-01.json: road-snapped map XY, including the south approach.
+    const yuquan=/^surface\.relief-steps-(205495144|855268106)\./
+    for(let i=0;i<=40;i++)follow(-439.1-2.4*i/40,236.8-40.2*i/40,270,yuquan)
+    for(const [x,y] of [[-441.5,196.6],[-440.7,210],[-439.9,223.4],[-439.1,236.8]])follow(x,y,90,yuquan)
+    follow(-439.6,228.8,270,yuquan)
+  })
+  follow(-580,335.5,0,/^surface\.relief-steps-693383709\./) // Xinghu arch
+  follow(-346,-302.3,0,/^surface\.relief-steps-962341680\./) // Poyang
+  follow(1030,482.1,45,ground) // Qilin crossing is part of the height field
+  // Only the surveyed roadway counts, even beside a parapet or under a roof.
+  for(const [x,y] of [[417,-474.5],[503.9,219.5],[606.7,236.9],[992.1,451.8],[-476,161]])follow(x,y,90,ground)
+  host.changeHash('#'+here)
+  check(417,480,zijing)
 })
 
 test('buildStreetviewProgress formats message and clamps pct to 0..100',()=>{

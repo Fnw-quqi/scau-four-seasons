@@ -410,7 +410,7 @@ export function attachStreetviewBridge(ctx:{
       season:payload.season??w.state.weather.season,
       hour:payload.hour??w.state.hour,
     })
-    if(fragment)enterWorld(w,fragment)
+    if(fragment)enterWorld(w,fragment,{streetview:true})
     let needsStep=false
     if(payload.season!==undefined&&w.state.weather.season!==payload.season){
       w.request({type:'season',value:payload.season})
@@ -468,7 +468,7 @@ export function attachStreetviewBridge(ctx:{
     if(view.transit?.active)view.transit.skip()
     hud.dismissForApp()
     prepareActorForTeleport(w)
-    enterWorld(w,raw)
+    enterWorld(w,raw,{streetview:true})
     applyStreetviewCamera({
       w,view,
       firstPerson:defaultFirstPerson,

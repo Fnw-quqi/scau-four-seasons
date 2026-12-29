@@ -40,7 +40,11 @@ ANCHOR_REQUIRED = {"t_sec", "xy", "label", "certainty"}
 ANCHOR_ALLOWED = ANCHOR_REQUIRED | {"rating", "scenery_note"}
 POINT_REQUIRED = {"t_sec", "xy"}
 POINT_ALLOWED = ANCHOR_ALLOWED | {"locked", "break_before", "t_end_sec"}
+VALID_TRACK_SOURCES = tuple(dict.fromkeys((*common.VALID_TRACK_SOURCES, "road_snapped")))
 SPEED_LIMITS = {"walk": 4.5, "bike": 15.0, "mixed": 15.0, "fixed_pan": 6.0}
+SPARSE_GAP_DIST_M = 80.0
+SPARSE_GAP_DT_SEC = 30.0
+SPARSE_GAP_MIN_DIST_M = 10.0
 SOURCES_REQUIRED = {"road_basis", "license"}
 SOURCES_ALLOWED = set(SOURCES_REQUIRED)
 
@@ -103,9 +107,13 @@ PAIR_MIN_SEGMENT_JACCARD = 0.6
 PAIR_MAX_UNIQUE_SEGMENTS_PER_SIDE = 2
 PAIR_MAX_NULL_RATIO_DIFF = 0.25
 PAIR_MIN_NULL_COUNT_DIFF = 2
+PAIR_MIN_TRACK_LEN_RATIO = 0.6
+PAIR_MIN_TRACK_LEN_DIFF_M = 100.0
+PAIR_MAX_ENDPOINT_DIST_M = 200.0
 RT_MIN_DIRECTION_JACCARD = 0.5
 RT_LOOP_MIN_BOUND_PER_HALF = 2
 RT_LOOP_MAX_ENDPOINT_DIST_M = 150.0
+RT_MAX_ENDPOINT_LEN_RATIO = 0.5
 
 
 def _is_int(value) -> bool:
@@ -444,17 +452,46 @@ def analyze_track_physics(route: dict) -> list[dict]:
             "speed_mps": round(speed, 3) if speed is not None and math.isfinite(speed) else None,
         }
         if not common.is_campus_xy(xy1):
-            anomalies.append({**info, "kind": "OUT_OF_BOUNDS", "message": "超出校园外扩 800 m 范围"})
-        if point.get("break_before"):
-            anomalies.append({**info, "kind": "EXPLICIT_BREAK", "message": "显式断轨，禁止插值"})
-        elif dt == 0 and dist > 3.0:
-            anomalies.append({**info, "kind": "SAME_TIME_JUMP", "message": f"同秒异位 {dist:.1f} m"})
-        elif dt > 0 and dist > 45.0 and speed > jump_limit:
-            anomalies.append({**info, "kind": "TELEPORT_JUMP",
-                              "message": f"跳变 {dist:.1f} m，速度 {speed:.1f} m/s"})
-        elif dt > 0 and dist > 15.0 and speed > limit:
-            anomalies.append({**info, "kind": "OVERSPEED",
-                              "message": f"速度 {speed:.1f} m/s 超过 {mode} 上限 {limit} m/s"})
+            anomalies.append({
+                **info, "kind": "OUT_OF_BOUNDS", "severity": "hard_break",
+                "message": "超出校园外扩 800 m 范围",
+            })
+        if point.get("break_before") is True:
+            if index > 0 and dt > 0:
+                anomalies.append({
+                    **info, "kind": "EXPLICIT_BREAK", "severity": "hard_break",
+                    "message": "显式断轨，禁止插值",
+                })
+            else:
+                reason = "首点禁止标记" if index == 0 else f"同秒/零时距（dt={dt:.1f}s）滥用"
+                anomalies.append({
+                    **info, "kind": "FALSE_EXPLICIT_BREAK", "severity": "soft_warn",
+                    "message": f"假断轨标记（{reason}），连拍路口禁止打 break_before",
+                })
+        elif index > 0:
+            if dt == 0 and dist > 3.0:
+                anomalies.append({
+                    **info, "kind": "SAME_TIME_JUMP", "severity": "soft_warn",
+                    "message": f"同秒异位 {dist:.1f} m",
+                })
+            elif dt > 0 and dist > 45.0 and speed > jump_limit:
+                anomalies.append({
+                    **info, "kind": "TELEPORT_JUMP", "severity": "soft_warn",
+                    "message": f"跳变 {dist:.1f} m，速度 {speed:.1f} m/s",
+                })
+            elif dt > 0 and dist > 15.0 and speed > limit:
+                anomalies.append({
+                    **info, "kind": "OVERSPEED", "severity": "soft_warn",
+                    "message": f"速度 {speed:.1f} m/s 超过 {mode} 上限 {limit} m/s",
+                })
+            elif mode != "fixed_pan" and dt > 0 and (
+                dist > SPARSE_GAP_DIST_M
+                or (dt > SPARSE_GAP_DT_SEC and dist > SPARSE_GAP_MIN_DIST_M)
+            ):
+                anomalies.append({
+                    **info, "kind": "SPARSE_GAP", "severity": "soft_warn",
+                    "message": f"点距 {dist:.1f} m / 时距 {dt:.1f} s 过稀，易切弯漏匹配",
+                })
     return anomalies
 
 
@@ -492,8 +529,8 @@ def validate_route(data, catalog=None, *, strict_physics=False, local_dir=None) 
         version = data.get("edit_version", 1)
         if not _is_int(version) or version < 1:
             _add(errors, "edit_version", "必须为正整数")
-        if "track_source" in data and data["track_source"] not in tuple(common.VALID_TRACK_SOURCES):
-            _add(errors, "track_source", "必须为 ai_draft/gpx/human_edit/migrated_v1")
+        if "track_source" in data and data["track_source"] not in VALID_TRACK_SOURCES:
+            _add(errors, "track_source", f"必须为 {'/'.join(VALID_TRACK_SOURCES)}")
     video_id = data.get("video_id")
     if not isinstance(video_id, str) or not common.VIDEO_ID_RE.fullmatch(video_id):
         _add(errors, "video_id", "必须匹配 vid-YYMMDD-小写短横线标识")
@@ -596,10 +633,20 @@ def validate_route(data, catalog=None, *, strict_physics=False, local_dir=None) 
                     f"segments[{index}].review_status: 路线已人工复核但片段仍未复核")
     _scan_privacy(data, "", errors)
     if not errors:
-        report = errors if strict_physics or data["review_status"] == "human_verified" else warnings
+        strict_report = (
+            errors if strict_physics or data["review_status"] == "human_verified"
+            else warnings
+        )
         for issue in analyze_track_physics(data):
+            kind = issue["kind"]
+            if kind == "FALSE_EXPLICIT_BREAK":
+                report = errors
+            elif kind == "SPARSE_GAP":
+                report = warnings
+            else:
+                report = strict_report
             _add(report, f"track[{issue['index']}]",
-                 f"{issue['kind']} ({issue['t0']}–{issue['t1']}s) {issue['message']}")
+                 f"{kind} ({issue['t0']}–{issue['t1']}s) {issue['message']}")
         if local_dir:
             _check_local_start(data, local_dir, warnings)
     return errors, warnings
@@ -647,6 +694,33 @@ def _route_road_stats(data: dict) -> dict:
         "bound_keys": bound_keys,
         "forward_keys": forward_keys,
         "reverse_keys": reverse_keys,
+    }
+
+
+def _route_track_stats(data: dict) -> dict:
+    track = common.extract_route_track(data)
+    valid_points: list[tuple[dict, tuple[float, float]]] = []
+    for pt in track:
+        if not isinstance(pt, dict):
+            continue
+        xy = pt.get("xy")
+        if (isinstance(xy, list) and len(xy) == 2
+                and _is_number(xy[0]) and _is_number(xy[1])
+                and common.is_campus_xy(xy)):
+            valid_points.append((pt, (float(xy[0]), float(xy[1]))))
+    length_m = 0.0
+    for (pt_a, xy_a), (pt_b, xy_b) in zip(valid_points, valid_points[1:]):
+        t0 = pt_a.get("t_end_sec", pt_a.get("t_sec"))
+        t1 = pt_b.get("t_sec")
+        dt = (t1 - t0) if (_is_number(t0) and _is_number(t1)) else 0.0
+        if pt_b.get("break_before") is True and dt > 0:
+            continue
+        length_m += math.dist(xy_a, xy_b)
+    return {
+        "point_count": len(valid_points),
+        "start_xy": valid_points[0][1] if valid_points else None,
+        "end_xy": valid_points[-1][1] if valid_points else None,
+        "length_m": length_m,
     }
 
 
@@ -818,33 +892,71 @@ def check_route_symmetry(entries: list[tuple[Path, dict]]) -> list[str]:
                 f"仅 {vid_a} 含 {only_da}，仅 {vid_b} 含 {only_db}"
             )
 
-        keys_a = stats_a["bound_keys"]
-        keys_b = stats_b["bound_keys"]
-        union = keys_a | keys_b
-        if union:
-            inter = keys_a & keys_b
-            only_a = sorted(keys_a - keys_b)
-            only_b = sorted(keys_b - keys_a)
-            jaccard = len(inter) / len(union)
-            if (jaccard < PAIR_MIN_SEGMENT_JACCARD
-                    or len(only_a) > PAIR_MAX_UNIQUE_SEGMENTS_PER_SIDE
-                    or len(only_b) > PAIR_MAX_UNIQUE_SEGMENTS_PER_SIDE):
-                warnings.append(
-                    f"{file_a}: 双向对向配对({vid_a} ↔ {vid_b}) 绑路集合不对称"
-                    f"（重合度 {len(inter)}/{len(union)}={jaccard:.2f}）；"
-                    f"仅 {vid_a} 独有 {only_a}，仅 {vid_b} 独有 {only_b}"
-                )
+        both_v1 = (
+            data_a.get("schema_version") == 1
+            and data_b.get("schema_version") == 1
+        )
+        if both_v1:
+            keys_a = stats_a["bound_keys"]
+            keys_b = stats_b["bound_keys"]
+            union = keys_a | keys_b
+            if union:
+                inter = keys_a & keys_b
+                only_a = sorted(keys_a - keys_b)
+                only_b = sorted(keys_b - keys_a)
+                jaccard = len(inter) / len(union)
+                if (jaccard < PAIR_MIN_SEGMENT_JACCARD
+                        or len(only_a) > PAIR_MAX_UNIQUE_SEGMENTS_PER_SIDE
+                        or len(only_b) > PAIR_MAX_UNIQUE_SEGMENTS_PER_SIDE):
+                    warnings.append(
+                        f"{file_a}: 双向对向配对({vid_a} ↔ {vid_b}) 绑路集合不对称"
+                        f"（重合度 {len(inter)}/{len(union)}={jaccard:.2f}）；"
+                        f"仅 {vid_a} 独有 {only_a}，仅 {vid_b} 独有 {only_b}"
+                    )
 
-        if stats_a["total_segs"] > 0 and stats_b["total_segs"] > 0:
-            ratio_a = stats_a["null_count"] / stats_a["total_segs"]
-            ratio_b = stats_b["null_count"] / stats_b["total_segs"]
-            if (abs(ratio_a - ratio_b) >= PAIR_MAX_NULL_RATIO_DIFF
-                    and abs(stats_a["null_count"] - stats_b["null_count"]) >= PAIR_MIN_NULL_COUNT_DIFF):
+            if stats_a["total_segs"] > 0 and stats_b["total_segs"] > 0:
+                ratio_a = stats_a["null_count"] / stats_a["total_segs"]
+                ratio_b = stats_b["null_count"] / stats_b["total_segs"]
+                if (abs(ratio_a - ratio_b) >= PAIR_MAX_NULL_RATIO_DIFF
+                        and abs(stats_a["null_count"] - stats_b["null_count"]) >= PAIR_MIN_NULL_COUNT_DIFF):
+                    warnings.append(
+                        f"{file_a}: 双向对向配对({vid_a} ↔ {vid_b}) 未绑路(road: null)比例失衡"
+                        f"（{vid_a}: {stats_a['null_count']}/{stats_a['total_segs']}={ratio_a:.2f}，"
+                        f"{vid_b}: {stats_b['null_count']}/{stats_b['total_segs']}={ratio_b:.2f}）"
+                    )
+        else:
+            track_a = _route_track_stats(data_a)
+            track_b = _route_track_stats(data_b)
+            len_a, len_b = track_a["length_m"], track_b["length_m"]
+            max_len = max(len_a, len_b)
+            if (max_len > PAIR_MIN_TRACK_LEN_DIFF_M
+                    and min(len_a, len_b) / max_len < PAIR_MIN_TRACK_LEN_RATIO
+                    and abs(len_a - len_b) > PAIR_MIN_TRACK_LEN_DIFF_M):
                 warnings.append(
-                    f"{file_a}: 双向对向配对({vid_a} ↔ {vid_b}) 未绑路(road: null)比例失衡"
-                    f"（{vid_a}: {stats_a['null_count']}/{stats_a['total_segs']}={ratio_a:.2f}，"
-                    f"{vid_b}: {stats_b['null_count']}/{stats_b['total_segs']}={ratio_b:.2f}）"
+                    f"{file_a}: 双向对向配对({vid_a} ↔ {vid_b}) 轨迹长度失衡"
+                    f"（{vid_a}: {len_a:.1f} m，{vid_b}: {len_b:.1f} m）"
                 )
+            dir_match = PAIR_VIDEO_ID_RE.match(vid_a)
+            is_ring = bool(
+                dir_match and PAIR_CANONICAL_DIRS[dir_match.group("dir")] == "ring"
+            )
+            if (not is_ring
+                    and track_a["start_xy"] and track_a["end_xy"]
+                    and track_b["start_xy"] and track_b["end_xy"]):
+                d_opp_1 = math.dist(track_a["start_xy"], track_b["end_xy"])
+                d_opp_2 = math.dist(track_a["end_xy"], track_b["start_xy"])
+                d_same_1 = math.dist(track_a["start_xy"], track_b["start_xy"])
+                d_same_2 = math.dist(track_a["end_xy"], track_b["end_xy"])
+                if d_opp_1 + d_opp_2 > d_same_1 + d_same_2 + 100.0:
+                    warnings.append(
+                        f"{file_a}: 双向对向配对({vid_a} ↔ {vid_b}) 轨迹疑似同向而非对向"
+                        f"（起点↔对端终点 {d_opp_1:.1f} m，终点↔对端起点 {d_opp_2:.1f} m）"
+                    )
+                elif max(d_opp_1, d_opp_2) > PAIR_MAX_ENDPOINT_DIST_M:
+                    warnings.append(
+                        f"{file_a}: 双向对向配对({vid_a} ↔ {vid_b}) 起终点未对向衔接"
+                        f"（起点↔对端终点 {d_opp_1:.1f} m，终点↔对端起点 {d_opp_2:.1f} m）"
+                    )
 
     for file_path, data in entries:
         video_id = data.get("video_id")
@@ -852,30 +964,44 @@ def check_route_symmetry(entries: list[tuple[Path, dict]]) -> list[str]:
                 or video_id in paired_video_ids
                 or not RT_VIDEO_ID_RE.search(video_id)):
             continue
-        stats = _route_road_stats(data)
-        forward_keys = stats["forward_keys"]
-        reverse_keys = stats["reverse_keys"]
-        if not forward_keys and not reverse_keys:
+        if data.get("schema_version") == 1:
+            stats = _route_road_stats(data)
+            forward_keys = stats["forward_keys"]
+            reverse_keys = stats["reverse_keys"]
+            if not forward_keys and not reverse_keys:
+                continue
+            if not forward_keys or not reverse_keys:
+                present = "forward" if forward_keys else "reverse"
+                missing = "reverse" if forward_keys else "forward"
+                warnings.append(
+                    f"{file_path}: 单文件往返({video_id}) 缺少折返方向"
+                    f"（仅见 {present}，缺少 {missing}）"
+                )
+                continue
+            inter = forward_keys & reverse_keys
+            union = forward_keys | reverse_keys
+            jaccard = len(inter) / len(union)
+            if jaccard < RT_MIN_DIRECTION_JACCARD and not _is_closed_loop_rt(stats["segments"]):
+                only_fwd = sorted(forward_keys - reverse_keys)
+                only_rev = sorted(reverse_keys - forward_keys)
+                warnings.append(
+                    f"{file_path}: 单文件往返({video_id}) 去回程绑路覆盖脱节"
+                    f"（重合度 {len(inter)}/{len(union)}={jaccard:.2f}）；"
+                    f"仅 forward 独有 {only_fwd}，仅 reverse 独有 {only_rev}"
+                )
             continue
-        if not forward_keys or not reverse_keys:
-            present = "forward" if forward_keys else "reverse"
-            missing = "reverse" if forward_keys else "forward"
-            warnings.append(
-                f"{file_path}: 单文件往返({video_id}) 缺少折返方向"
-                f"（仅见 {present}，缺少 {missing}）"
-            )
+        if data.get("capture_mode") == "fixed_pan":
             continue
-        inter = forward_keys & reverse_keys
-        union = forward_keys | reverse_keys
-        jaccard = len(inter) / len(union)
-        if jaccard < RT_MIN_DIRECTION_JACCARD and not _is_closed_loop_rt(stats["segments"]):
-            only_fwd = sorted(forward_keys - reverse_keys)
-            only_rev = sorted(reverse_keys - forward_keys)
-            warnings.append(
-                f"{file_path}: 单文件往返({video_id}) 去回程绑路覆盖脱节"
-                f"（重合度 {len(inter)}/{len(union)}={jaccard:.2f}）；"
-                f"仅 forward 独有 {only_fwd}，仅 reverse 独有 {only_rev}"
-            )
+        tstats = _route_track_stats(data)
+        if (tstats["point_count"] >= 2 and tstats["length_m"] > 20.0
+                and tstats["start_xy"] and tstats["end_xy"]):
+            end_dist = math.dist(tstats["start_xy"], tstats["end_xy"])
+            if (end_dist > RT_LOOP_MAX_ENDPOINT_DIST_M
+                    or end_dist > tstats["length_m"] * RT_MAX_ENDPOINT_LEN_RATIO):
+                warnings.append(
+                    f"{file_path}: 单文件往返({video_id}) 轨迹起终点未闭合"
+                    f"（起终点间距 {end_dist:.1f} m，轨迹总长 {tstats['length_m']:.1f} m，疑似缺少折返）"
+                )
     return warnings
 
 
@@ -908,7 +1034,7 @@ def validate_routes_dir(routes_path, catalog=None, *, strict_physics=False,
                     seen[video_id] = file_path
         route_errors, route_warnings = validate_route(
             data, catalog, strict_physics=strict_physics, local_dir=local_dir)
-        if not route_errors and data["schema_version"] == 1:
+        if not route_errors and data.get("schema_version") in (1, 2):
             parsed_entries.append((file_path, data))
         errors.extend(f"{file_path}: {message}" for message in route_errors)
         warnings.extend(f"{file_path}: {message}" for message in route_warnings)

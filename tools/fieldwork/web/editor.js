@@ -86,8 +86,7 @@ export function hasDwellTime(point) {
   return Boolean(
     point &&
     typeof point.t_end_sec === 'number' &&
-    Number.isFinite(point.t_end_sec) &&
-    point.t_end_sec >= (Number(point.t_sec) || 0)
+    Number.isFinite(point.t_end_sec)
   );
 }
 
@@ -124,6 +123,25 @@ export function extractRawTrack(route) {
   return points;
 }
 
+export function isHardBreakAnomaly(item) {
+  if (!item) return false;
+  if (item.severity === 'hard_break') return true;
+  if (item.severity === 'soft_warn') return false;
+  if (item.kind === 'OUT_OF_BOUNDS' || item.kind === 'TIME_ORDER' ||
+      item.kind === 'DWELL_ORDER' || item.kind === 'PAST_DURATION') {
+    return true;
+  }
+  if (item.kind === 'EXPLICIT_BREAK') {
+    const dt = Number(item.dt_sec);
+    return !Number.isFinite(dt) || dt > 1e-9;
+  }
+  return false;
+}
+
+export function isVerifyBlockingAnomaly(item) {
+  return Boolean(item && item.kind !== 'SPARSE_GAP');
+}
+
 export function analyzeTrackPhysics(route, campusMeta = null) {
   const track = Array.isArray(route) ? route : extractRawTrack(route);
   const mode = (!Array.isArray(route) && route?.capture_mode) || 'mixed';
@@ -157,44 +175,82 @@ export function analyzeTrackPhysics(route, campusMeta = null) {
     };
 
     if (!isCampusXy(xy1, bbox)) {
-      anomalies.push({ ...info, kind: 'OUT_OF_BOUNDS', message: '超出校园外扩 800 m 范围' });
+      anomalies.push({
+        ...info,
+        kind: 'OUT_OF_BOUNDS',
+        severity: 'hard_break',
+        message: '超出校园外扩 800 m 范围',
+      });
     }
     if (index > 0 && dt < -1e-9) {
       anomalies.push({
         ...info,
         kind: 'TIME_ORDER',
+        severity: 'hard_break',
         message: `时间倒退 ${dt.toFixed(2)} s（早于上一点离开时间 ${t0.toFixed(1)} s）`,
       });
     }
-    if (hasDwellTime(point) && point.t_end_sec < point.t_sec - 1e-9) {
+    if (hasDwellTime(point) && Number.isFinite(t1) && point.t_end_sec < t1 - 1e-9) {
       anomalies.push({
         ...info,
         kind: 'DWELL_ORDER',
-        message: `停留结束 ${point.t_end_sec.toFixed(1)} s 早于到达 ${point.t_sec.toFixed(1)} s`,
+        severity: 'hard_break',
+        message: `停留结束 ${point.t_end_sec.toFixed(1)} s 早于到达 ${t1.toFixed(1)} s`,
       });
     }
     if (getDepartTime(point) > duration + 1e-6) {
       anomalies.push({
         ...info,
         kind: 'PAST_DURATION',
+        severity: 'hard_break',
         message: `时标 ${getDepartTime(point).toFixed(1)} s 超出视频时长 ${duration} s`,
       });
     }
     if (point.break_before) {
-      anomalies.push({ ...info, kind: 'EXPLICIT_BREAK', message: '显式断轨，禁止插值' });
+      if (index === 0 || dt <= 1e-9) {
+        anomalies.push({
+          ...info,
+          kind: 'FALSE_EXPLICIT_BREAK',
+          severity: 'soft_warn',
+          message: index === 0
+            ? '首点误标断轨标记'
+            : `同秒/无时间差 (${dt.toFixed(1)} s) 滥用断轨标记，按连续轨迹处理`,
+        });
+      } else {
+        anomalies.push({
+          ...info,
+          kind: 'EXPLICIT_BREAK',
+          severity: 'hard_break',
+          message: '显式断轨，禁止插值',
+        });
+      }
     } else if (index > 0 && Math.abs(dt) <= 1e-9 && dist > 3.0) {
-      anomalies.push({ ...info, kind: 'SAME_TIME_JUMP', message: `同秒异位 ${dist.toFixed(1)} m` });
-    } else if (dt > 0 && dist > 45.0 && speed > jumpLimit) {
+      anomalies.push({
+        ...info,
+        kind: 'SAME_TIME_JUMP',
+        severity: 'soft_warn',
+        message: `同秒异位 ${dist.toFixed(1)} m`,
+      });
+    } else if (index > 0 && dt > 0 && dist > 45.0 && speed > jumpLimit) {
       anomalies.push({
         ...info,
         kind: 'TELEPORT_JUMP',
+        severity: 'soft_warn',
         message: `跳变 ${dist.toFixed(1)} m，速度 ${speed.toFixed(1)} m/s`,
       });
-    } else if (dt > 0 && dist > 15.0 && speed > limit) {
+    } else if (index > 0 && dt > 0 && dist > 15.0 && speed > limit) {
       anomalies.push({
         ...info,
         kind: 'OVERSPEED',
+        severity: 'soft_warn',
         message: `速度 ${speed.toFixed(1)} m/s 超过 ${mode} 上限 ${limit} m/s`,
+      });
+    } else if (index > 0 && mode !== 'fixed_pan' && dt > 0 && (dist > 80.0 || (dt > 30.0 && dist > 10.0))) {
+      anomalies.push({
+        ...info,
+        kind: 'SPARSE_GAP',
+        severity: 'soft_warn',
+        message: `稀疏点距 ${dist.toFixed(1)} m / ${dt.toFixed(1)} s，建议沿路插点补密`,
       });
     }
   }
@@ -205,6 +261,7 @@ export function computeRawPasses(track, anomalies = []) {
   if (!Array.isArray(track) || track.length === 0) return [];
   const breaks = new Set();
   for (const item of anomalies) {
+    if (!isHardBreakAnomaly(item)) continue;
     if (item.index > 0) breaks.add(item.index);
     if (item.kind === 'OUT_OF_BOUNDS') breaks.add(item.index + 1);
   }
@@ -229,7 +286,8 @@ export function computeRawPasses(track, anomalies = []) {
   for (let i = 1; i < track.length; i++) {
     const a = track[i - 1];
     const b = track[i];
-    if (breaks.has(i) || b.break_before) {
+    const validExplicitBreak = Boolean(b.break_before && (Number(b.t_sec) - getDepartTime(a)) > 1e-9);
+    if (breaks.has(i) || validExplicitBreak) {
       finish(i - 1);
       start = i;
       length = 0;
@@ -277,14 +335,18 @@ export function computeEditorPasses(track, anomalies = []) {
     }];
   }
   const passes = raw.map(p => ({ ...p }));
+  const hasHardBreakAt = idx => Boolean(
+    idx > 0 && idx < track.length && track[idx].break_before &&
+    (Number(track[idx].t_sec) - getDepartTime(track[idx - 1])) > 1e-9
+  );
   // Extend first and last pass across leading/trailing zero-displacement dwell points
-  // unless separated by an explicit break, so no vertex is ever orphaned in pass mode.
-  while (passes[0].start_idx > 0 && !track[passes[0].start_idx].break_before) {
+  // unless separated by a valid explicit break, so no vertex is ever orphaned in pass mode.
+  while (passes[0].start_idx > 0 && !hasHardBreakAt(passes[0].start_idx)) {
     passes[0].start_idx -= 1;
     passes[0].t_start = track[passes[0].start_idx].t_sec;
   }
   const last = passes[passes.length - 1];
-  while (last.end_idx < track.length - 1 && !track[last.end_idx + 1].break_before) {
+  while (last.end_idx < track.length - 1 && !hasHardBreakAt(last.end_idx + 1)) {
     last.end_idx += 1;
     last.t_end = getDepartTime(track[last.end_idx]);
   }
@@ -441,14 +503,17 @@ export function insertTrackPoint(track, edgeEndIndex, newXy, brokenEdges = null)
     return { ok: false, reason: 'invalid_edge' };
   }
   const target = track[edgeEndIndex];
+  const prev = track[edgeEndIndex - 1];
+  const validExplicitBreak = Boolean(
+    target.break_before && (Number(target.t_sec) - getDepartTime(prev)) > 1e-9
+  );
   const isBroken = Boolean(
-    target.break_before ||
+    validExplicitBreak ||
     (brokenEdges instanceof Set && brokenEdges.has(edgeEndIndex))
   );
   if (isBroken) {
     return { ok: false, reason: 'broken_edge' };
   }
-  const prev = track[edgeEndIndex - 1];
   const inserted = {
     t_sec: getDepartTime(prev),
     xy: [round1(newXy[0]), round1(newXy[1])],
@@ -743,6 +808,11 @@ const EDITOR_CSS = `
   background: #fffbeb;
   border-color: #fcd34d;
 }
+.wed-pill.soft-warn {
+  color: #c2410c;
+  background: #fff7ed;
+  border-color: #fdba74;
+}
 .wed-pill.danger {
   color: #b91c1c;
   background: #fef2f2;
@@ -757,6 +827,11 @@ const EDITOR_CSS = `
   color: #fcd34d;
   background: rgba(146, 64, 14, 0.38);
   border-color: #d97706;
+}
+:root[data-theme="night"] .wed-pill.soft-warn {
+  color: #fdba74;
+  background: rgba(154, 52, 18, 0.42);
+  border-color: #ea580c;
 }
 :root[data-theme="night"] .wed-pill.danger {
   color: #fca5a5;
@@ -834,10 +909,21 @@ const EDITOR_CSS = `
   background: rgba(254, 226, 226, 0.55);
   font-weight: 600;
 }
+.wed-btn.warn-outline {
+  color: #c2410c;
+  border-color: #fb923c;
+  background: rgba(255, 237, 213, 0.65);
+  font-weight: 600;
+}
 :root[data-theme="night"] .wed-btn.danger-outline {
   color: #fca5a5;
   border-color: #dc2626;
   background: rgba(127, 29, 29, 0.35);
+}
+:root[data-theme="night"] .wed-btn.warn-outline {
+  color: #fdba74;
+  border-color: #ea580c;
+  background: rgba(154, 52, 18, 0.35);
 }
 .wed-btn.draft-btn {
   flex: 1 1 0;
@@ -894,6 +980,36 @@ const EDITOR_CSS = `
   width: 14px;
   border-top: 2.5px dashed #dc2626;
   margin-right: 3px;
+}
+.wed-sym-warn {
+  display: inline-block;
+  width: 14px;
+  border-top: 2.5px dashed #f59e0b;
+  margin-right: 3px;
+}
+.wed-issue-tag {
+  display: inline-block;
+  padding: 0 4px;
+  margin-right: 4px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.wed-issue-tag.hard {
+  color: #b91c1c;
+  background: #fee2e2;
+}
+.wed-issue-tag.soft {
+  color: #c2410c;
+  background: #ffedd5;
+}
+:root[data-theme="night"] .wed-issue-tag.hard {
+  color: #fecaca;
+  background: rgba(153, 27, 27, 0.55);
+}
+:root[data-theme="night"] .wed-issue-tag.soft {
+  color: #fed7aa;
+  background: rgba(154, 52, 18, 0.55);
 }
 .wed-card {
   padding: 8px 9px;
@@ -1024,7 +1140,11 @@ export function mountEditor(options = {}, hostArg = null) {
     passes: [],
     activePass: 'all',
     anomalies: [],
+    hardBreaks: [],
+    softWarns: [],
     brokenSet: new Set(),
+    warnSet: new Set(),
+    warnByEdge: new Map(),
     selectedIdx: null,
     hoverNodeIdx: null,
     hoverEdge: null,
@@ -1129,12 +1249,32 @@ export function mountEditor(options = {}, hostArg = null) {
       { ...state.routeMeta, track: state.track },
       getCampusData()?.meta || null
     );
+    state.hardBreaks = [];
+    state.softWarns = [];
     state.brokenSet = new Set();
+    state.warnSet = new Set();
+    state.warnByEdge = new Map();
+
     for (let i = 1; i < state.track.length; i++) {
-      if (state.track[i].break_before) state.brokenSet.add(i);
+      if (state.track[i].break_before) {
+        const dt = (Number(state.track[i].t_sec) || 0) - getDepartTime(state.track[i - 1]);
+        if (dt > 1e-9) state.brokenSet.add(i);
+      }
     }
     for (const item of state.anomalies) {
-      if (item.index > 0) state.brokenSet.add(item.index);
+      if (isHardBreakAnomaly(item)) {
+        state.hardBreaks.push(item);
+        if (item.index > 0) state.brokenSet.add(item.index);
+        if (item.kind === 'OUT_OF_BOUNDS' && item.index + 1 < state.track.length) {
+          state.brokenSet.add(item.index + 1);
+        }
+      } else {
+        state.softWarns.push(item);
+        if (item.index > 0 && !state.brokenSet.has(item.index)) {
+          state.warnSet.add(item.index);
+          if (!state.warnByEdge.has(item.index)) state.warnByEdge.set(item.index, item);
+        }
+      }
     }
     state.passes = computeEditorPasses(state.track, state.anomalies);
     if (state.activePass !== 'all') {
@@ -1210,8 +1350,8 @@ export function mountEditor(options = {}, hostArg = null) {
   snapBtn.setAttribute('aria-pressed', 'true');
   snapBtn.title = '自动吸附校内道路与 500m 校外衔接路（按住 Alt 键临时自由放点）';
 
-  const anomalyPill = el('span', 'wed-pill ok', '✅ 0 断跳');
-  const nextBreakBtn = el('button', 'wed-btn sm danger-outline', '📍 定位下一个断跳红点');
+  const anomalyPill = el('span', 'wed-pill ok', '✅ 硬断轨 0 / 软提醒 0');
+  const nextBreakBtn = el('button', 'wed-btn sm danger-outline', '📍 定位下一个异常点');
   nextBreakBtn.type = 'button';
 
   const toolsSection = el(
@@ -1228,7 +1368,8 @@ export function mountEditor(options = {}, hostArg = null) {
     'wed-legend-strip',
     el('span', '', el('i', 'wed-sym-diamond'), '🔒锁定时间锚点'),
     el('span', '', el('i', 'wed-sym-circle'), '⚪纯几何拐点'),
-    el('span', '', el('i', 'wed-sym-break'), '断跳禁插边')
+    el('span', '', el('i', 'wed-sym-break'), '硬断轨(禁插)'),
+    el('span', '', el('i', 'wed-sym-warn'), '软提醒(可插点)')
   );
 
   // 4. Selected Node Inspector Card
@@ -1319,13 +1460,14 @@ export function mountEditor(options = {}, hostArg = null) {
   }
 
   function jumpToNextAnomaly() {
-    if (!state.anomalies.length) {
-      state.banner = { tone: 'info', title: '当前路线无任何断跳或物理速度异常。' };
+    const ordered = [...state.hardBreaks, ...state.softWarns];
+    if (!ordered.length) {
+      state.banner = { tone: 'info', title: '当前路线无任何硬断轨或软提醒（硬断轨 0 / 软提醒 0）。' };
       renderPanel();
       return;
     }
-    state.anomalyCursor = (state.anomalyCursor + 1) % state.anomalies.length;
-    const issue = state.anomalies[state.anomalyCursor];
+    state.anomalyCursor = (state.anomalyCursor + 1) % ordered.length;
+    const issue = ordered[state.anomalyCursor];
     const idx = clamp(issue.index, 0, state.track.length - 1);
     state.selectedIdx = idx;
     if (state.activePass !== 'all' && !isNodeEditable(idx)) {
@@ -1342,9 +1484,10 @@ export function mountEditor(options = {}, hostArg = null) {
       map.followPoint?.(curr.xy);
     }
     map.setVideoCursor?.(state.videoId, curr.t_sec);
+    const isHard = isHardBreakAnomaly(issue);
     state.banner = {
-      tone: 'warn',
-      title: `断跳 ${state.anomalyCursor + 1}/${state.anomalies.length} · 节点 #${idx + 1} (${formatClock(issue.t0)}–${formatClock(issue.t1)})：${issue.message}`,
+      tone: isHard ? 'error' : 'warn',
+      title: `${isHard ? '硬断轨' : '软提醒'} ${state.anomalyCursor + 1}/${ordered.length} · 节点 #${idx + 1} (${formatClock(issue.t0)}–${formatClock(issue.t1)})：${issue.message}`,
     };
     map.redraw();
     renderPanel();
@@ -1678,12 +1821,18 @@ export function mountEditor(options = {}, hostArg = null) {
   saveVerifyBtn.onclick = () => {
     state.confirmingClose = false;
     recomputeDerived({ preservePassBySelected: true });
-    if (state.anomalies.length > 0) {
+    const blockingAnomalies = [
+      ...state.hardBreaks,
+      ...state.softWarns.filter(isVerifyBlockingAnomaly),
+    ];
+    if (blockingAnomalies.length > 0) {
+      const blockingSoftCount = blockingAnomalies.length - state.hardBreaks.length;
+      const sparseCount = state.softWarns.length - blockingSoftCount;
       state.confirmingVerify = false;
       state.banner = {
         tone: 'error',
-        title: `⛔ 拒绝锁定「已人工核验」：本地预检发现 ${state.anomalies.length} 处断跳或物理速度异常，请先消红点或仅保存草稿：`,
-        anomalies: state.anomalies.map(a => ({ ...a })),
+        title: `⛔ 拒绝锁定「已人工核验」：本地预检发现 ${blockingAnomalies.length} 项阻断异常（硬断轨 ${state.hardBreaks.length} / 速度或标记异常 ${blockingSoftCount}${sparseCount ? `，另含稀疏提醒 ${sparseCount}` : ''}），请先修完上述异常再锁定，或仅保存草稿：`,
+        anomalies: blockingAnomalies.map(a => ({ ...a })),
       };
       renderPanel();
       return;
@@ -1783,9 +1932,16 @@ export function mountEditor(options = {}, hostArg = null) {
     // Break_before quick clearance button (on current node or immediate next edge)
     const nodeIssues = state.anomalies.filter(a => a.index === idx);
     if (nodeIssues.length) {
-      nodeCard.append(
-        el('div', 'wed-node-meta', `⚡ 此边异常：${nodeIssues.map(a => a.message).join('；')}`)
-      );
+      const issueBox = el('div', 'wed-node-meta');
+      nodeIssues.forEach((a, issuePos) => {
+        if (issuePos > 0) issueBox.append(document.createElement('br'));
+        const isHard = isHardBreakAnomaly(a);
+        issueBox.append(
+          el('span', `wed-issue-tag ${isHard ? 'hard' : 'soft'}`, isHard ? '硬断轨' : '软提醒'),
+          a.message
+        );
+      });
+      nodeCard.append(issueBox);
     }
     const breakIdx = pt.break_before ? idx : (state.track[idx + 1]?.break_before ? idx + 1 : null);
     if (breakIdx != null) {
@@ -1845,7 +2001,9 @@ export function mountEditor(options = {}, hostArg = null) {
     alertBox.replaceChildren();
     if (state.confirmingVerify) {
       alertBox.hidden = false;
-      alertBox.className = 'wed-alert info';
+      const sparseWarns = state.softWarns.filter(a => a.kind === 'SPARSE_GAP');
+      const hasSparse = sparseWarns.length > 0;
+      alertBox.className = hasSparse ? 'wed-alert warn' : 'wed-alert info';
       const yesBtn = el('button', 'wed-btn sm verify-btn', '✅ 确认锁定已核验并保存');
       yesBtn.type = 'button';
       yesBtn.disabled = state.saving;
@@ -1862,10 +2020,30 @@ export function mountEditor(options = {}, hostArg = null) {
         el(
           'strong',
           '',
-          `二次确认：当前共 ${state.track.length} 个轨迹点、0 处断跳或超速异常。确认已逐段核对实拍画面并锁定为「已人工核验」？`
-        ),
-        el('div', 'wed-row', yesBtn, cancelBtn)
+          hasSparse
+            ? `二次确认：共 ${state.track.length} 个轨迹点（无阻断异常，仅剩 ${sparseWarns.length} 处稀疏点距提醒 SPARSE_GAP）。稀疏提醒不中断轨迹且允许核验通过，确认已核对实拍画面并锁定为「已人工核验」？`
+            : `二次确认：当前共 ${state.track.length} 个轨迹点（硬断轨 0 / 软提醒 0）。确认已逐段核对实拍画面并锁定为「已人工核验」？`
+        )
       );
+      if (hasSparse) {
+        const ul = el('ul', 'wed-issue-list');
+        for (const issue of sparseWarns) {
+          const jumpBtn = el('button', 'wed-issue-jump', `定位 #${issue.index + 1}`);
+          jumpBtn.type = 'button';
+          jumpBtn.onclick = () => focusNodeOnMap(issue.index, true);
+          ul.append(
+            el(
+              'li',
+              '',
+              el('span', 'wed-issue-tag soft', '稀疏提醒'),
+              `${formatClock(issue.t0)}–${formatClock(issue.t1)} [${issue.kind}] ${issue.message}`,
+              jumpBtn
+            )
+          );
+        }
+        alertBox.append(ul);
+      }
+      alertBox.append(el('div', 'wed-row', yesBtn, cancelBtn));
       return;
     }
 
@@ -1881,6 +2059,7 @@ export function mountEditor(options = {}, hostArg = null) {
     if (Array.isArray(state.banner.anomalies) && state.banner.anomalies.length) {
       const ul = el('ul', 'wed-issue-list');
       for (const issue of state.banner.anomalies) {
+        const isHard = isHardBreakAnomaly(issue);
         const jumpBtn = el('button', 'wed-issue-jump', `定位 #${issue.index + 1}`);
         jumpBtn.type = 'button';
         jumpBtn.onclick = () => focusNodeOnMap(issue.index, true);
@@ -1888,6 +2067,7 @@ export function mountEditor(options = {}, hostArg = null) {
           el(
             'li',
             '',
+            el('span', `wed-issue-tag ${isHard ? 'hard' : 'soft'}`, isHard ? '硬断轨' : '软提醒'),
             `${formatClock(issue.t0)}–${formatClock(issue.t1)} (${issue.t0}–${issue.t1}s) [${issue.kind}] ${issue.message}`,
             jumpBtn
           )
@@ -1953,8 +2133,16 @@ export function mountEditor(options = {}, hostArg = null) {
     const routes = getRoutes();
     routeSelect.replaceChildren();
     for (const r of routes) {
-      const anomCount = r.physics_anomalies?.length || 0;
-      const prefix = r.review_status === 'human_verified' ? '✅ ' : (anomCount ? `⚠(${anomCount}) ` : '📝 ');
+      const list = r.physics_anomalies || [];
+      let hardC = 0, softC = 0;
+      for (const item of list) {
+        if (isHardBreakAnomaly(item)) hardC++;
+        else softC++;
+      }
+      let prefix = '📝 ';
+      if (r.review_status === 'human_verified') prefix = '✅ ';
+      else if (hardC > 0) prefix = `⛔(硬${hardC}${softC ? `/软${softC}` : ''}) `;
+      else if (softC > 0) prefix = `⚠(软${softC}) `;
       const opt = new Option(`${prefix}${r.title}`, r.video_id);
       opt.selected = r.video_id === state.videoId;
       routeSelect.add(opt);
@@ -1982,14 +2170,19 @@ export function mountEditor(options = {}, hostArg = null) {
     saveDraftBtn.disabled = state.saving || !state.routeMeta;
     saveVerifyBtn.disabled = state.saving || !state.routeMeta;
 
-    if (state.anomalies.length > 0) {
-      anomalyPill.className = 'wed-pill danger';
-      anomalyPill.textContent = `⚡ ${state.anomalies.length} 处断跳/物理异常`;
+    const hardCount = state.hardBreaks.length;
+    const softCount = state.softWarns.length;
+    if (hardCount > 0 || softCount > 0) {
+      anomalyPill.className = hardCount > 0 ? 'wed-pill danger' : 'wed-pill soft-warn';
+      anomalyPill.textContent = `硬断轨 ${hardCount} / 软提醒 ${softCount}`;
       nextBreakBtn.hidden = false;
-      nextBreakBtn.textContent = `📍 定位到下一个断跳红点 (${state.anomalies.length})`;
+      nextBreakBtn.className = hardCount > 0 ? 'wed-btn sm danger-outline' : 'wed-btn sm warn-outline';
+      nextBreakBtn.textContent = hardCount > 0
+        ? `📍 定位下一个异常（硬 ${hardCount} / 软 ${softCount}）`
+        : `📍 定位下一个软提醒（${softCount}）`;
     } else {
       anomalyPill.className = 'wed-pill ok';
-      anomalyPill.textContent = '✅ 0 断跳 · 物理校验通过';
+      anomalyPill.textContent = '✅ 硬断轨 0 / 软提醒 0';
       nextBreakBtn.hidden = true;
     }
 
@@ -2045,6 +2238,7 @@ export function mountEditor(options = {}, hostArg = null) {
           endIndex: i,
           fraction: f,
           broken: state.brokenSet.has(i),
+          softWarn: state.warnSet.has(i),
           screenPt: [qx, qy],
           worldPt: [aWorld[0] + f * (bWorld[0] - aWorld[0]), aWorld[1] + f * (bWorld[1] - aWorld[1])],
         };
@@ -2130,12 +2324,19 @@ export function mountEditor(options = {}, hostArg = null) {
           ctx.setLineDash([5, 5]);
           ctx.strokeStyle = 'rgba(220, 38, 38, 0.32)';
           ctx.lineWidth = 2.2;
+          ctx.stroke();
         } else {
           ctx.setLineDash([]);
           ctx.strokeStyle = 'rgba(100, 116, 139, 0.34)';
           ctx.lineWidth = 2.4;
+          ctx.stroke();
+          if (state.warnSet.has(i)) {
+            ctx.setLineDash([5, 5]);
+            ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+            ctx.lineWidth = 2.0;
+            ctx.stroke();
+          }
         }
-        ctx.stroke();
       }
       ctx.setLineDash([]);
 
@@ -2148,8 +2349,9 @@ export function mountEditor(options = {}, hostArg = null) {
         ctx.fill();
       }
 
-      // 2. Draw active pass continuous runs + red dashed broken edges
+      // 2. Draw active pass continuous runs + red dashed hard breaks + amber dashed soft warnings
       let currentRun = [];
+      const softWarnEdges = [];
       const flushRun = () => {
         if (currentRun.length < 2) {
           currentRun = [];
@@ -2191,7 +2393,7 @@ export function mountEditor(options = {}, hostArg = null) {
           ctx.stroke();
           ctx.setLineDash([]);
 
-          // Warning pill at midpoint of broken edge
+          // Hard-break badge at midpoint
           const mx = (a[0] + b[0]) * 0.5;
           const my = (a[1] + b[1]) * 0.5;
           ctx.beginPath();
@@ -2209,9 +2411,43 @@ export function mountEditor(options = {}, hostArg = null) {
         } else {
           if (!currentRun.length) currentRun.push(screenPts[i - 1]);
           currentRun.push(screenPts[i]);
+          if (state.warnSet.has(i)) {
+            softWarnEdges.push({ idx: i, a: screenPts[i - 1], b: screenPts[i] });
+          }
         }
       }
       flushRun();
+
+      // Overlay soft warnings on top of the continuous blue run without breaking it.
+      for (const sw of softWarnEdges) {
+        const { a, b } = sw;
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+        ctx.setLineDash([7, 5]);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.lineWidth = 5.4;
+        ctx.stroke();
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 3.0;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        const mx = (a[0] + b[0]) * 0.5;
+        const my = (a[1] + b[1]) * 0.5;
+        ctx.beginPath();
+        ctx.arc(mx, my, 6.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ea580c';
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 9.5px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('!', mx, my + 0.5);
+      }
 
       // 3. Draw segment hover preview (+ insertion ghost or forbidden break badge)
       if (!state.drag && state.hoverNodeIdx == null && state.hoverEdge) {
@@ -2235,19 +2471,19 @@ export function mountEditor(options = {}, hostArg = null) {
           const [gx, gy] = toScreen(snapInfo.xy);
           ctx.beginPath();
           ctx.arc(gx, gy, 6.5, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(16, 185, 129, 0.24)';
+          ctx.fillStyle = edge.softWarn ? 'rgba(245, 158, 11, 0.28)' : 'rgba(16, 185, 129, 0.24)';
           ctx.fill();
           ctx.lineWidth = 2;
-          ctx.strokeStyle = '#059669';
+          ctx.strokeStyle = edge.softWarn ? '#ea580c' : '#059669';
           ctx.stroke();
 
-          ctx.fillStyle = '#065f46';
+          ctx.fillStyle = edge.softWarn ? '#9a3412' : '#065f46';
           ctx.font = '600 11px "Segoe UI", "Microsoft YaHei", sans-serif';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
           const hint = snapInfo.snapped && snapInfo.road?.name && snapInfo.road.name !== '未命名'
             ? `+ 插点 · 🧲 ${snapInfo.road.name}`
-            : '+ 点击插点';
+            : (edge.softWarn ? '+ 点击插点纠偏（软提醒边）' : '+ 点击插点');
           ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
           ctx.lineWidth = 3.2;
           ctx.strokeText(hint, gx + 10, gy - 8);
@@ -2285,7 +2521,8 @@ export function mountEditor(options = {}, hostArg = null) {
         const [sx, sy] = screenPts[i];
         const isSel = i === state.selectedIdx;
         const isHov = i === state.hoverNodeIdx;
-        const isBreakNode = Boolean(pt.break_before || state.brokenSet.has(i));
+        const isBreakNode = Boolean(state.brokenSet.has(i));
+        const isWarnNode = !isBreakNode && state.warnSet.has(i);
         const hasDwell = hasDwellTime(pt) && pt.t_end_sec > pt.t_sec;
 
         if (isSel || isHov) {
@@ -2314,7 +2551,7 @@ export function mountEditor(options = {}, hostArg = null) {
             ctx.lineTo(sx - r, sy);
             ctx.closePath();
           }
-          ctx.fillStyle = isBreakNode ? '#dc2626' : (hasDwell ? '#7c3aed' : '#d97706');
+          ctx.fillStyle = isBreakNode ? '#dc2626' : (isWarnNode ? '#ea580c' : (hasDwell ? '#7c3aed' : '#d97706'));
           ctx.fill();
           ctx.lineWidth = 2.0;
           ctx.strokeStyle = '#ffffff';
@@ -2327,7 +2564,7 @@ export function mountEditor(options = {}, hostArg = null) {
           ctx.fillStyle = '#ffffff';
           ctx.fill();
           ctx.lineWidth = 2.5;
-          ctx.strokeStyle = isBreakNode ? '#dc2626' : (isSel ? '#1d4ed8' : '#0284c7');
+          ctx.strokeStyle = isBreakNode ? '#dc2626' : (isWarnNode ? '#ea580c' : (isSel ? '#1d4ed8' : '#0284c7'));
           ctx.stroke();
         }
 

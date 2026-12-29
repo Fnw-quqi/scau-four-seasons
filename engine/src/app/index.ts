@@ -82,7 +82,8 @@ async function start(){
   })
   // Use the ordinary campus simulation with an isolated practice slot.
   const guest=walkIn(w,demo)
-  if(!guest)enterWorld(w,route)
+  const streetviewActive=isStreetviewEmbedActive(params)
+  if(!guest)enterWorld(w,route,{streetview:streetviewActive})
   const season=params.get('season')
   if(!route.startsWith('here_')&&isSeason(season))w.run({type:'season',value:season})
   status(86,'绘制街景')
@@ -96,7 +97,6 @@ async function start(){
   const fast=guest&&params.get('quality')!=='clear'||params.get('quality')==='fast'
   const view=new View(w,document.querySelector('canvas')!,data,compact,!!fast)
   const streetviewEmbed=isStreetviewEmbedParams(params)
-  const streetviewActive=isStreetviewEmbedActive(params)
   const boot=streetviewBootOptions(streetviewActive)
   const [control]=await Promise.all([
     layer?.connect(w,view,data,courtyard),

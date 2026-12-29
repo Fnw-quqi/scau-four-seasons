@@ -566,7 +566,30 @@ main:not(.inspector-open) #inspector {
 .row:first-child { justify-content: space-between; color: var(--ink); font-size: 12px; font-weight: 600; }
 #timeline button, #timeline select { padding: 5px 9px; }
 #timeline output { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
-#close-route { border: 0; font-size: 19px; background: transparent; }
+#now {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+#open-streetview-route {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+#open-streetview-route:hover:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+#close-route { flex: 0 0 auto; border: 0; font-size: 19px; background: transparent; }
 #timeline input[type="range"] {
   display: block;
   width: 100%;
@@ -1809,10 +1832,11 @@ main.streetview-active #districts { display: none; }
   min-width: 0;
 }
 .sv-walk-btn {
-  flex: none;
+  flex: 0 0 92px;
+  width: 92px;
   height: 32px;
-  min-width: 86px;
-  padding: 0 12px;
+  padding: 0 10px;
+  text-align: center;
   border-radius: 999px;
   background: var(--accent);
   border-color: var(--accent);
@@ -1835,6 +1859,7 @@ main.streetview-active #districts { display: none; }
   flex: 1 1 auto;
   min-width: 120px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 .sv-junctions {
@@ -2022,8 +2047,10 @@ main.streetview-active #districts { display: none; }
   max-width: 48%;
 }
 .sv-dist {
-  flex: none;
-  min-width: 96px;
+  flex: 0 0 112px;
+  width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-align: right;
   font-size: 12px;
   font-weight: 650;
@@ -2299,8 +2326,8 @@ main.streetview-active #districts { display: none; }
   .sv-icon-btn { width: 28px; }
   .sv-road-bar { flex-wrap: wrap; gap: 6px 8px; padding: 6px 9px 7px; }
   .sv-scrub-wrap { order: 1; flex: 1 1 100%; }
-  .sv-walk-btn { order: 2; height: 28px; min-width: 78px; font-size: 12px; }
-  .sv-dist { order: 3; min-width: 0; margin-left: auto; }
+  .sv-walk-btn { order: 2; flex: 0 0 84px; width: 84px; height: 28px; font-size: 12px; }
+  .sv-dist { order: 3; flex: 0 0 96px; width: 96px; margin-left: auto; }
   #sv-modes { order: 4; margin-left: auto; }
   .sv-message { padding: 26px 8px 8px; font-size: 11.5px; }
   #sv-stage .cmp-corner { font-size: 10px; padding: 2px 5px; }
@@ -2319,18 +2346,84 @@ main.streetview-active #districts { display: none; }
 }
 
 #map-view-mode button { gap: 5px; font-weight: 600; }
+#video-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+#video-picker {
+  height: 36px;
+  min-width: 132px;
+  max-width: 240px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--ctrl-bg);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#video-picker option, #video-picker optgroup {
+  background: var(--ctrl-bg);
+  color: var(--text);
+}
+#video-solo {
+  flex: 0 0 auto;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--ink);
+  background: var(--surface-2);
+}
+#video-solo[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+  box-shadow: 0 1px 6px var(--shadow);
+}
+#video-solo[aria-pressed="true"]:hover:not(:disabled) {
+  filter: brightness(1.08);
+  color: var(--paper);
+}
 #editor-toolbar button { height: 36px; padding: 0 10px; white-space: nowrap; border-color: #e7ba83; background: #fff4e4; color: #87521b; font-size: 12px; }
 #editor-toolbar button:hover { color: #6e3f10; background: #ffead0; }
 #video-legend { grid-column: 1 / -1; display: grid; grid-template-columns: 16px auto 16px auto; align-items: center; gap: 4px 8px; border-top: 1px solid var(--line); padding-top: 4px; }
 .line.video-route { border-color: #4a62d5; }
 .line.broken-route { border-top-style: dashed; border-color: #e02424; }
+.line.soft-warn-route { border-top-style: dashed; border-color: #ea580c; }
+.badge.soft-warn { background: #fff7ed; border-color: #fdba74; color: #c2410c; }
+.badge.hard-break { background: #fef2f2; border-color: #fca5a5; color: #b91c1c; }
+:root[data-theme="night"] .line.soft-warn-route { border-color: #f59e0b; }
+:root[data-theme="night"] .badge.soft-warn { background: rgba(154, 52, 18, 0.42); border-color: #ea580c; color: #fdba74; }
+:root[data-theme="night"] .badge.hard-break { background: rgba(153, 27, 27, 0.42); border-color: #dc2626; color: #fca5a5; }
 .editor-route-actions { margin: 6px 0 9px; }
 .editor-route-actions button { width: 100%; min-height: 32px; padding: 5px 9px; border-color: #e7ba83; background: #fff4e4; color: #87521b; text-align: left; font-size: 12px; }
+@media (max-width: 1360px) {
+  header { gap: 8px; padding: 8px 12px; }
+  #video-picker { max-width: 196px; min-width: 120px; }
+  #search-box { flex: 1 1 160px; min-width: 120px; }
+}
+@media (max-width: 1120px) {
+  header { flex-wrap: wrap; gap: 7px 8px; }
+  #video-picker { max-width: 220px; }
+  #search-box { flex: 1 1 180px; }
+}
 @media (max-width: 899px) {
   #map-view-mode { order: 2; }
-  #editor-toolbar { order: 5; }
+  #video-switcher { order: 3; flex: 1 1 180px; max-width: 100%; }
+  #video-picker { flex: 1 1 auto; min-width: 0; max-width: none; height: 33px; font-size: 12px; }
+  #video-solo { height: 33px; padding: 0 9px; font-size: 12px; }
+  #search-box { flex: 1 1 180px; order: 4; }
+  #more-menu { order: 5; }
+  #editor-toolbar { order: 6; }
   #editor-toolbar button { height: 33px; }
-  #search-box { flex-basis: 100%; order: 4; }
 }
 
 #coverage-legend { grid-column: 1 / -1; display: grid; grid-template-columns: 16px auto 16px auto 16px auto; align-items: center; gap: 4px 8px; border-top: 1px solid var(--line); padding-top: 4px; }

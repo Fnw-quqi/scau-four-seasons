@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 import csv
 import functools
 import json
@@ -24,7 +25,7 @@ VALID_CAPTURE_MODES = {"walk", "bike", "fixed_pan", "mixed"}
 VALID_SEGMENT_QUALITIES = {"day_clear", "backlight_shaky", "night"}
 VALID_OVERALL_QUALITIES = VALID_SEGMENT_QUALITIES | {"mixed"}
 VALID_REVIEW_STATUSES = {"unverified", "human_verified"}
-VALID_TRACK_SOURCES = ("ai_draft", "gpx", "human_edit", "migrated_v1")
+VALID_TRACK_SOURCES = ("ai_draft", "gpx", "human_edit", "migrated_v1", "road_snapped")
 VALID_CERTAINTIES = {"observed", "estimated", "unreadable"}
 VALID_BASES = {"video_frame", "map", "visual_estimate", "occluded_or_dark"}
 VALID_PERMANENCES = {"permanent", "temp"}
@@ -53,6 +54,10 @@ CONTEXT_ROAD_BBOX_PAD_M = 80.0
 CONTEXT_ROAD_CONNECT_M = 15.0
 NEARBY_ROAD_PAD_M = 500.0
 TRACK_PAD_M = 800.0
+GRAPH_MERGE_M = 2.5
+GRAPH_CONNECT_M = 18.0
+GRAPH_PORTAL_M = 0.5
+CANDIDATE_SAMPLE_STEP_M = 40.0
 VIDEO_ID_RE = re.compile(r"^vid-[0-9]{6}-[a-z0-9-]{2,40}$")
 CAPTURED_MONTH_RE = re.compile(r"^[0-9]{4}-(?:0[1-9]|1[0-2])(?:-(?:0[1-9]|[12][0-9]|3[01]))?$")
 
@@ -475,8 +480,490 @@ def _near_line(point, line, radius):
     return False
 
 
-def find_nearby_candidates(catalog, xy=None, radius_m=350.0, districts=None) -> dict:
-    """取主责/协同片区与半径候选的并集。未定位楼可按片区命中，结果不含定位点。"""
+def _project_point_on_segment(point, a, b) -> tuple[float, float, float, float]:
+    """返回点到线段 AB 的投影参数 t∈[0,1]、投影点 (qx, qy) 与距离 dist。"""
+    px, py = point
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    length_sq = dx * dx + dy * dy
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length_sq)) if length_sq else 0.0
+    qx, qy = ax + t * dx, ay + t * dy
+    return t, qx, qy, math.hypot(px - qx, py - qy)
+
+
+def _polyline_length(xy) -> float:
+    return sum(math.hypot(bx - ax, by - ay) for (ax, ay), (bx, by) in zip(xy, xy[1:]))
+
+
+def _polyline_point_at(xy, target_dist: float) -> list[float]:
+    if not xy:
+        return [0.0, 0.0]
+    if len(xy) == 1 or target_dist <= 0.0:
+        return [round(float(xy[0][0]), 1), round(float(xy[0][1]), 1)]
+    acc = 0.0
+    for (ax, ay), (bx, by) in zip(xy, xy[1:]):
+        seg = math.hypot(bx - ax, by - ay)
+        if seg > 0.0 and acc + seg >= target_dist:
+            u = (target_dist - acc) / seg
+            return [round(ax + u * (bx - ax), 1), round(ay + u * (by - ay), 1)]
+        acc += seg
+    return [round(float(xy[-1][0]), 1), round(float(xy[-1][1]), 1)]
+
+
+def _sample_polyline_xy(xy, step_m: float = CANDIDATE_SAMPLE_STEP_M) -> list[list[float]]:
+    """按约 step_m 间距稀疏采样折线，保留首尾，坐标四舍五入至 1 位小数。"""
+    if not xy:
+        return []
+    total = _polyline_length(xy)
+    start = [round(float(xy[0][0]), 1), round(float(xy[0][1]), 1)]
+    if len(xy) == 1 or total <= 0.0:
+        return [start]
+    end = [round(float(xy[-1][0]), 1), round(float(xy[-1][1]), 1)]
+    count = max(1, int(round(total / step_m)))
+    samples = [start]
+    for i in range(1, count):
+        samples.append(_polyline_point_at(xy, total * i / count))
+    samples.append(end)
+    return samples
+
+
+def _road_geometry_summary(xy) -> dict:
+    total = _polyline_length(xy)
+    start = [round(float(xy[0][0]), 1), round(float(xy[0][1]), 1)] if xy else [0.0, 0.0]
+    end = [round(float(xy[-1][0]), 1), round(float(xy[-1][1]), 1)] if xy else [0.0, 0.0]
+    return {
+        "length_m": round(total, 1),
+        "start_xy": start,
+        "end_xy": end,
+        "mid_xy": _polyline_point_at(xy, total * 0.5),
+        "sample_xy": _sample_polyline_xy(xy, CANDIDATE_SAMPLE_STEP_M),
+    }
+
+
+def build_road_graph(
+    catalog: dict,
+    *,
+    merge_m: float = GRAPH_MERGE_M,
+    connect_m: float = GRAPH_CONNECT_M,
+) -> dict:
+    """从校内及周边路网构建纯标准库拓扑图（含同层并点、T 字口分割与跨路口虚拟衔接边）。"""
+    roads_by_key: dict[str, dict] = {}
+    for road in list(catalog.get("roads") or []) + list(catalog.get("context_roads_nearby") or []):
+        key = road.get("segment_key")
+        if key and key not in roads_by_key:
+            roads_by_key[key] = road
+
+    ordered_roads: list[tuple[dict, list[tuple[float, float]]]] = []
+    for key in sorted(roads_by_key):
+        road = roads_by_key[key]
+        cleaned: list[tuple[float, float]] = []
+        for point in road.get("xy") or []:
+            pt = (float(point[0]), float(point[1]))
+            if not cleaned or math.hypot(pt[0] - cleaned[-1][0], pt[1] - cleaned[-1][1]) > 1e-6:
+                cleaned.append(pt)
+        if len(cleaned) >= 2:
+            ordered_roads.append((road, cleaned))
+
+    # 1. 同层顶点聚类（端点优先入簇，避免长曲线链式坍缩）
+    raw_nodes: list[dict] = []
+    node_grid: dict[tuple[int, int, int], list[int]] = defaultdict(list)
+
+    def get_or_create_node(x: float, y: float, layer: int, is_endpoint: bool) -> int:
+        gx = int(math.floor(x / merge_m)) if merge_m > 0 else 0
+        gy = int(math.floor(y / merge_m)) if merge_m > 0 else 0
+        best_id = None
+        best_dist = merge_m + 1.0
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for nid in node_grid.get((layer, gx + dx, gy + dy), ()):
+                    nx, ny = raw_nodes[nid]["xy"]
+                    d = math.hypot(x - nx, y - ny)
+                    if d <= merge_m and d < best_dist:
+                        best_dist = d
+                        best_id = nid
+        if best_id is not None:
+            if is_endpoint:
+                raw_nodes[best_id]["is_endpoint"] = True
+            return best_id
+        nid = len(raw_nodes)
+        raw_nodes.append({
+            "xy": (x, y),
+            "layer": layer,
+            "is_endpoint": is_endpoint,
+            "roads": set(),
+        })
+        node_grid[(layer, gx, gy)].append(nid)
+        return nid
+
+    for road, pts in ordered_roads:
+        layer = int(road.get("layer", 0))
+        get_or_create_node(pts[0][0], pts[0][1], layer, True)
+        get_or_create_node(pts[-1][0], pts[-1][1], layer, True)
+
+    road_seqs: list[tuple[dict, list[int]]] = []
+    for road, pts in ordered_roads:
+        sk = road["segment_key"]
+        layer = int(road.get("layer", 0))
+        seq: list[int] = []
+        last_idx = len(pts) - 1
+        for i, (x, y) in enumerate(pts):
+            nid = get_or_create_node(x, y, layer, i == 0 or i == last_idx)
+            raw_nodes[nid]["roads"].add(sk)
+            if not seq or seq[-1] != nid:
+                seq.append(nid)
+        if len(seq) >= 2:
+            road_seqs.append((road, seq))
+
+    # 2. 为 T 字口投影分割与跨路口虚拟衔接边建立分段空间格网
+    seg_cell = max(connect_m, 20.0)
+    seg_grid: dict[tuple[int, int, int], list[tuple[int, int]]] = defaultdict(list)
+    road_node_sets: dict[str, set[int]] = {}
+    for r_idx, (road, seq) in enumerate(road_seqs):
+        sk = road["segment_key"]
+        layer = int(road.get("layer", 0))
+        road_node_sets[sk] = set(seq)
+        for s_idx in range(len(seq) - 1):
+            ax, ay = raw_nodes[seq[s_idx]]["xy"]
+            bx, by = raw_nodes[seq[s_idx + 1]]["xy"]
+            x0 = int(math.floor(min(ax, bx) / seg_cell))
+            x1 = int(math.floor(max(ax, bx) / seg_cell))
+            y0 = int(math.floor(min(ay, by) / seg_cell))
+            y1 = int(math.floor(max(ay, by) / seg_cell))
+            for gx in range(x0, x1 + 1):
+                for gy in range(y0, y1 + 1):
+                    seg_grid[(layer, gx, gy)].append((r_idx, s_idx))
+
+    splits: dict[tuple[int, int], list[tuple[float, float, float, int]]] = defaultdict(list)
+    connector_pairs: set[tuple[int, int]] = set()
+    for r_idx, (road, seq) in enumerate(road_seqs):
+        layer = int(road.get("layer", 0))
+        hw = road.get("highway") or ""
+        is_excl = hw in EXCLUDED_CONTEXT_HIGHWAYS
+        for u in (seq[0], seq[-1]):
+            px, py = raw_nodes[u]["xy"]
+            gx = int(math.floor(px / seg_cell))
+            gy = int(math.floor(py / seg_cell))
+            seen_segs: set[tuple[int, int]] = set()
+            best_by_road: dict[int, tuple[float, int, float, float, float, int, int]] = {}
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for tr_idx, ts_idx in seg_grid.get((layer, gx + dx, gy + dy), ()):
+                        if tr_idx == r_idx or (tr_idx, ts_idx) in seen_segs:
+                            continue
+                        seen_segs.add((tr_idx, ts_idx))
+                        troad, tseq = road_seqs[tr_idx]
+                        if u in road_node_sets[troad["segment_key"]]:
+                            continue
+                        thw = troad.get("highway") or ""
+                        if (thw in EXCLUDED_CONTEXT_HIGHWAYS) != is_excl:
+                            continue
+                        su, sv = tseq[ts_idx], tseq[ts_idx + 1]
+                        t, qx, qy, dist = _project_point_on_segment(
+                            (px, py), raw_nodes[su]["xy"], raw_nodes[sv]["xy"]
+                        )
+                        if dist <= connect_m:
+                            prev = best_by_road.get(tr_idx)
+                            if prev is None or dist < prev[0]:
+                                best_by_road[tr_idx] = (dist, ts_idx, t, qx, qy, su, sv)
+            for tr_idx, (dist, ts_idx, t, qx, qy, su, sv) in best_by_road.items():
+                su_xy = raw_nodes[su]["xy"]
+                sv_xy = raw_nodes[sv]["xy"]
+                if math.hypot(qx - su_xy[0], qy - su_xy[1]) <= merge_m:
+                    if u != su:
+                        connector_pairs.add((min(u, su), max(u, su)))
+                elif math.hypot(qx - sv_xy[0], qy - sv_xy[1]) <= merge_m:
+                    if u != sv:
+                        connector_pairs.add((min(u, sv), max(u, sv)))
+                else:
+                    splits[(tr_idx, ts_idx)].append((t, qx, qy, u))
+
+    # 3. 应用 T 字口分割并生成真实道路边
+    raw_edges: list[dict] = []
+    real_edge_pairs: set[tuple[int, int]] = set()
+    final_road_nodes: dict[str, list[int]] = {}
+    real_degree: dict[int, int] = defaultdict(int)
+    connector_touch: set[int] = set()
+
+    def add_real_edge(u: int, v: int, road: dict) -> None:
+        if u == v:
+            return
+        ux, uy = raw_nodes[u]["xy"]
+        vx, vy = raw_nodes[v]["xy"]
+        length = math.hypot(vx - ux, vy - uy)
+        if length <= 1e-6:
+            return
+        sk = road["segment_key"]
+        raw_nodes[u]["roads"].add(sk)
+        raw_nodes[v]["roads"].add(sk)
+        raw_edges.append({
+            "u": u,
+            "v": v,
+            "length_m": length,
+            "weight": length,
+            "segment_key": sk,
+            "osm_id": road.get("osm_id"),
+            "road_name": road.get("name") or "",
+            "highway": road.get("highway") or "",
+            "layer": int(road.get("layer", 0)),
+            "is_connector": False,
+            "is_portal": False,
+        })
+        real_edge_pairs.add((min(u, v), max(u, v)))
+        real_degree[u] += 1
+        real_degree[v] += 1
+
+    for r_idx, (road, seq) in enumerate(road_seqs):
+        sk = road["segment_key"]
+        layer = int(road.get("layer", 0))
+        expanded: list[int] = [seq[0]]
+        for s_idx in range(len(seq) - 1):
+            su, sv = seq[s_idx], seq[s_idx + 1]
+            req_list = splits.get((r_idx, s_idx))
+            if not req_list:
+                add_real_edge(su, sv, road)
+                if expanded[-1] != sv:
+                    expanded.append(sv)
+                continue
+            req_list.sort(key=lambda item: (item[0], item[3]))
+            prev_n = su
+            for _, qx, qy, src_u in req_list:
+                prev_xy = raw_nodes[prev_n]["xy"]
+                sv_xy = raw_nodes[sv]["xy"]
+                if math.hypot(qx - prev_xy[0], qy - prev_xy[1]) <= merge_m:
+                    target_n = prev_n
+                elif math.hypot(qx - sv_xy[0], qy - sv_xy[1]) <= merge_m:
+                    target_n = sv
+                else:
+                    target_n = get_or_create_node(qx, qy, layer, False)
+                    raw_nodes[target_n]["roads"].add(sk)
+                    if target_n != prev_n and target_n != sv:
+                        add_real_edge(prev_n, target_n, road)
+                        if expanded[-1] != target_n:
+                            expanded.append(target_n)
+                        prev_n = target_n
+                if src_u != target_n:
+                    connector_pairs.add((min(src_u, target_n), max(src_u, target_n)))
+            add_real_edge(prev_n, sv, road)
+            if expanded[-1] != sv:
+                expanded.append(sv)
+        final_road_nodes[sk] = expanded
+
+    # 4. 添加跨层桥头/隧洞口精确衔接边（仅限至少一端为道路端点且距离 <= 0.5 m）
+    portal_grid: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for nid, item in enumerate(raw_nodes):
+        gx = int(math.floor(item["xy"][0] / 1.0))
+        gy = int(math.floor(item["xy"][1] / 1.0))
+        portal_grid[(gx, gy)].append(nid)
+    portal_pairs: set[tuple[int, int]] = set()
+    for nid, item in enumerate(raw_nodes):
+        if not item["is_endpoint"]:
+            continue
+        px, py = item["xy"]
+        layer = item["layer"]
+        gx, gy = int(math.floor(px / 1.0)), int(math.floor(py / 1.0))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for other in portal_grid.get((gx + dx, gy + dy), ()):
+                    if other == nid or raw_nodes[other]["layer"] == layer:
+                        continue
+                    ox, oy = raw_nodes[other]["xy"]
+                    d = math.hypot(px - ox, py - oy)
+                    if d <= GRAPH_PORTAL_M:
+                        pair = (min(nid, other), max(nid, other))
+                        if pair not in portal_pairs:
+                            portal_pairs.add(pair)
+                            raw_edges.append({
+                                "u": pair[0],
+                                "v": pair[1],
+                                "length_m": d,
+                                "weight": max(d, 0.05),
+                                "segment_key": None,
+                                "osm_id": None,
+                                "road_name": "",
+                                "highway": "",
+                                "layer": min(layer, raw_nodes[other]["layer"]),
+                                "is_connector": False,
+                                "is_portal": True,
+                            })
+
+    # 5. 添加虚拟路口衔接边（is_connector=True，权重 dist * 1.4 + 2.0）
+    for u, v in sorted(connector_pairs):
+        if u == v or (u, v) in real_edge_pairs or (u, v) in portal_pairs:
+            continue
+        ux, uy = raw_nodes[u]["xy"]
+        vx, vy = raw_nodes[v]["xy"]
+        dist = math.hypot(vx - ux, vy - uy)
+        if dist > connect_m + merge_m:
+            continue
+        raw_edges.append({
+            "u": u,
+            "v": v,
+            "length_m": dist,
+            "weight": dist * 1.4 + 2.0,
+            "segment_key": None,
+            "osm_id": None,
+            "road_name": "",
+            "highway": "",
+            "layer": raw_nodes[u]["layer"],
+            "is_connector": True,
+            "is_portal": False,
+        })
+        connector_touch.add(u)
+        connector_touch.add(v)
+
+    # 6. 分配稳定规范节点编号（真实路口/端点 N001..，折线中间点 V0001..）
+    total_degree: dict[int, int] = defaultdict(int)
+    for edge in raw_edges:
+        if not edge["is_portal"]:
+            total_degree[edge["u"]] += 1
+            total_degree[edge["v"]] += 1
+
+    intersection_indices: list[int] = []
+    vertex_indices: list[int] = []
+    for nid, item in enumerate(raw_nodes):
+        if not item["roads"]:
+            continue
+        is_inter = (
+            item["is_endpoint"]
+            or len(item["roads"]) >= 2
+            or real_degree[nid] >= 3
+            or nid in connector_touch
+        )
+        if is_inter:
+            intersection_indices.append(nid)
+        else:
+            vertex_indices.append(nid)
+
+    def _node_sort_key(nid: int):
+        item = raw_nodes[nid]
+        first_road = min(item["roads"]) if item["roads"] else ""
+        return (round(item["xy"][0], 1), round(item["xy"][1], 1), item["layer"], first_road)
+
+    intersection_indices.sort(key=_node_sort_key)
+    vertex_indices.sort(key=_node_sort_key)
+
+    id_map: dict[int, str] = {}
+    for idx, nid in enumerate(intersection_indices, 1):
+        id_map[nid] = f"N{idx:03d}"
+    for idx, nid in enumerate(vertex_indices, 1):
+        id_map[nid] = f"V{idx:04d}"
+
+    nodes: dict[str, dict] = {}
+    intersections: list[dict] = []
+    intersections_by_id: dict[str, dict] = {}
+
+    for nid, node_id in id_map.items():
+        item = raw_nodes[nid]
+        road_keys = sorted(item["roads"])
+        road_entries = [
+            {
+                "segment_key": sk,
+                "road_name": (roads_by_key[sk].get("name") or "") if sk in roads_by_key else "",
+            }
+            for sk in road_keys
+        ]
+        deg = total_degree[nid]
+        x, y = item["xy"]
+        node_rec = {
+            "node_id": node_id,
+            "xy": [x, y],
+            "layer": item["layer"],
+            "degree": deg,
+            "is_endpoint": item["is_endpoint"],
+            "roads": road_keys,
+            "road_names": sorted({
+                entry["road_name"] for entry in road_entries
+                if entry["road_name"] and entry["road_name"] != "未命名"
+            }),
+        }
+        nodes[node_id] = node_rec
+        if node_id.startswith("N"):
+            inter_rec = {
+                "node_id": node_id,
+                "xy": [round(x, 1), round(y, 1)],
+                "layer": item["layer"],
+                "degree": deg,
+                "is_endpoint": item["is_endpoint"],
+                "roads": road_entries,
+            }
+            intersections.append(inter_rec)
+            intersections_by_id[node_id] = inter_rec
+
+    adj: dict[str, list[dict]] = {node_id: [] for node_id in nodes}
+    edges: list[dict] = []
+    for edge in raw_edges:
+        u_id = id_map.get(edge["u"])
+        v_id = id_map.get(edge["v"])
+        if u_id is None or v_id is None or u_id == v_id:
+            continue
+        u_xy = nodes[u_id]["xy"]
+        v_xy = nodes[v_id]["xy"]
+        rec = {
+            "u": u_id,
+            "v": v_id,
+            "length_m": edge["length_m"],
+            "weight": edge["weight"],
+            "segment_key": edge["segment_key"],
+            "osm_id": edge["osm_id"],
+            "road_name": edge["road_name"],
+            "highway": edge["highway"],
+            "layer": edge["layer"],
+            "is_connector": edge["is_connector"],
+            "is_portal": edge["is_portal"],
+            "xy": [list(u_xy), list(v_xy)],
+        }
+        edges.append(rec)
+        adj[u_id].append({
+            "to": v_id,
+            "length_m": edge["length_m"],
+            "weight": edge["weight"],
+            "segment_key": edge["segment_key"],
+            "osm_id": edge["osm_id"],
+            "road_name": edge["road_name"],
+            "highway": edge["highway"],
+            "layer": edge["layer"],
+            "is_connector": edge["is_connector"],
+            "is_portal": edge["is_portal"],
+            "xy": [list(u_xy), list(v_xy)],
+        })
+        adj[v_id].append({
+            "to": u_id,
+            "length_m": edge["length_m"],
+            "weight": edge["weight"],
+            "segment_key": edge["segment_key"],
+            "osm_id": edge["osm_id"],
+            "road_name": edge["road_name"],
+            "highway": edge["highway"],
+            "layer": edge["layer"],
+            "is_connector": edge["is_connector"],
+            "is_portal": edge["is_portal"],
+            "xy": [list(v_xy), list(u_xy)],
+        })
+
+    road_nodes = {
+        sk: [id_map[nid] for nid in seq if nid in id_map]
+        for sk, seq in final_road_nodes.items()
+    }
+    return {
+        "nodes": nodes,
+        "adj": adj,
+        "edges": edges,
+        "roads_by_key": roads_by_key,
+        "road_nodes": road_nodes,
+        "intersections": intersections,
+        "intersections_by_id": intersections_by_id,
+    }
+
+
+def find_nearby_candidates(
+    catalog,
+    xy=None,
+    radius_m=350.0,
+    districts=None,
+    include_geometry: bool = False,
+) -> dict:
+    """取主责/协同片区与半径候选的并集。未定位楼可按片区命中，结果不含原始经纬度。"""
     selected = {districts} if isinstance(districts, str) else set(districts or ())
     if not selected <= VALID_DISTRICTS:
         raise ValueError(f"未知片区 {sorted(selected - VALID_DISTRICTS)}")
@@ -484,13 +971,24 @@ def find_nearby_candidates(catalog, xy=None, radius_m=350.0, districts=None) -> 
         raise ValueError("搜索半径必须为非负有限数")
     all_items = not selected and xy is None
     roads, buildings = [], []
+    selected_road_keys: set[str] = set()
     for road in catalog["roads"]:
         if (all_items or road["district_id"] in selected or selected.intersection(road["co_districts"])
                 or (xy is not None and _near_line(xy, road["xy"], radius_m))):
-            roads.append({
+            item = {
                 "osm_id": road["osm_id"], "part": road["part"], "segment_key": road["segment_key"],
                 "road_name": road["name"], "district_id": road["district_id"],
-            })
+            }
+            if include_geometry:
+                item.update(_road_geometry_summary(road["xy"]))
+            roads.append(item)
+            selected_road_keys.add(road["segment_key"])
+    poly_centers = {}
+    if include_geometry:
+        for poly in catalog.get("buildings_geo", []):
+            center = poly.get("center")
+            if center and len(center) == 2:
+                poly_centers[poly["poly_id"]] = [round(float(center[0]), 1), round(float(center[1]), 1)]
     nearby = set()
     if xy is not None:
         for poly in catalog["buildings_geo"]:
@@ -499,9 +997,14 @@ def find_nearby_candidates(catalog, xy=None, radius_m=350.0, districts=None) -> 
                 nearby.update(poly["building_ids"])
     for bid, building in catalog["buildings_index"].items():
         if all_items or building["district_id"] in selected or bid in nearby:
-            buildings.append({
+            item = {
                 "building_id": bid, "name": building["name"], "district_id": building["district_id"],
-            })
+            }
+            if include_geometry:
+                pid = building.get("poly_id")
+                if pid is not None and pid in poly_centers:
+                    item["center_xy"] = poly_centers[pid]
+            buildings.append(item)
     # 片区候选按各自的包围盒外扩，单点定位独立加取附近 500 m 道路。
     boxes = []
     for district in sorted(selected):
@@ -510,10 +1013,22 @@ def find_nearby_candidates(catalog, xy=None, radius_m=350.0, districts=None) -> 
         if points:
             xs, ys = zip(*points)
             boxes.append((min(xs), min(ys), max(xs), max(ys)))
-    context = [
-        {k: v for k, v in road.items() if k != "xy"}
-        for road in catalog.get("context_roads_nearby", [])
-        if all_items or (xy is not None and _near_line(xy, road["xy"], NEARBY_ROAD_PAD_M))
-        or any(line_in_buffer(road["xy"], box, NEARBY_ROAD_PAD_M) for box in boxes)
-    ]
-    return {"roads": roads, "buildings": buildings, "context_roads": context}
+    context = []
+    for road in catalog.get("context_roads_nearby", []):
+        if (all_items or (xy is not None and _near_line(xy, road["xy"], NEARBY_ROAD_PAD_M))
+                or any(line_in_buffer(road["xy"], box, NEARBY_ROAD_PAD_M) for box in boxes)):
+            item = {k: v for k, v in road.items() if k != "xy"}
+            if include_geometry:
+                item.update(_road_geometry_summary(road["xy"]))
+            context.append(item)
+            selected_road_keys.add(road["segment_key"])
+    result = {"roads": roads, "buildings": buildings, "context_roads": context}
+    if include_geometry:
+        graph = build_road_graph(catalog)
+        intersections = [
+            inter for inter in graph["intersections"]
+            if any(r["segment_key"] in selected_road_keys for r in inter["roads"])
+            and (inter["degree"] >= 2 or inter["is_endpoint"])
+        ]
+        result["intersections"] = intersections
+    return result

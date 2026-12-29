@@ -239,14 +239,23 @@ def _normalize_route(route: dict) -> dict:
 MAX_LATERAL_M = 4.0
 AMBIGUITY_M = 1.5
 MIN_HEADING_COS = math.cos(math.radians(30))
+MAX_STITCH_GAP_M = 18.0
 GRID_M = 64
 EPS = 1e-9
 
 
 def _track_passes(track: list[dict], anomalies: list[dict]) -> list[dict]:
-    # index 为断边终点。越界点前后都不参与投影，防止穿越校园的假覆盖。
-    breaks = {a["index"] for a in anomalies}
-    breaks.update(a["index"] + 1 for a in anomalies if a["kind"] == "OUT_OF_BOUNDS")
+    # index 为断边终点。仅硬断轨（OUT_OF_BOUNDS、合法 dt>0 的 EXPLICIT_BREAK）切分 pass；
+    # soft_warn（OVERSPEED/TELEPORT_JUMP/SPARSE_GAP/SAME_TIME_JUMP/FALSE_EXPLICIT_BREAK）不断轨。
+    hard_anomalies = [
+        a for a in anomalies
+        if a.get("severity") == "hard_break"
+        or ("severity" not in a and a.get("kind") in ("OUT_OF_BOUNDS", "EXPLICIT_BREAK"))
+    ]
+    breaks = {a["index"] for a in hard_anomalies}
+    breaks.update(
+        a["index"] + 1 for a in hard_anomalies if a.get("kind") == "OUT_OF_BOUNDS"
+    )
     passes = []
     start, length, heading = 0, 0.0, None
 
@@ -260,7 +269,9 @@ def _track_passes(track: list[dict], anomalies: list[dict]) -> list[dict]:
             })
 
     for i, (a, b) in enumerate(itertools.pairwise(track), 1):
-        if i in breaks or b.get("break_before"):
+        t0 = a.get("t_end_sec", a["t_sec"])
+        dt = b["t_sec"] - t0
+        if i in breaks or (b.get("break_before") is True and dt > 0):
             finish(i - 1)
             start, length, heading = i, 0.0, None
             continue
@@ -268,6 +279,9 @@ def _track_passes(track: list[dict], anomalies: list[dict]) -> list[dict]:
         dist = math.hypot(dx, dy)
         if dist < EPS:
             continue  # 原地停留仍沿用进站航向，离站时可识别折返。
+        if dt <= 0:
+            length += dist
+            continue
         if heading and (dx * heading[0] + dy * heading[1]) < -0.5 * dist - EPS:
             finish(i - 1)
             start, length = i - 1, 0.0
@@ -451,6 +465,92 @@ def _add_match(refs, ref):
     refs.append(ref)
 
 
+def _detoured_to_other_road(grouped, key, t_lo, t_hi, index) -> bool:
+    if t_hi <= t_lo + EPS:
+        return False
+    for other_key, other_refs in grouped.items():
+        if other_key == key:
+            continue
+        other_len = index.lengths[other_key]
+        for ref in other_refs:
+            ov_lo = max(t_lo, ref["t_start"])
+            ov_hi = min(t_hi, ref["t_end"])
+            if ov_hi <= ov_lo + EPS:
+                continue
+            ref_dt = ref["t_end"] - ref["t_start"]
+            frac = (ov_hi - ov_lo) / ref_dt if ref_dt > EPS else 1.0
+            if (ref["u1"] - ref["u0"]) * other_len * frac > 2.0:
+                return True
+    return False
+
+
+def _trip_gap_travel(track, trip, t_lo, t_hi, route, segments, fallback) -> tuple[float, bool]:
+    path_m = 0.0
+    for i in range(trip["start_idx"], trip["end_idx"]):
+        a, b = track[i], track[i + 1]
+        t0 = a.get("t_end_sec", a["t_sec"])
+        t1 = b["t_sec"]
+        if t1 < t_lo - EPS or t0 > t_hi + EPS:
+            continue
+        dist = math.dist(a["xy"], b["xy"])
+        dt = t1 - t0
+        if dt <= EPS:
+            if t_lo - EPS <= t0 <= t_hi + EPS:
+                path_m += dist
+            continue
+        ov_lo = max(t_lo, t0)
+        ov_hi = min(t_hi, t1)
+        if ov_hi <= ov_lo + EPS:
+            continue
+        path_m += dist * ((ov_hi - ov_lo) / dt)
+        mid_t = (ov_lo + ov_hi) / 2
+        seg = next((s for s in reversed(segments)
+                    if s["t_start"] <= mid_t <= s["t_end"]), fallback)
+        if _indoor(route, seg, a):
+            return path_m, True
+    return path_m, False
+
+
+def _stitch_trip_road_refs(grouped, key, refs, length, track, trip, route, segments, fallback, index):
+    """缝合同趟同路 <= 18 m 且无偏离它路/绕行的极短路口或弯道过渡缝隙。"""
+    if len(refs) < 2:
+        return [dict(ref) for ref in refs]
+    stitched = [dict(refs[0])]
+    for raw_curr in refs[1:]:
+        curr = dict(raw_curr)
+        prev = stitched[-1]
+        if prev["direction"] == curr["direction"] and curr["t_start"] >= prev["t_end"] - EPS:
+            forward = prev["direction"] == "forward"
+            gap_u = (curr["u0"] - prev["u1"]) if forward else (prev["u0"] - curr["u1"])
+            gap_m = gap_u * length
+            if 0 < gap_m <= MAX_STITCH_GAP_M + EPS:
+                if not _detoured_to_other_road(grouped, key, prev["t_end"], curr["t_start"], index):
+                    path_m, has_indoor = _trip_gap_travel(
+                        track, trip, prev["t_end"], curr["t_start"], route, segments, fallback
+                    )
+                    if not has_indoor and path_m <= max(gap_m * 1.8, gap_m + 12.0) + EPS:
+                        if all(prev[k] == curr[k] for k in
+                               ("seg_idx", "rating", "quality", "time_of_day", "review_status")):
+                            prev["t_end"] = curr["t_end"]
+                            prev["u1" if forward else "u0"] = curr["u1" if forward else "u0"]
+                            continue
+                        u_mid = (
+                            (prev["u1"] + curr["u0"]) / 2
+                            if forward else (curr["u1"] + prev["u0"]) / 2
+                        )
+                        t_mid = (prev["t_end"] + curr["t_start"]) / 2
+                        prev["t_end"] = t_mid
+                        curr["t_start"] = t_mid
+                        if forward:
+                            prev["u1"] = u_mid
+                            curr["u0"] = u_mid
+                        else:
+                            prev["u0"] = u_mid
+                            curr["u1"] = u_mid
+        stitched.append(curr)
+    return stitched
+
+
 def match_track_to_roads(route: dict, roads, anomalies: list[dict]) -> dict:
     """逐趟投影。返回 passes、matched_roads（每个连续区间一项）和 ambiguous_matches。"""
     track = common.extract_route_track(route)
@@ -515,7 +615,10 @@ def match_track_to_roads(route: dict, roads, anomalies: list[dict]) -> dict:
             length = index.lengths[key]
             if _union_length(refs, length) + EPS < min(12.0, length * 0.70):
                 continue
-            for ref in refs:
+            stitched_refs = _stitch_trip_road_refs(
+                grouped, key, refs, length, track, trip, route, segments, fallback, index
+            )
+            for ref in stitched_refs:
                 ref["length_m"] = round((ref["u1"] - ref["u0"]) * length, 3)
                 for field in ("u0", "u1", "t_start", "t_end"):
                     ref[field] = round(ref[field], 7)
@@ -699,9 +802,12 @@ def build_routes_bundle(routes: list[dict], catalog: dict) -> dict:
                 directions[interval["directions"]] += distance
     union = sum(directions.values())
     both = directions["both"]
+    all_anomalies = [a for r in normalized_routes for a in r["physics_anomalies"]]
     stats = {
         "route_count": len(routes),
-        "physics_anomalies": sum(len(r["physics_anomalies"]) for r in normalized_routes),
+        "physics_anomalies": len(all_anomalies),
+        "hard_breaks": sum(1 for a in all_anomalies if a.get("severity") == "hard_break"),
+        "soft_warnings": sum(1 for a in all_anomalies if a.get("severity") == "soft_warn"),
         "ambiguous_matches": sum(len(r["ambiguous_matches"]) for r in normalized_routes),
         "roads_total": roads_total,
         "roads_total_m": roads_total_m,

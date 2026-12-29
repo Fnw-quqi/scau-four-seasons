@@ -567,6 +567,396 @@ function drawLane(ctx, lane, z, theme, colors) {
   drawArrows(ctx, lane.arrows, z, lane.width);
 }
 
+const VIDEO_MAX_LANES = 5;
+const VIDEO_GRID_M = 14;
+const VIDEO_SAMPLE_STEP_M = 7;
+
+function pointDepartTime(point) {
+  if (!point) return 0;
+  return typeof point.t_end_sec === 'number' && Number.isFinite(point.t_end_sec)
+    ? point.t_end_sec
+    : Number(point.t_sec) || 0;
+}
+
+function anomalySeverity(item) {
+  if (item?.severity === 'hard_break' || item?.severity === 'soft_warn') return item.severity;
+  if (item?.kind === 'OUT_OF_BOUNDS') return 'hard_break';
+  if (item?.kind === 'EXPLICIT_BREAK') {
+    const dt = Number(item.dt_sec);
+    return (!Number.isFinite(dt) || dt > 1e-9) ? 'hard_break' : 'soft_warn';
+  }
+  return 'soft_warn';
+}
+
+function softWarnLabel(kind) {
+  switch (kind) {
+    case 'SPARSE_GAP': return '稀疏采样提醒';
+    case 'OVERSPEED': return '超速提醒';
+    case 'TELEPORT_JUMP': return '大跨度速度提醒';
+    case 'SAME_TIME_JUMP': return '同秒异位提醒';
+    case 'FALSE_EXPLICIT_BREAK': return '同秒误标断轨提醒';
+    default: return '速度/稀疏提醒';
+  }
+}
+
+function isValidXy(xy) {
+  return Array.isArray(xy) && xy.length === 2 && Number.isFinite(xy[0]) && Number.isFinite(xy[1]);
+}
+
+function closestEdge([x, y], line) {
+  let best = Infinity, edgeIdx = 0;
+  for (let i = 1; i < line.length; i++) {
+    const [a, b] = line[i - 1], dx = line[i][0] - a, dy = line[i][1] - b;
+    const f = clamp(((x - a) * dx + (y - b) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+    const d = Math.hypot(x - a - f * dx, y - b - f * dy);
+    if (d < best) { best = d; edgeIdx = i - 1; }
+  }
+  return { distance: best, edgeIdx };
+}
+
+function segmentAt(route, tSec) {
+  const segs = route?.segments;
+  if (!segs?.length) return null;
+  for (let i = segs.length - 1; i >= 0; i--) {
+    const s = segs[i];
+    if (tSec >= s.t_start - 1e-6 && tSec <= s.t_end + 1e-6) return s;
+  }
+  let nearest = segs[0], best = Infinity;
+  for (const s of segs) {
+    const d = tSec < s.t_start ? s.t_start - tSec : Math.max(0, tSec - s.t_end);
+    if (d < best) { best = d; nearest = s; }
+  }
+  return nearest;
+}
+
+function edgeMetaAt(route, a, b) {
+  const tA = Number(a?.t_sec) || 0;
+  const tB = Number(b?.t_sec);
+  const midT = Number.isFinite(tB) ? 0.5 * (tA + tB) : tA;
+  const seg = segmentAt(route, midT);
+  const tod = seg ? segTimeOfDay(seg) : (routeTimeOfDay(route) === 'night' ? 'night' : 'day');
+  const rating = anchorRating(a, seg || { quality: route?.overall_quality });
+  return { tod, rating };
+}
+
+function dominantRating(edgeRatings, rawXy) {
+  const weights = new Map();
+  for (let i = 0; i < edgeRatings.length; i++) {
+    const r = edgeRatings[i];
+    const len = Math.hypot(rawXy[i + 1][0] - rawXy[i][0], rawXy[i + 1][1] - rawXy[i][1]);
+    weights.set(r, (weights.get(r) || 0) + Math.max(len, 0.1));
+  }
+  let best = edgeRatings[0] || 'fair', bestWeight = -1;
+  for (const [rating, weight] of weights) {
+    if (weight > bestWeight || (weight === bestWeight && RATING_RANK[rating] < RATING_RANK[best])) {
+      best = rating;
+      bestWeight = weight;
+    }
+  }
+  return best;
+}
+
+function buildVideoLayout(videoRecords, timeMode) {
+  const trips = [];
+  const breaks = [];
+  const records = [...videoRecords.values()].sort((a, b) =>
+    a.route.video_id < b.route.video_id ? -1 : a.route.video_id > b.route.video_id ? 1 : 0
+  );
+
+  for (const record of records) {
+    const { route, points, broken, warnings, runs } = record;
+    if (!routeMatchesTime(route, timeMode)) continue;
+    if (!points.length) continue;
+
+    let rawRanges = route.passes?.length
+      ? route.passes.map(p => ({
+          passIdx: p.pass_idx ?? 0,
+          startIdx: clamp(p.start_idx ?? 0, 0, points.length - 1),
+          endIdx: clamp(p.end_idx ?? (points.length - 1), 0, points.length - 1),
+        }))
+      : runs
+          .filter(run => run.length >= 2)
+          .map((run, idx) => ({
+            passIdx: idx,
+            startIdx: run[0].index,
+            endIdx: run[run.length - 1].index,
+          }));
+
+    // Backwards compatibility with legacy bundles whose passes were split on soft_warn edges:
+    // stitch adjacent ranges separated only by non-hard-break indices while preserving U-turns.
+    if (route.passes?.length && rawRanges.length) {
+      const hasHardBreakBetween = (fromIdx, toIdx) => {
+        for (let k = fromIdx + 1; k <= toIdx; k++) {
+          if (broken.has(k)) return true;
+        }
+        return false;
+      };
+      const mergedRanges = [];
+      for (const range of rawRanges) {
+        const prev = mergedRanges.at(-1);
+        if (prev && range.startIdx > prev.endIdx && !hasHardBreakBetween(prev.endIdx, range.startIdx)) {
+          prev.endIdx = Math.max(prev.endIdx, range.endIdx);
+        } else {
+          mergedRanges.push({ ...range });
+        }
+      }
+      if (mergedRanges[0].startIdx > 0 && !hasHardBreakBetween(0, mergedRanges[0].startIdx)) {
+        mergedRanges[0].startIdx = 0;
+      }
+      const lastRange = mergedRanges.at(-1);
+      if (lastRange.endIdx < points.length - 1 && !hasHardBreakBetween(lastRange.endIdx, points.length - 1)) {
+        lastRange.endIdx = points.length - 1;
+      }
+      rawRanges = mergedRanges.map((r, idx) => ({ ...r, passIdx: idx }));
+    }
+
+    const passCount = Math.max(1, rawRanges.length);
+    const hardBreakCount = record.breaks.length;
+    const softWarnCount = warnings.size;
+    const anomalyCount = hardBreakCount + softWarnCount;
+    const routeTrips = [];
+
+    for (const range of rawRanges) {
+      let curPts = [];
+      let curPointIndices = [];
+      let curRatings = [];
+      let curTods = [];
+      let curWarningEdges = [];
+      let curWarningByEdge = new Map();
+      let subIdx = 0;
+
+      const flush = () => {
+        if (curPts.length >= 2) {
+          const rawXy = curPts.map(pt => pt.xy);
+          const totalLen = polylineArcs(rawXy).totalLen;
+          const moving = route.capture_mode !== 'fixed_pan' && rawXy.length >= 2 && totalLen >= 1.5;
+          const hasDay = curTods.includes('day');
+          const hasNight = curTods.includes('night');
+          const trip = {
+            id: `${route.video_id}#${range.passIdx}:${subIdx++}`,
+            record,
+            route,
+            passIdx: range.passIdx,
+            passCount,
+            points: curPts,
+            pointIndices: curPointIndices,
+            startPointIdx: curPointIndices[0],
+            endPointIdx: curPointIndices.at(-1),
+            rawXy,
+            edgeRatings: curRatings,
+            edgeTods: curTods,
+            warningEdges: curWarningEdges,
+            warningByEdge: curWarningByEdge,
+            miters: rightMiters(rawXy),
+            totalLen,
+            moving,
+            tStart: Number(curPts[0].t_sec) || 0,
+            tEnd: Number(curPts.at(-1).t_end_sec ?? curPts.at(-1).t_sec) || 0,
+            rating: dominantRating(curRatings, rawXy),
+            timeOfDay: hasDay && hasNight ? 'mixed' : hasNight ? 'night' : 'day',
+            hardBreakCount,
+            softWarnCount,
+            anomalyCount,
+            slot: 0,
+          };
+          trips.push(trip);
+          routeTrips.push(trip);
+        }
+        curPts = [];
+        curPointIndices = [];
+        curRatings = [];
+        curTods = [];
+        curWarningEdges = [];
+        curWarningByEdge = new Map();
+      };
+
+      for (let i = range.startIdx + 1; i <= range.endIdx; i++) {
+        const a = points[i - 1], b = points[i];
+        if (broken.has(i) || !isValidXy(a?.xy) || !isValidXy(b?.xy)) {
+          flush();
+          continue;
+        }
+        const { tod, rating } = edgeMetaAt(route, a, b);
+        if (timeMode !== 'all' && tod !== timeMode) {
+          flush();
+          continue;
+        }
+        if (!curPts.length) {
+          curPts.push(a);
+          curPointIndices.push(i - 1);
+        }
+        const edgeIdx = curRatings.length;
+        curPts.push(b);
+        curPointIndices.push(i);
+        curRatings.push(rating);
+        curTods.push(tod);
+        const warn = warnings.get(i);
+        if (warn) {
+          curWarningEdges.push({ edgeIdx, pointIdx: i, anomaly: warn });
+          curWarningByEdge.set(edgeIdx, warn);
+        }
+      }
+      flush();
+    }
+
+    for (const brk of record.breaks) {
+      if (!isValidXy(brk.a?.xy) || !isValidXy(brk.b?.xy)) continue;
+      if (timeMode !== 'all') {
+        const todA = edgeMetaAt(route, brk.a, brk.a).tod;
+        const todB = edgeMetaAt(route, brk.b, brk.b).tod;
+        if (todA !== timeMode && todB !== timeMode) continue;
+      }
+      const fromTrip = routeTrips.find(t => t.endPointIdx === brk.index - 1) || null;
+      const toTrip = routeTrips.find(t => t.startPointIdx === brk.index) || null;
+      const xy = [brk.a.xy, brk.b.xy];
+      breaks.push({
+        record,
+        route,
+        index: brk.index,
+        a: brk.a,
+        b: brk.b,
+        anomaly: brk.anomaly || null,
+        fromTrip,
+        toTrip,
+        box: bounds(xy),
+        path: pathOf({ xy }, false),
+      });
+    }
+  }
+
+  trips.sort((a, b) =>
+    (a.route.video_id < b.route.video_id ? -1 : a.route.video_id > b.route.video_id ? 1 : 0) ||
+    a.passIdx - b.passIdx ||
+    a.tStart - b.tStart
+  );
+
+  // Deterministic 14 m grid x 8 heading buckets lane assignment so overlapping
+  // same-direction video trips stay cleanly parallel up to VIDEO_MAX_LANES.
+  const occupied = new Map();
+  for (const trip of trips) {
+    if (!trip.moving) continue;
+    const keys = new Set();
+    const xy = trip.rawXy;
+    for (let i = 1; i < xy.length; i++) {
+      const [x0, y0] = xy[i - 1], [x1, y1] = xy[i];
+      const dx = x1 - x0, dy = y1 - y0;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 1e-6) continue;
+      const bucket = ((Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) % 8) + 8) % 8;
+      const steps = Math.max(1, Math.ceil(dist / VIDEO_SAMPLE_STEP_M));
+      for (let s = 0; s <= steps; s++) {
+        const f = s / steps;
+        const gx = Math.floor((x0 + dx * f) / VIDEO_GRID_M);
+        const gy = Math.floor((y0 + dy * f) / VIDEO_GRID_M);
+        keys.add(`${gx},${gy},${bucket}`);
+      }
+    }
+    const counts = new Int32Array(VIDEO_MAX_LANES);
+    for (const key of keys) {
+      const mask = occupied.get(key) || 0;
+      if (!mask) continue;
+      for (let sl = 0; sl < VIDEO_MAX_LANES; sl++) {
+        if (mask & (1 << sl)) counts[sl]++;
+      }
+    }
+    let slot = counts.findIndex(c => c === 0);
+    if (slot < 0) {
+      slot = 0;
+      for (let sl = 1; sl < VIDEO_MAX_LANES; sl++) {
+        if (counts[sl] < counts[slot]) slot = sl;
+      }
+    }
+    trip.slot = slot;
+    const bit = 1 << slot;
+    for (const key of keys) occupied.set(key, (occupied.get(key) || 0) | bit);
+  }
+
+  return { timeMode, trips, breaks, geomCache: null };
+}
+
+function videoGeometry(layout, zb) {
+  if (layout.geomCache?.zb === zb) return layout.geomCache;
+  const gap = clamp(1.1 + 5 * zb, 1.8, 7.5);
+  const width = Math.max(2.0, gap * 0.72);
+  const arrowWidth = Math.max(width, 3.4);
+  const geoms = [];
+  const geomByTrip = new Map();
+  for (const trip of layout.trips) {
+    const offset = trip.moving ? (0.65 + trip.slot) * gap / zb : 0;
+    const shiftedXy = offset
+      ? trip.rawXy.map(([x, y], i) => [x + trip.miters[i][0] * offset, y + trip.miters[i][1] * offset])
+      : trip.rawXy;
+    const parts = [];
+    let curRating = null;
+    let curPts = null;
+    for (let i = 0; i < trip.edgeRatings.length; i++) {
+      const rating = trip.edgeRatings[i];
+      if (rating === curRating) {
+        curPts.push(shiftedXy[i + 1]);
+      } else {
+        if (curPts && curPts.length >= 2) {
+          parts.push({ rating: curRating, path: pathOf({ xy: curPts }, false) });
+        }
+        curRating = rating;
+        curPts = [shiftedXy[i], shiftedXy[i + 1]];
+      }
+    }
+    if (curPts && curPts.length >= 2) {
+      parts.push({ rating: curRating, path: pathOf({ xy: curPts }, false) });
+    }
+    parts.sort((a, b) => RATING_RANK[b.rating] - RATING_RANK[a.rating]);
+    const warningParts = [];
+    for (const w of trip.warningEdges || []) {
+      const p0 = shiftedXy[w.edgeIdx];
+      const p1 = shiftedXy[w.edgeIdx + 1];
+      if (!p0 || !p1) continue;
+      const xy = [p0, p1];
+      warningParts.push({
+        edgeIdx: w.edgeIdx,
+        pointIdx: w.pointIdx,
+        anomaly: w.anomaly,
+        xy,
+        mid: [(p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5],
+        box: bounds(xy),
+        path: pathOf({ xy }, false),
+      });
+    }
+    const geom = {
+      trip,
+      shiftedXy,
+      box: bounds(shiftedXy),
+      path: pathOf({ xy: shiftedXy }, false),
+      parts,
+      warningParts,
+      arrows: trip.moving ? arrowPath(shiftedXy, zb, arrowWidth) : null,
+      width,
+      offset,
+    };
+    geoms.push(geom);
+    geomByTrip.set(trip, geom);
+  }
+
+  const breakGeoms = [];
+  for (const brk of layout.breaks) {
+    const fromGeom = brk.fromTrip ? geomByTrip.get(brk.fromTrip) : null;
+    const toGeom = brk.toTrip ? geomByTrip.get(brk.toTrip) : null;
+    const startXy = fromGeom?.shiftedXy?.at(-1) || brk.a.xy;
+    const endXy = toGeom?.shiftedXy?.[0] || brk.b.xy;
+    const xy = [startXy, endXy];
+    breakGeoms.push({
+      ...brk,
+      startXy,
+      endXy,
+      xy,
+      box: bounds(xy),
+      path: pathOf({ xy }, false),
+    });
+  }
+
+  layout.geomCache = { zb, gap, width, geoms, breakGeoms };
+  return layout.geomCache;
+}
+
 export class CampusMap {
   constructor(data, bundle, onPick) {
     this.canvas = document.getElementById('map');
@@ -583,6 +973,7 @@ export class CampusMap {
     this.mapView = 'video';
     this.activeVideoId = null;
     this.activeVideoTime = 0;
+    this.soloActiveVideo = false;
     this.videoCursor = null;
     this.editOverlay = null;
     this.interactionLocked = false;
@@ -594,6 +985,8 @@ export class CampusMap {
     this.pickNearest = false;
     this.passBadges = [];
     this.videoPaths = new Map();
+    this.videoLayouts = new Map();
+    this.hoverVideoTrip = null;
 
     const layerOrder = ['extension', 'boundary', 'water', 'sport', 'plazas'];
     this.layers = layerOrder.map(key => ({
@@ -676,6 +1069,16 @@ export class CampusMap {
   setMapView(mode) {
     if (!['video', 'coverage'].includes(mode) || mode === this.mapView) return;
     this.mapView = mode;
+    this.hoverVideoTrip = null;
+    this.invalidate();
+  }
+
+  setSoloVideo(enabled) {
+    const next = Boolean(enabled);
+    if (this.soloActiveVideo === next) return;
+    this.soloActiveVideo = next;
+    this.hoverVideoTrip = null;
+    this.tooltip.hidden = true;
     this.invalidate();
   }
 
@@ -697,27 +1100,82 @@ export class CampusMap {
 
   setVideoCursor(videoId, tSec = 0) {
     const record = videoId ? this.videoRecords.get(videoId) : null;
+    const prevId = this.activeVideoId;
+    const wasSolo = this.soloActiveVideo;
     this.activeVideoId = record?.route.video_id || null;
+    if (!this.activeVideoId) this.soloActiveVideo = false;
     this.activeVideoTime = Number.isFinite(tSec) ? tSec : 0;
     this.videoCursor = record ? this.routePosition(record, this.activeVideoTime) : null;
-    this.invalidate(false);
+    const baseDirty = (wasSolo !== this.soloActiveVideo) || (this.soloActiveVideo && prevId !== this.activeVideoId);
+    this.invalidate(baseDirty);
   }
 
   buildVideoRecords(bundle) {
     const records = new Map();
     for (const route of bundle.routes || []) {
       const points = route.track || [];
-      const broken = new Set((route.physics_anomalies || []).map(item => item.index).filter(index => index > 0));
-      for (let i = 1; i < points.length; i++) if (points[i].break_before) broken.add(i);
+      const broken = new Set();
+      const hardByIndex = new Map();
+      const warnings = new Map();
+
+      for (const item of route.physics_anomalies || []) {
+        const severity = anomalySeverity(item);
+        const idx = item.index;
+        if (severity === 'hard_break') {
+          if (idx > 0) {
+            broken.add(idx);
+            if (!hardByIndex.has(idx)) hardByIndex.set(idx, { ...item, severity });
+          }
+          if (item.kind === 'OUT_OF_BOUNDS' && idx + 1 < points.length) {
+            broken.add(idx + 1);
+            if (!hardByIndex.has(idx + 1)) hardByIndex.set(idx + 1, { ...item, severity });
+          }
+        } else if (idx > 0) {
+          if (!warnings.has(idx)) warnings.set(idx, { ...item, severity });
+        }
+      }
+
+      for (let i = 1; i < points.length; i++) {
+        if (!points[i].break_before) continue;
+        const dt = (Number(points[i].t_sec) || 0) - pointDepartTime(points[i - 1]);
+        if (dt > 1e-9) {
+          broken.add(i);
+          if (!hardByIndex.has(i)) {
+            hardByIndex.set(i, {
+              index: i,
+              kind: 'EXPLICIT_BREAK',
+              severity: 'hard_break',
+              dt_sec: dt,
+              message: '显式断轨，禁止插值',
+            });
+          }
+        } else if (!warnings.has(i)) {
+          warnings.set(i, {
+            index: i,
+            kind: 'FALSE_EXPLICIT_BREAK',
+            severity: 'soft_warn',
+            dt_sec: dt,
+            message: '同秒误标断轨，轨迹保持连续',
+          });
+        }
+      }
+
+      // Hard breaks supersede soft warnings on the exact same edge.
+      for (const idx of broken) warnings.delete(idx);
+
       const runs = [];
       const breaks = [];
       let run = [];
       for (let i = 0; i < points.length; i++) {
-        if (i > 0 && broken.has(i)) { if (run.length) runs.push(run); run = []; breaks.push({ index: i, a: points[i - 1], b: points[i] }); }
+        if (i > 0 && broken.has(i)) {
+          if (run.length) runs.push(run);
+          run = [];
+          breaks.push({ index: i, a: points[i - 1], b: points[i], anomaly: hardByIndex.get(i) || null });
+        }
         run.push({ point: points[i], index: i });
       }
       if (run.length) runs.push(run);
-      records.set(route.video_id, { route, points, broken, runs, breaks });
+      records.set(route.video_id, { route, points, broken, warnings, runs, breaks });
     }
     return records;
   }
@@ -728,9 +1186,11 @@ export class CampusMap {
     if (tSec <= points[0].t_sec) return points[0].xy;
     for (let i = 1; i < points.length; i++) {
       const a = points[i - 1], b = points[i];
+      const tA = pointDepartTime(a);
+      if (tSec <= tA) return a.xy;
       if (tSec > b.t_sec) continue;
-      if (record.broken.has(i) || b.t_sec <= a.t_sec) return tSec - a.t_sec < b.t_sec - tSec ? a.xy : b.xy;
-      const f = clamp((tSec - a.t_sec) / (b.t_sec - a.t_sec), 0, 1);
+      if (record.broken.has(i) || b.t_sec <= tA) return tSec - tA < b.t_sec - tSec ? a.xy : b.xy;
+      const f = clamp((tSec - tA) / (b.t_sec - tA), 0, 1);
       return a.xy.map((v, j) => mix(v, b.xy[j], f));
     }
     return points.at(-1).xy;
@@ -744,8 +1204,10 @@ export class CampusMap {
       const xy = [a[0] + f * dx, a[1] + f * dy];
       return { distance: Math.hypot(p[0] - xy[0], p[1] - xy[1]), f, xy };
     };
+    const soloId = this.soloActiveVideo && this.activeVideoId ? this.activeVideoId : null;
     for (const record of this.videoRecords.values()) {
       const { route, points, broken } = record;
+      if (soloId && route.video_id !== soloId) continue;
       for (let i = 1; i < points.length; i++) {
         if (broken.has(i)) continue;
         const a = points[i - 1], b = points[i], hit = distanceTo(point, a.xy, b.xy);
@@ -754,7 +1216,10 @@ export class CampusMap {
         const passIdx = pass?.pass_idx ?? 0;
         const matched = (route.matched_roads || []).find(item => item.pass_idx === passIdx);
         const seg = (route.segments || []).find(item => item.seg_idx === matched?.seg_idx) || route.segments?.[0];
-        const candidate = { videoId: route.video_id, title: route.title, passIdx, direction: matched?.direction || 'stationary', tSec: a.t_sec + (b.t_sec - a.t_sec) * hit.f, distance: hit.distance, worldPoint: hit.xy, rating: matched?.rating || seg?.rating || 'fair', reviewStatus: matched?.review_status || seg?.review_status || route.review_status, route };
+        const tA = pointDepartTime(a);
+        const tB = Number(b.t_sec);
+        const tSec = Number.isFinite(tB) ? mix(tA, tB, hit.f) : tA;
+        const candidate = { videoId: route.video_id, title: route.title, passIdx, direction: matched?.direction || 'stationary', tSec, distance: hit.distance, worldPoint: hit.xy, rating: matched?.rating || seg?.rating || 'fair', reviewStatus: matched?.review_status || seg?.review_status || route.review_status, route };
         const key = route.video_id + '#' + passIdx;
         if (!found.has(key) || found.get(key).distance > hit.distance) found.set(key, candidate);
       }
@@ -763,10 +1228,25 @@ export class CampusMap {
   }
 
   replaceBundle(bundle) {
-    this.bundle = bundle; this.videoPaths.clear(); this.videoRecords = this.buildVideoRecords(bundle);
+    this.bundle = bundle; this.videoPaths.clear(); this.videoLayouts.clear(); this.hoverVideoTrip = null;
+    this.videoRecords = this.buildVideoRecords(bundle);
     this.offroadTracks = buildOffroadTracks(bundle);
     this.paths.forEach(meta => meta.modes?.clear()); this.sortRoads();
     this.setVideoCursor(this.activeVideoId, this.activeVideoTime); this.invalidate();
+  }
+
+  getVideoLayout(mode = this.timeMode) {
+    let layout = this.videoLayouts.get(mode);
+    if (!layout) {
+      layout = buildVideoLayout(this.videoRecords, mode);
+      this.videoLayouts.set(mode, layout);
+    }
+    return layout;
+  }
+
+  getVideoGeometry() {
+    const zb = this.zoomBucket || 2 ** (Math.round(Math.log2(Math.max(0.02, this.z || 1)) * 16) / 16);
+    return videoGeometry(this.getVideoLayout(this.timeMode), zb);
   }
 
   getRoadModeData(road, mode = this.timeMode) {
@@ -867,7 +1347,7 @@ export class CampusMap {
   }
 
   setSpotlightCorridor() {
-    this.spotlightCorridor = this.spotlightCorridorMeta = null;
+    this.spotlightCorridor = this.spotlightCorridorMeta = this.spotlightRoad = this.spotlightMeta = this.spotlightTrack = null;
     this.invalidate();
   }
 
@@ -977,28 +1457,71 @@ export class CampusMap {
 
   videoPathsFor(videoId) {
     if (this.videoPaths.has(videoId)) return this.videoPaths.get(videoId);
-    const route = this.bundle.routes.find(r => r.video_id === videoId);
-    const paths = (route?.segments || []).map(segment => {
-      const key = segment.road?.segment_key;
-      const road = this.byKey.get(key);
-      const pass = this.bundle.road_passes?.[key]?.[segTimeOfDay(segment)]
-        ?.find(p => p.video_id === videoId && p.seg_idx === segment.seg_idx);
-      if (pass && road) {
-        const { cum, totalLen } = this.paths.get(road);
-        const xy = slicePolyline(road.xy, pass.u0, pass.u1, cum, totalLen);
-        return { passId: pass.pass_id, path: pathOf({ xy }, false) };
+    const record = this.videoRecords.get(videoId);
+    const route = record?.route || this.bundle.routes?.find(r => r.video_id === videoId);
+    let paths = [];
+    if (record?.runs?.length) {
+      for (const run of record.runs) {
+        const xy = run.map(entry => entry.point?.xy).filter(isValidXy);
+        if (xy.length >= 2) paths.push({ path: pathOf({ xy }, false) });
       }
-      const track = this.offroadTracks.find(t => t.segment === segment);
-      return { path: track?.path || pathOf({ xy: segment.anchors.map(a => a.xy) }, false) };
-    });
+    } else if (Array.isArray(route?.track) && route.track.length) {
+      const xy = route.track.map(pt => pt?.xy).filter(isValidXy);
+      if (xy.length >= 2) paths.push({ path: pathOf({ xy }, false) });
+    }
+    if (!paths.length) {
+      paths = (route?.segments || []).flatMap(segment => {
+        const key = segment.road?.segment_key;
+        const road = this.byKey.get(key);
+        const pass = this.bundle.road_passes?.[key]?.[segTimeOfDay(segment)]
+          ?.find(p => p.video_id === videoId && p.seg_idx === segment.seg_idx);
+        if (pass && road) {
+          const { cum, totalLen } = this.paths.get(road);
+          const xy = slicePolyline(road.xy, pass.u0, pass.u1, cum, totalLen);
+          return xy.length >= 2 ? [{ passId: pass.pass_id, path: pathOf({ xy }, false) }] : [];
+        }
+        const track = this.offroadTracks.find(t => t.segment === segment);
+        if (track?.path) return [{ path: track.path }];
+        const xy = (segment.anchors || []).map(a => a?.xy).filter(isValidXy);
+        return xy.length >= 2 ? [{ path: pathOf({ xy }, false) }] : [];
+      });
+    }
     this.videoPaths.set(videoId, paths);
     return paths;
   }
 
-  showRoute(route) {
+  routeBBox(route) {
+    if (!route) return null;
+    const oob = new Set(
+      (route.physics_anomalies || [])
+        .filter(a => a?.kind === 'OUT_OF_BOUNDS' && Number.isInteger(a.index))
+        .map(a => a.index)
+    );
+    let pts = (route.track || [])
+      .filter((p, idx) => !oob.has(idx) && isValidXy(p?.xy))
+      .map(p => p.xy);
+    if (!pts.length) {
+      pts = (route.track || []).filter(p => isValidXy(p?.xy)).map(p => p.xy);
+    }
+    if (!pts.length) {
+      pts = (route.segments || [])
+        .flatMap(s => (s.anchors || []).map(a => a?.xy))
+        .filter(isValidXy);
+    }
+    if (!pts.length) return null;
+    const [l, b, r, t] = bounds(pts);
+    const mx = Math.max(18, (r - l) * 0.12);
+    const my = Math.max(18, (t - b) * 0.12);
+    return [l - mx, b - my, r + mx, t + my];
+  }
+
+  showRoute(route, { fit = true } = {}) {
     this.track = [];
     this.setVideoCursor(route?.video_id || null, 0);
-    if (route?.track?.length) this.fitBBox(bounds(route.track.filter(p => Array.isArray(p.xy)).map(p => p.xy)));
+    if (fit && route) {
+      const box = this.routeBBox(route);
+      if (box) this.fitBBox(box, true);
+    }
   }
 
   setCursor(xy) {
@@ -1024,6 +1547,7 @@ export class CampusMap {
     if (base) {
       this.dirty = this.tooltip.hidden = true;
       this.hoverPass = null;
+      this.hoverVideoTrip = null;
     }
     if (!this.frame) this.frame = requestAnimationFrame(time => this.draw(time));
   }
@@ -1209,8 +1733,11 @@ export class CampusMap {
     }
 
     // 4. Non-registered recorded tracks (road: null, length >= 15 m)
+    const soloId = this.soloActiveVideo && this.activeVideoId ? this.activeVideoId : null;
     const visibleTracks = this.offroadTracks.filter(
-      track => inView(track.box) && (this.timeMode === 'all' || track.time_of_day === this.timeMode)
+      track => inView(track.box) &&
+        (this.timeMode === 'all' || track.time_of_day === this.timeMode) &&
+        (!soloId || track.route?.video_id === soloId)
     );
     if (visibleTracks.length) {
       const trackW = clamp(3.6 * z, 1.8, 6.2);
@@ -1380,48 +1907,139 @@ export class CampusMap {
 
   drawVideoRoutes(ctx, time) {
     const z = this.z;
+    const isNight = this.timeMode === 'night';
+    const theme = isNight ? THEMES.night : THEMES.day;
+    const rColors = RATING_COLORS[isNight ? 'night' : 'day'];
     const active = this.activeVideoId;
-    const ordered = [...this.videoRecords.values()].sort((a, b) => Number(a.route.video_id === active) - Number(b.route.video_id === active));
-    for (const record of ordered) {
-      const selected = record.route.video_id === active;
-      const districtMatch = !this.district || record.route.districts?.includes(this.district);
-      ctx.globalAlpha = selected ? 1 : districtMatch ? 0.25 : 0.12;
-      const width = selected ? 4.0 : 1.55;
-      for (const run of record.runs) {
-        if (run.length < 2) continue;
-        const points = run.map(item => item.point.xy);
-        const path = pathOf({ xy: points }, false);
-        ctx.strokeStyle = selected ? '#fff' : '#4a62d5';
-        ctx.lineWidth = (width + (selected ? 3 : 0.7)) / z;
+    const solo = Boolean(this.soloActiveVideo && active);
+    const hoverId = this.hoverVideoTrip?.id || null;
+    const dx = (this.w / 2 + 96) / z, dy = (this.h / 2 + 96) / z;
+    const inView = ([l, b, r, t]) => r >= this.x - dx && l <= this.x + dx &&
+      t >= this.y - dy && b <= this.y + dy;
+
+    const { geoms, breakGeoms } = this.getVideoGeometry();
+    const background = [];
+    const hovered = [];
+    const selected = [];
+    for (const geom of geoms) {
+      if (!inView(geom.box)) continue;
+      const isActive = Boolean(active && geom.trip.route.video_id === active);
+      if (solo && !isActive) continue;
+      if (isActive) selected.push(geom);
+      else if (hoverId && geom.trip.id === hoverId) hovered.push(geom);
+      else background.push(geom);
+    }
+
+    const strokeTrip = (geom, width, alpha, mode) => {
+      const { trip, path, parts, warningParts, arrows } = geom;
+      const stationary = !trip.moving;
+      if (stationary) ctx.setLineDash([5 / z, (width + 3) / z]);
+      if (mode === 'selected') {
+        ctx.globalAlpha = isNight ? 0.48 : 0.38;
+        ctx.strokeStyle = theme.selectStroke;
+        ctx.lineWidth = (width + 7.2) / z;
         ctx.stroke(path);
-        ctx.strokeStyle = selected ? '#3958df' : '#344bb4';
-        ctx.lineWidth = width / z;
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = isNight ? '#dbeafe' : '#ffffff';
+        ctx.lineWidth = (width + 2.8) / z;
         ctx.stroke(path);
-        if (selected) {
+      } else {
+        if (mode === 'hovered') {
+          ctx.globalAlpha = 0.42;
+          ctx.strokeStyle = theme.selectStroke;
+          ctx.lineWidth = (width + 5.2) / z;
+          ctx.stroke(path);
+        }
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = theme.casing;
+        ctx.lineWidth = (width + 1.4) / z;
+        ctx.stroke(path);
+      }
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = width / z;
+      for (const part of parts) {
+        ctx.strokeStyle = rColors[part.rating] || rColors.fair;
+        ctx.stroke(part.path);
+      }
+      if (stationary) ctx.setLineDash([]);
+      if (arrows) drawArrows(ctx, arrows, z, width);
+
+      // Soft warnings overlay directly on the parallel-shifted continuous track without breaking it.
+      if (warningParts?.length) {
+        ctx.globalAlpha = mode === 'normal' ? Math.max(alpha, active ? 0.32 : 0.96) : 1;
+        ctx.setLineDash([8 / z, 6 / z]);
+        ctx.strokeStyle = isNight ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 255, 255, 0.94)';
+        ctx.lineWidth = (width + 2.0) / z;
+        for (const wp of warningParts) {
+          if (inView(wp.box)) ctx.stroke(wp.path);
+        }
+        ctx.strokeStyle = isNight ? '#f59e0b' : '#ea580c';
+        ctx.lineWidth = Math.max(width * 0.95, 2.5) / z;
+        for (const wp of warningParts) {
+          if (inView(wp.box)) ctx.stroke(wp.path);
+        }
+        ctx.setLineDash([]);
+
+        const badgeR = (mode === 'selected' ? 5.2 : 4.2) / z;
+        for (const wp of warningParts) {
+          if (!inView(wp.box)) continue;
+          const edgePx = Math.hypot(wp.xy[1][0] - wp.xy[0][0], wp.xy[1][1] - wp.xy[0][1]) * z;
+          if (edgePx < 10 && mode === 'normal') continue;
+          const [mx, my] = wp.mid;
+          ctx.beginPath();
+          ctx.arc(mx, my, badgeR, 0, Math.PI * 2);
+          ctx.fillStyle = isNight ? '#f59e0b' : '#ea580c';
+          ctx.fill();
+          ctx.lineWidth = 1.4 / z;
           ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 1.1 / z;
-          ctx.stroke(trackArrows({ points, arrowZoom: 0 }, this.zoomBucket, 5));
+          ctx.stroke();
+          ctx.save();
+          ctx.translate(mx, my);
+          ctx.scale(1 / z, -1 / z);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = `700 ${mode === 'selected' ? 8.5 : 7.5}px system-ui, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('!', 0, 0.4);
+          ctx.restore();
         }
       }
-      ctx.globalAlpha = 1;
-      for (const broken of record.breaks) {
-        const path = pathOf({ xy: [broken.a.xy, broken.b.xy] }, false);
-        ctx.setLineDash([10 / z, 7 / z]);
-        ctx.strokeStyle = 'rgba(255,255,255,.9)';
-        ctx.lineWidth = (selected ? 6.5 : 5.2) / z;
-        ctx.stroke(path);
-        ctx.strokeStyle = '#e02424';
-        ctx.lineWidth = (selected ? 4.2 : 3.2) / z;
-        ctx.stroke(path);
-        ctx.setLineDash([]);
-        const radius = (4 + (this.reduced.matches ? 0 : 2.5 * (1 + Math.sin(time / 180)) / 2)) / z;
-        for (const point of [broken.a.xy, broken.b.xy]) {
-          ctx.beginPath(); ctx.arc(point[0], point[1], radius, 0, Math.PI * 2);
-          ctx.fillStyle = '#e02424'; ctx.fill();
-          ctx.lineWidth = 1.4 / z; ctx.strokeStyle = '#fff'; ctx.stroke();
-        }
+    };
+
+    for (const geom of background) {
+      const districtMatch = !this.district || geom.trip.route.districts?.includes(this.district);
+      const alpha = active ? (districtMatch ? 0.30 : 0.14) : (districtMatch ? 0.94 : 0.22);
+      strokeTrip(geom, geom.width, alpha, 'normal');
+    }
+    for (const geom of hovered) {
+      strokeTrip(geom, Math.max(geom.width + 0.6, 2.8), 1, 'hovered');
+    }
+    for (const geom of selected) {
+      strokeTrip(geom, Math.max(geom.width + 1.4, 3.8), 1, 'selected');
+    }
+
+    const pulseRadius = (4 + (this.reduced.matches ? 0 : 2.5 * (1 + Math.sin(time / 180)) / 2)) / z;
+    for (const brk of breakGeoms) {
+      if (!inView(brk.box)) continue;
+      const isSelected = Boolean(active && brk.route.video_id === active);
+      if (solo && !isSelected) continue;
+      const districtMatch = !this.district || brk.route.districts?.includes(this.district);
+      ctx.globalAlpha = isSelected ? 1 : active ? (districtMatch ? 0.55 : 0.25) : (districtMatch ? 1 : 0.30);
+      ctx.setLineDash([10 / z, 7 / z]);
+      ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      ctx.lineWidth = (isSelected ? 6.5 : 5.2) / z;
+      ctx.stroke(brk.path);
+      ctx.strokeStyle = '#e02424';
+      ctx.lineWidth = (isSelected ? 4.2 : 3.2) / z;
+      ctx.stroke(brk.path);
+      ctx.setLineDash([]);
+      for (const point of [brk.startXy, brk.endXy]) {
+        ctx.beginPath(); ctx.arc(point[0], point[1], pulseRadius, 0, Math.PI * 2);
+        ctx.fillStyle = '#e02424'; ctx.fill();
+        ctx.lineWidth = 1.4 / z; ctx.strokeStyle = '#fff'; ctx.stroke();
       }
     }
+    ctx.globalAlpha = 1;
     if (this.videoCursor) {
       const [x, y] = this.videoCursor;
       const pulse = this.reduced.matches ? 0 : (1 + Math.sin(time / 190)) / 2;
@@ -1738,8 +2356,10 @@ export class CampusMap {
     // lane must not swallow a tap directly on a dashed, unregistered track.
     if (!hit || this.pickNearest) {
       let best = hit ? distance(point, hit.xy) : radius, bestTrack = null;
+      const soloId = this.soloActiveVideo && this.activeVideoId ? this.activeVideoId : null;
       for (const track of this.offroadTracks) {
         if (this.timeMode !== 'all' && track.time_of_day !== this.timeMode) continue;
+        if (soloId && track.route?.video_id !== soloId) continue;
         if (!inside(point, track.box, best)) continue;
         const d = distance(point, track.points);
         if (d <= best) { best = d; bestTrack = track; }
@@ -1776,11 +2396,109 @@ export class CampusMap {
     this.invalidate(false);
   }
 
+  setHoverVideoTrip(trip) {
+    if ((this.hoverVideoTrip?.id || null) === (trip?.id || null)) return;
+    this.hoverVideoTrip = trip || null;
+    this.invalidate(false);
+  }
+
+  pickVideoTrip(screenPos, touch = false) {
+    const point = this.world(screenPos);
+    const hitRadius = (touch ? 12 : 6.5) / this.z;
+    const { geoms } = this.getVideoGeometry();
+    const soloId = this.soloActiveVideo && this.activeVideoId ? this.activeVideoId : null;
+    let bestScore = Infinity, bestHit = null;
+    for (const geom of geoms) {
+      if (soloId && geom.trip.route.video_id !== soloId) continue;
+      if (!inside(point, geom.box, hitRadius)) continue;
+      const { distance: d, edgeIdx } = closestEdge(point, geom.shiftedXy);
+      if (d > hitRadius) continue;
+      const isSelected = Boolean(this.activeVideoId && geom.trip.route.video_id === this.activeVideoId);
+      const districtMatch = !this.district || geom.trip.route.districts?.includes(this.district);
+      const score = d - (isSelected ? 1.8 / this.z : 0) - (districtMatch ? 0.6 / this.z : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        bestHit = { geom, trip: geom.trip, edgeIdx, distance: d };
+      }
+    }
+    return bestHit;
+  }
+
+  pickVideoBreak(screenPos, touch = false) {
+    const point = this.world(screenPos);
+    const hitRadius = (touch ? 12 : 7.5) / this.z;
+    const { breakGeoms } = this.getVideoGeometry();
+    const soloId = this.soloActiveVideo && this.activeVideoId ? this.activeVideoId : null;
+    let bestDist = hitRadius, best = null;
+    for (const brk of breakGeoms) {
+      if (soloId && brk.route.video_id !== soloId) continue;
+      if (!inside(point, brk.box, hitRadius)) continue;
+      const d = distance(point, brk.xy);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = { brk, distance: d };
+      }
+    }
+    return best;
+  }
+
   hover(point) {
-    const { item: hit, hitInfo, worldPoint } = this.pickDetail(point, false);
     const spotlight = Boolean(this.spotlightCorridor || this.spotlightRoad || this.spotlightTrack);
-    this.setHoverPass(spotlight ? null : hitInfo?.pass);
     const tip = this.tooltip;
+    if (this.mapView === 'video' && !this.editOverlay) {
+      const videoHit = this.pickVideoTrip(point);
+      const breakHit = this.pickVideoBreak(point);
+      if (breakHit && (!videoHit || breakHit.distance <= videoHit.distance)) {
+        const { brk } = breakHit;
+        this.setHoverPass(null);
+        this.setHoverVideoTrip(brk.fromTrip || brk.toTrip || null);
+        const kindLabel = brk.anomaly?.kind === 'OUT_OF_BOUNDS' ? '越界断轨（轨迹中断）' : '显式断轨（轨迹中断，不插值）';
+        const detail = brk.anomaly?.message ? `：${brk.anomaly.message}` : '';
+        const lines = [
+          brk.route.title || brk.route.video_id,
+          `⛔ ${kindLabel}${detail}`,
+          `断点区间 ${clock(brk.a.t_sec)}–${clock(brk.b.t_sec)}`,
+        ];
+        tip.textContent = lines.join('\n');
+        tip.hidden = false;
+        this.canvas.style.cursor = 'pointer';
+        tip.style.left = `${Math.max(4, Math.min(point[0] + 14, this.w - tip.offsetWidth - 6))}px`;
+        const above = point[1] - tip.offsetHeight - 12;
+        tip.style.top = `${above >= 4 ? above : Math.min(point[1] + 14, this.h - tip.offsetHeight - 4)}px`;
+        return;
+      }
+      if (videoHit) {
+        this.setHoverPass(null);
+        this.setHoverVideoTrip(videoHit.trip);
+        const { trip, edgeIdx } = videoHit;
+        const edgeTod = trip.edgeTods[edgeIdx] || trip.timeOfDay;
+        const edgeRating = trip.edgeRatings[edgeIdx] || trip.rating;
+        const todText = edgeTod === 'night' ? '夜晚' : '白天';
+        const lines = [
+          trip.route.title || trip.route.video_id,
+          `第 ${trip.passIdx + 1}/${trip.passCount} 趟 · ${clock(trip.tStart)}–${clock(trip.tEnd)} · ${todText} · 画质${RATING_LABEL[edgeRating] || RATING_LABEL.fair}`,
+        ];
+        const edgeWarn = trip.warningByEdge?.get(edgeIdx) || null;
+        if (edgeWarn) {
+          lines.push(`⚠️ ${softWarnLabel(edgeWarn.kind)}（轨迹保持连续）：${edgeWarn.message || edgeWarn.kind}`);
+        } else if (trip.hardBreakCount > 0 || trip.softWarnCount > 0) {
+          const summary = [];
+          if (trip.hardBreakCount > 0) summary.push(`${trip.hardBreakCount} 处显式断轨`);
+          if (trip.softWarnCount > 0) summary.push(`${trip.softWarnCount} 处速度/稀疏提醒`);
+          lines.push(`⚠️ 本路线含 ${summary.join('、')}`);
+        }
+        tip.textContent = lines.join('\n');
+        tip.hidden = false;
+        this.canvas.style.cursor = 'pointer';
+        tip.style.left = `${Math.max(4, Math.min(point[0] + 14, this.w - tip.offsetWidth - 6))}px`;
+        const above = point[1] - tip.offsetHeight - 12;
+        tip.style.top = `${above >= 4 ? above : Math.min(point[1] + 14, this.h - tip.offsetHeight - 4)}px`;
+        return;
+      }
+    }
+    this.setHoverVideoTrip(null);
+    const { item: hit, hitInfo, worldPoint } = this.pickDetail(point, false);
+    this.setHoverPass(spotlight ? null : hitInfo?.pass);
     tip.hidden = !hit;
     this.canvas.style.cursor = hit ? 'pointer' : 'grab';
     if (!hit) return;
@@ -1816,13 +2534,18 @@ export class CampusMap {
         ? `${corr.name} · ${corridorKindText(corr)} ${formatCorridorLen(corr.total_m)}`
         : (hit.name || '道路');
       const describe = p => `${DIRECTION_LABEL[p.direction]} · ${clock(p.t_start)}–${clock(p.t_end)} · 画质${RATING_LABEL[p.rating]}`;
+      const passTitle = p => p.route_title ||
+        this.videoRecords.get(p.video_id)?.route?.title ||
+        this.bundle.routes?.find(r => r.video_id === p.video_id)?.title ||
+        p.video_id ||
+        '未命名路线';
       const total = `本段共 ${passes.length} 趟`;
       if (pass) {
         const detail = pass.spans.length > 1 || span.rating !== pass.rating
-          ? `\n此处${RATING_LABEL[span.rating]} · ${clock(span.t_start)}–${clock(span.t_end)} · ${span.label}` : '';
-        tip.textContent = `${corrHead}\n${pass.route_title}\n${describe(pass)} · ${total}${detail}`;
+          ? `\n此处${RATING_LABEL[span.rating]} · ${clock(span.t_start)}–${clock(span.t_end)}${span.label ? ` · ${span.label}` : ''}` : '';
+        tip.textContent = `${corrHead}\n${passTitle(pass)}\n${describe(pass)} · ${total}${detail}`;
       } else {
-        const rows = passes.map(p => `${describe(p)} · ${p.route_title}`);
+        const rows = passes.map(p => `${describe(p)} · ${passTitle(p)}`);
         tip.textContent = [`${corrHead} · ${DIRECTION_LABEL[direction]} +${overflow} · ${total}，点开查看全部`, ...rows].join('\n');
       }
     } else if (hit.kind === 'route_track') {
@@ -1880,6 +2603,7 @@ export class CampusMap {
       if (this.interactionLocked || e.button !== 0 || fingers.size >= 2) return;
       this.tooltip.hidden = true;
       this.setHoverPass(null);
+      this.setHoverVideoTrip(null);
       canvas.setPointerCapture(e.pointerId);
       fingers.set(e.pointerId, pos(e));
       tap = fingers.size === 1 ? pos(e) : null;
@@ -1905,8 +2629,44 @@ export class CampusMap {
       if (tap && e.type === 'pointerup' && !this.interactionLocked) {
         const screenPoint = pos(e);
         const worldPoint = this.world(screenPoint);
+        const touch = e.pointerType !== 'mouse';
         const nearbyVideos = this.videosNear(worldPoint, 15);
-        const picked = this.pickDetail(screenPoint, e.pointerType !== 'mouse');
+        const streetviewOpen = Boolean(
+          this.spotlightTrack ||
+          document.getElementById('workspace')?.classList.contains('streetview-active')
+        );
+        if (this.mapView === 'video' || streetviewOpen) {
+          const videoHit = this.pickVideoTrip(screenPoint, touch);
+          if (videoHit) {
+            const { trip, geom, edgeIdx } = videoHit;
+            const [ax, ay] = geom.shiftedXy[edgeIdx];
+            const [bx, by] = geom.shiftedXy[edgeIdx + 1];
+            const dx = bx - ax, dy = by - ay;
+            const lenSq = dx * dx + dy * dy;
+            const f = lenSq > 1e-12
+              ? clamp(((worldPoint[0] - ax) * dx + (worldPoint[1] - ay) * dy) / lenSq, 0, 1)
+              : 0;
+            const tA = pointDepartTime(trip.points[edgeIdx]);
+            const tB = Number(trip.points[edgeIdx + 1]?.t_sec);
+            const tSec = Number.isFinite(tB) ? mix(tA, tB, f) : tA;
+            const rawA = trip.rawXy[edgeIdx];
+            const rawB = trip.rawXy[edgeIdx + 1];
+            const trackPoint = [mix(rawA[0], rawB[0], f), mix(rawA[1], rawB[1], f)];
+            onPick(
+              { kind: 'video_trip', video_id: trip.route.video_id, route: trip.route, tSec, passIdx: trip.passIdx },
+              false,
+              false,
+              { tSec, passIdx: trip.passIdx, timeMode: this.timeMode },
+              trackPoint,
+              nearbyVideos,
+              worldPoint
+            );
+            tap = null;
+            canvas.style.cursor = 'grab';
+            return;
+          }
+        }
+        const picked = this.pickDetail(screenPoint, touch);
         onPick(picked.item, false, false, picked.hitInfo, picked.worldPoint, nearbyVideos, worldPoint);
       }
       tap = null;
@@ -1915,6 +2675,7 @@ export class CampusMap {
     canvas.onpointerleave = () => {
       this.tooltip.hidden = true;
       this.setHoverPass(null);
+      this.setHoverVideoTrip(null);
     };
     canvas.onkeydown = e => {
       const moves = { ArrowUp: [0, 60], ArrowDown: [0, -60], ArrowLeft: [60, 0], ArrowRight: [-60, 0] };

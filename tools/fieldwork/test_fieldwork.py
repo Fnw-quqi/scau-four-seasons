@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import copy
 import functools
+import hashlib
 import http.client
 import http.server
 import io
@@ -31,6 +32,7 @@ import common
 import extract_l1
 import extract_l2
 import render_daemon
+import snap_route
 import sync_catalog
 import validate
 
@@ -39,9 +41,9 @@ FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
 SPDX_LINE = b"# SPDX-License-Identifier: MIT\n"
 SOURCE_FILES = (
-    "common.py", "extract_l1.py", "extract_l2.py", "validate.py",
-    "build.py", "render_daemon.py", "blender_streetview_worker.py",
-    "sync_catalog.py", "test_fieldwork.py",
+    "common.py", "extract_l1.py", "extract_l2.py", "snap_route.py",
+    "validate.py", "build.py", "render_daemon.py",
+    "blender_streetview_worker.py", "sync_catalog.py", "test_fieldwork.py",
 )
 TEXT_HYGIENE_FILES = (
     "docs/progress/fieldwork/schema/route.v1.schema.json",
@@ -234,6 +236,64 @@ class CatalogTest(unittest.TestCase):
             common.infer_route_time_of_day({"segments": [night_seg]}),
             "night",
         )
+
+
+    def test_road_graph_and_candidates_with_geometry(self):
+        graph = common.build_road_graph(self.catalog)
+        self.assertTrue(graph["nodes"])
+        self.assertTrue(graph["edges"])
+        self.assertTrue(graph["intersections"])
+        self.assertTrue(any(e["is_connector"] for e in graph["edges"]))
+        for inter in graph["intersections"][:30]:
+            self.assertTrue(inter["node_id"].startswith("N"))
+            self.assertEqual(len(inter["xy"]), 2)
+            self.assertFalse(common.looks_like_gps(inter["xy"]))
+
+        cand = common.find_nearby_candidates(
+            self.catalog, districts=["taishan"], include_geometry=True
+        )
+        self.assertTrue(cand["roads"])
+        self.assertTrue(cand["buildings"])
+        self.assertTrue(cand["intersections"])
+        for road in cand["roads"][:20]:
+            for key in ("start_xy", "end_xy", "mid_xy", "sample_xy", "length_m"):
+                self.assertIn(key, road)
+            for pt in (road["start_xy"], road["end_xy"], road["mid_xy"], *road["sample_xy"]):
+                self.assertFalse(common.looks_like_gps(pt))
+        mapped_with_center = [b for b in cand["buildings"] if "center_xy" in b]
+        self.assertTrue(mapped_with_center)
+        for b in mapped_with_center[:20]:
+            self.assertFalse(common.looks_like_gps(b["center_xy"]))
+        dumped = json.dumps(cand, ensure_ascii=False)
+        self.assertIsNone(re.search(r"(?<!\d)(?:113|23)\.\d{3,}", dumped))
+        self.assertNotIn('"lat"', dumped)
+        self.assertNotIn('"lon"', dumped)
+
+    def test_road_graph_t_junction_and_grade_portal(self):
+        synthetic = {
+            "roads": [
+                {
+                    "segment_key": "roads:10:0", "osm_id": 10, "part": 0,
+                    "name": "主路", "highway": "residential", "layer": 0,
+                    "xy": [[0.0, 0.0], [100.0, 0.0]],
+                },
+                {
+                    "segment_key": "roads:11:0", "osm_id": 11, "part": 0,
+                    "name": "支路", "highway": "service", "layer": 0,
+                    "xy": [[50.0, 8.0], [50.0, 60.0]],
+                },
+                {
+                    "segment_key": "roads:12:0", "osm_id": 12, "part": 0,
+                    "name": "跨线桥", "highway": "residential", "layer": 1,
+                    "xy": [[100.0, 0.1], [150.0, 0.1]],
+                },
+            ],
+            "context_roads_nearby": [],
+        }
+        graph = common.build_road_graph(synthetic)
+        self.assertTrue(any(e["is_connector"] for e in graph["edges"]))
+        self.assertTrue(any(e["is_portal"] for e in graph["edges"]))
+        self.assertGreaterEqual(len(graph["road_nodes"]["roads:10:0"]), 3)
 
 
 class ValidateRouteTest(unittest.TestCase):
@@ -945,27 +1005,128 @@ class TrackTest(unittest.TestCase):
                     self.assertIn(".gpx", str(errors))
 
     def test_physics_modes_and_verification(self):
-        for mode, t, x, split, kind in (
-            ("walk", 0, 20, False, "SAME_TIME_JUMP"),
-            ("bike", 2, 60, False, "TELEPORT_JUMP"),
-            ("walk", 4, 18, False, None), ("walk", 4, 19, False, "OVERSPEED"),
-            ("bike", 2, 30, False, None), ("bike", 2, 31, False, "OVERSPEED"),
-            ("walk", 20, 60, True, "EXPLICIT_BREAK"),
-            ("walk", 20, 5000, True, "OUT_OF_BOUNDS"),
+        for mode, t, x, split, kind, expected_sev in (
+            ("walk", 0, 20, False, "SAME_TIME_JUMP", "soft_warn"),
+            ("bike", 2, 60, False, "TELEPORT_JUMP", "soft_warn"),
+            ("walk", 4, 18, False, None, None),
+            ("walk", 4, 19, False, "OVERSPEED", "soft_warn"),
+            ("bike", 2, 30, False, None, None),
+            ("bike", 2, 31, False, "OVERSPEED", "soft_warn"),
+            ("walk", 20, 60, True, "EXPLICIT_BREAK", "hard_break"),
+            ("walk", 20, 5000, True, "OUT_OF_BOUNDS", "hard_break"),
         ):
             with self.subTest(mode=mode, t=t, x=x, split=split):
                 route = copy.deepcopy(self.route)
                 route["capture_mode"] = mode
                 route["track"][1].update(t_sec=t, xy=[x, 0], break_before=split)
+                anomalies = validate.analyze_track_physics(route)
                 errors, warnings = validate.validate_route(route, self.catalog)
                 self.assertEqual(errors, [])
                 if kind is None:
                     self.assertEqual(warnings, [])
                     continue
+                matched = [a for a in anomalies if a["kind"] == kind]
+                self.assertTrue(matched, anomalies)
+                self.assertEqual(matched[0]["severity"], expected_sev)
                 self.assertIn(kind, str(warnings))
                 route["review_status"] = "human_verified"
                 errors, _ = validate.validate_route(route, self.catalog)
                 self.assertIn(kind, str(errors))
+
+    def test_false_explicit_break_is_unconditional_error_and_sparse_gap_is_soft_warn(self):
+        # 1. 首点打 break_before=True：草稿态也无条件报 ERROR
+        r_first = copy.deepcopy(self.route)
+        r_first["track"][0]["break_before"] = True
+        errors, _ = validate.validate_route(r_first, self.catalog)
+        self.assertTrue(any("FALSE_EXPLICIT_BREAK" in e for e in errors), errors)
+
+        # 2. 连拍同秒 dt==0 打 break_before=True：草稿态也无条件报 ERROR
+        r_same = copy.deepcopy(self.route)
+        r_same["track"][1]["t_sec"] = 0
+        r_same["track"][1]["xy"] = [1, 0]
+        r_same["track"][1]["break_before"] = True
+        errors, _ = validate.validate_route(r_same, self.catalog)
+        self.assertTrue(any("FALSE_EXPLICIT_BREAK" in e for e in errors), errors)
+
+        # 3. SPARSE_GAP：点距 >80 m 或 dt >30 s 且位移 >10 m 始终为软告警（即使 human_verified）
+        for xy, t_sec in (([90, 0], 20), ([25, 0], 35)):
+            with self.subTest(xy=xy, t_sec=t_sec):
+                r_sparse = copy.deepcopy(self.route)
+                r_sparse["capture_mode"] = "bike"
+                r_sparse["review_status"] = "human_verified"
+                r_sparse["segments"][0]["review_status"] = "human_verified"
+                r_sparse["track"][1].update(t_sec=t_sec, xy=xy)
+                anomalies = validate.analyze_track_physics(r_sparse)
+                self.assertEqual([a["kind"] for a in anomalies], ["SPARSE_GAP"])
+                self.assertEqual(anomalies[0]["severity"], "soft_warn")
+                errors, warnings = validate.validate_route(r_sparse, self.catalog)
+                self.assertEqual(errors, [])
+                self.assertTrue(any("SPARSE_GAP" in w for w in warnings), warnings)
+
+        # fixed_pan 不报 SPARSE_GAP
+        r_pan = copy.deepcopy(self.route)
+        r_pan["capture_mode"] = "fixed_pan"
+        r_pan["track"][1].update(t_sec=40, xy=[25, 0])
+        self.assertEqual(validate.analyze_track_physics(r_pan), [])
+
+    def test_v2_paired_and_rt_symmetry(self):
+        # v2 对向配对正常衔接 -> 无告警（按 40 m 加密避免 SPARSE_GAP 干扰）
+        n2s = make_v2(self.catalog, "vid-202612-v2demo-n2s-01")
+        n2s["track"] = [{"t_sec": i * 10, "xy": [0, -i * 40]} for i in range(5)]
+        n2s["duration_sec"] = 50.0
+        n2s["segments"][0]["t_end"] = 40.0
+        s2n = make_v2(self.catalog, "vid-202612-v2demo-s2n-01")
+        s2n["track"] = [{"t_sec": i * 10, "xy": [2, -160 + i * 40]} for i in range(5)]
+        s2n["duration_sec"] = 50.0
+        s2n["segments"][0]["t_end"] = 40.0
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for r in (n2s, s2n):
+                common.write_json_lf(root / f"{r['video_id']}.json", r)
+            errors, warnings = validate.validate_routes_dir(root, self.catalog)
+            self.assertEqual(errors, [])
+            self.assertEqual(warnings, [])
+
+        # v2 对向配对疑似同向 + 长度失衡 -> 报对称告警
+        s2n_bad = copy.deepcopy(s2n)
+        s2n_bad["track"] = [{"t_sec": i * 10, "xy": [0, -i * 40]} for i in range(9)]
+        s2n_bad["duration_sec"] = 90.0
+        s2n_bad["segments"][0]["t_end"] = 80.0
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for r in (n2s, s2n_bad):
+                common.write_json_lf(root / f"{r['video_id']}.json", r)
+            errors, warnings = validate.validate_routes_dir(root, self.catalog)
+            self.assertEqual(errors, [])
+            self.assertTrue(any("轨迹长度失衡" in w for w in warnings), warnings)
+            self.assertTrue(any("疑似同向而非对向" in w for w in warnings), warnings)
+
+        # v2 单文件往返(-rt-)：闭合无告警，未闭合报告警
+        rt_ok = make_v2(self.catalog, "vid-202612-v2demo-rt-01")
+        rt_ok["track"] = [
+            {"t_sec": 0, "xy": [0, 0]},
+            {"t_sec": 15, "xy": [60, 0]},
+            {"t_sec": 30, "xy": [120, 0]},
+            {"t_sec": 45, "xy": [60, 2]},
+            {"t_sec": 60, "xy": [5, 2]},
+        ]
+        rt_ok["duration_sec"] = 70.0
+        rt_ok["segments"][0]["t_end"] = 60.0
+        rt_bad = make_v2(self.catalog, "vid-202612-v2bad-rt-01")
+        rt_bad["track"] = [{"t_sec": i * 15, "xy": [i * 60, 0]} for i in range(5)]
+        rt_bad["duration_sec"] = 70.0
+        rt_bad["segments"][0]["t_end"] = 60.0
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for r in (rt_ok, rt_bad):
+                common.write_json_lf(root / f"{r['video_id']}.json", r)
+            errors, warnings = validate.validate_routes_dir(root, self.catalog)
+            self.assertEqual(errors, [])
+            self.assertFalse(any("vid-202612-v2demo-rt-01" in w for w in warnings), warnings)
+            self.assertTrue(
+                any("vid-202612-v2bad-rt-01" in w and "轨迹起终点未闭合" in w for w in warnings),
+                warnings,
+            )
 
     def test_strict_physics_cli_and_local_start_threshold(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -1049,18 +1210,341 @@ class GeometryTest(unittest.TestCase):
         self.assertEqual((day["direction"], night["direction"]), ("forward", "reverse"))
         self.assertEqual((night["u0"], night["u1"], night["rating"]), (0.2, 0.6, "poor"))
 
-    def test_no_coverage_for_break_jump_fixed_or_indoor(self):
-        for t, split, mode, label in ((20, True, "walk", "室外"), (2, False, "bike", "室外"),
-                                      (20, False, "fixed_pan", "室外"), (20, False, "walk", "馆内")):
+    def test_no_coverage_for_break_fixed_or_indoor_and_soft_warn_keeps_pass(self):
+        for t, split, mode, label in (
+            (20, True, "walk", "室外"),
+            (20, False, "fixed_pan", "室外"),
+            (20, False, "walk", "馆内"),
+        ):
             with self.subTest(t=t, mode=mode, label=label):
                 self.route["track"][1].update(t_sec=t, break_before=split)
                 self.route["capture_mode"] = mode
                 self.route["segments"][0]["label"] = label
                 self.assertEqual(self.match()["matched_roads"], [])
 
+        # 新契约：OVERSPEED / TELEPORT_JUMP 为 soft_warn，_track_passes 不切断连拍轨迹
+        for t, mode, expected_kind in (
+            (2, "bike", "TELEPORT_JUMP"),
+            (3.5, "bike", "OVERSPEED"),
+        ):
+            with self.subTest(soft_warn=expected_kind):
+                self.route["track"][1].update(t_sec=t, xy=[60, 0], break_before=False)
+                self.route["capture_mode"] = mode
+                self.route["segments"][0]["label"] = "室外"
+                anomalies = validate.analyze_track_physics(self.route)
+                self.assertEqual([a["kind"] for a in anomalies], [expected_kind])
+                self.assertEqual(anomalies[0]["severity"], "soft_warn")
+                res = self.match()
+                self.assertEqual(len(res["passes"]), 1)
+                self.assertEqual(len(res["matched_roads"]), 1)
+                self.assertAlmostEqual(res["matched_roads"][0]["length_m"], 60.0, places=2)
+
+        # OUT_OF_BOUNDS 为 hard_break，必须切轨
+        oob_route = copy.deepcopy(self.route)
+        oob_route["track"] = [
+            {"t_sec": 0, "xy": [0, 0]},
+            {"t_sec": 10, "xy": [30, 0]},
+            {"t_sec": 20, "xy": [9999, 0]},
+            {"t_sec": 30, "xy": [60, 0]},
+            {"t_sec": 40, "xy": [90, 0]},
+        ]
+        anomalies = validate.analyze_track_physics(oob_route)
+        self.assertTrue(any(a["kind"] == "OUT_OF_BOUNDS" and a["severity"] == "hard_break" for a in anomalies))
+        passes = build._track_passes(oob_route["track"], anomalies)
+        self.assertEqual(len(passes), 2)
+
+    def test_same_pass_short_gap_stitching_threshold(self):
+        # 同 pass 同路 <=18 m 过渡缝隙自动缝合为 1 段连续覆盖
+        self.route["capture_mode"] = "bike"
+        self.route["track"] = [
+            {"t_sec": 0, "xy": [0, 0]},
+            {"t_sec": 4, "xy": [40, 0]},
+            {"t_sec": 5, "xy": [48, 5]},
+            {"t_sec": 6, "xy": [56, 0]},
+            {"t_sec": 10, "xy": [100, 0]},
+        ]
+        stitched = self.match()["matched_roads"]
+        self.assertEqual(len(stitched), 1)
+        self.assertAlmostEqual(stitched[0]["u0"], 0.0, places=3)
+        self.assertAlmostEqual(stitched[0]["u1"], 1.0, places=3)
+
+        # 超过 18 m 的真实空隙（~26 m）不缝合
+        self.route["track"] = [
+            {"t_sec": 0, "xy": [0, 0]},
+            {"t_sec": 3, "xy": [34, 0]},
+            {"t_sec": 4.5, "xy": [47, 8]},
+            {"t_sec": 6, "xy": [62, 0]},
+            {"t_sec": 10, "xy": [100, 0]},
+        ]
+        unstitched = self.match()["matched_roads"]
+        self.assertEqual(len(unstitched), 2)
+
+
+class SnapRouteTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = common.load_campus_catalog()
+        cls.graph = common.build_road_graph(cls.catalog)
+
+    def _synthetic_catalog(self):
+        # L 型路网（含弧形拐弯）+ 支路，方便精确检验寻路、弯道加密、插值与 off_road
+        roads = [
+            {
+                "segment_key": "roads:100:0", "osm_id": 100, "part": 0,
+                "name": "主干道东段", "highway": "residential", "layer": 0,
+                "district_id": "taishan", "co_districts": [],
+                "xy": [[0.0, 0.0], [80.0, 0.0]],
+            },
+            {
+                "segment_key": "roads:101:0", "osm_id": 101, "part": 0,
+                "name": "弯道北段", "highway": "residential", "layer": 0,
+                "district_id": "taishan", "co_districts": [],
+                "xy": [[80.0, 0.0], [95.0, 15.0], [100.0, 35.0], [100.0, 100.0]],
+            },
+            {
+                "segment_key": "roads:102:0", "osm_id": 102, "part": 0,
+                "name": "绕行支路", "highway": "service", "layer": 0,
+                "district_id": "taishan", "co_districts": [],
+                "xy": [[0.0, 0.0], [0.0, 100.0], [100.0, 100.0]],
+            },
+        ]
+        return {
+            "meta": self.catalog["meta"],
+            "roads": roads,
+            "roads_by_key": {r["segment_key"]: r for r in roads},
+            "roads_by_id": {r["osm_id"]: r for r in roads},
+            "context_roads_nearby": [],
+            "buildings_index": self.catalog["buildings_index"],
+            "buildings_geo": self.catalog["buildings_geo"],
+        }
+
+    def test_dijkstra_densify_monotonic_time_and_zero_false_break(self):
+        cat = self._synthetic_catalog()
+        graph = common.build_road_graph(cat)
+        start_nid = graph["road_nodes"]["roads:100:0"][0]
+        end_nid = graph["road_nodes"]["roads:101:0"][-1]
+        payload = {
+            "video_id": "vid-202612-snap-demo-01",
+            "title": "泰山 · 两段式寻路连线测试",
+            "captured_month": "2026-12",
+            "duration_sec": 60.0,
+            "districts": ["taishan"],
+            "capture_mode": "bike",
+            "waypoints": [
+                {
+                    "t_sec": 0.0,
+                    "node_id": start_nid,
+                    "label": "起点路口",
+                    "certainty": "observed",
+                    "break_before": True,  # 首点假断轨必须被剥离
+                },
+                {
+                    "t_sec": 50.0,
+                    "node_id": end_nid,
+                    "via_road_keys": ["roads:100:0", "roads:101:0"],
+                    "label": "终点路口",
+                    "certainty": "observed",
+                },
+                {
+                    "t_sec": 50.0,
+                    "node_id": end_nid,
+                    "break_before": True,  # 同秒假断轨必须被剥离
+                    "scenery_note": "终点周边树荫清晰。",
+                },
+            ],
+            "segments": [{
+                "t_start": 0.0, "t_end": 50.0, "label": "东段经弯道北上",
+                "quality": "day_clear", "permanent_summary": "双车道校道与弯道。",
+            }],
+        }
+        route_v2, report = snap_route.snap_route(payload, catalog=cat, graph=graph)
+        self.assertEqual(route_v2["schema_version"], 2)
+        self.assertEqual(route_v2["track_source"], "road_snapped")
+        self.assertEqual(report["validation_errors"], [])
+        self.assertEqual(
+            [a for a in report["physics_anomalies"] if a["kind"] == "FALSE_EXPLICIT_BREAK"],
+            [],
+        )
+        track = route_v2["track"]
+        self.assertGreaterEqual(len(track), 8)
+        # 必须走 roads:100:0 + roads:101:0（经过 [80, 0] 附近），而非绕行支路 [0, 100]
+        self.assertTrue(any(abs(pt["xy"][0] - 80.0) <= 2.0 and abs(pt["xy"][1]) <= 2.0 for pt in track))
+        self.assertFalse(any(abs(pt["xy"][0]) <= 2.0 and abs(pt["xy"][1] - 100.0) <= 2.0 for pt in track))
+        # 相邻点距 <= 30 m，且时间戳严格单调递增
+        for a, b in zip(track, track[1:]):
+            self.assertLessEqual(math.dist(a["xy"], b["xy"]), 30.0)
+            self.assertGreater(b["t_sec"], a["t_sec"])
+            self.assertFalse(b.get("break_before", False))
+        self.assertEqual(track[-1].get("scenery_note"), "终点周边树荫清晰。")
+
+    def test_multi_slice_merge_dedup_and_off_road_shape(self):
+        cat = self._synthetic_catalog()
+        graph = common.build_road_graph(cat)
+        n0 = graph["road_nodes"]["roads:100:0"][0]
+        n_mid = graph["road_nodes"]["roads:100:0"][-1]
+        slice1 = {
+            "video_id": "vid-202612-snap-merge-01",
+            "title": "泰山 · 多切片与操场保形测试",
+            "captured_month": "2026-12",
+            "duration_sec": 40.0,
+            "districts": ["taishan"],
+            "capture_mode": "walk",
+            "waypoints": [
+                {"t_sec": 0.0, "node_id": n0, "label": "路口A", "certainty": "observed"},
+                {"t_sec": 20.0, "node_id": n_mid, "label": "转角B"},
+            ],
+            "segments": [{
+                "t_start": 0.0, "t_end": 20.0, "label": "东段",
+                "quality": "day_clear", "permanent_summary": "校道东段。",
+            }],
+        }
+        slice2 = {
+            "video_id": "vid-202612-snap-merge-01",
+            "duration_sec": 55.0,
+            "districts": ["taishan"],
+            "capture_mode": "walk",
+            "waypoints": [
+                # 重叠窗内同路口，应与 slice1 的 20.0s 打卡合并去重，保留更全信息
+                {
+                    "t_sec": 21.0, "node_id": n_mid, "certainty": "observed",
+                    "scenery_note": "转角广场入口清晰。",
+                },
+                # off_road 保形：直接保留指定坐标，不被吸附到道路
+                {
+                    "t_sec": 50.0, "xy": [140.0, -45.0], "off_road": True,
+                    "label": "运动场跑道外侧", "certainty": "observed",
+                },
+            ],
+            "segments": [
+                {
+                    "t_start": 0.0, "t_end": 20.0, "label": "东段",
+                    "quality": "day_clear", "permanent_summary": "校道东段（更完整描述）。",
+                },
+                {
+                    "t_start": 20.0, "t_end": 50.0, "label": "操场外围",
+                    "quality": "day_clear", "permanent_summary": "塑胶跑道外侧步道。",
+                },
+            ],
+        }
+        merged = snap_route.merge_inputs([slice1, slice2])
+        self.assertEqual(len(merged["waypoints"]), 3)
+        self.assertEqual(merged["waypoints"][1]["scenery_note"], "转角广场入口清晰。")
+        self.assertEqual(len(merged["segments"]), 2)
+        self.assertIn("更完整描述", merged["segments"][0]["permanent_summary"])
+
+        route_v2, report = snap_route.snap_route(merged, catalog=cat, graph=graph)
+        self.assertEqual(report["validation_errors"], [])
+        self.assertEqual(route_v2["track"][-1]["xy"], [140.0, -45.0])
+        self.assertEqual(report["waypoint_snaps"][-1]["method"], "off_road")
+        self.assertEqual(report["waypoint_snaps"][-1]["snap_dist_m"], 0.0)
+        for a, b in zip(route_v2["track"], route_v2["track"][1:]):
+            self.assertLessEqual(math.dist(a["xy"], b["xy"]), 30.0)
+            self.assertGreater(b["t_sec"], a["t_sec"])
+
+    def test_multi_slice_partial_segment_overlap_trimmed_and_preserves_observations(self):
+        cat = self._synthetic_catalog()
+        graph = common.build_road_graph(cat)
+        n0 = graph["road_nodes"]["roads:100:0"][0]
+        n1 = graph["road_nodes"]["roads:100:0"][-1]
+        n2 = graph["road_nodes"]["roads:101:0"][-1]
+        building_ids = list(cat["buildings_index"].keys())[:2]
+        b0 = cat["buildings_index"][building_ids[0]]
+        b1 = cat["buildings_index"][building_ids[1]]
+        slice1 = {
+            "video_id": "vid-202612-snap-trim-01",
+            "title": "泰山 · 跨切片段落边界裁平测试",
+            "captured_month": "2026-12",
+            "duration_sec": 60.0,
+            "districts": ["taishan"],
+            "capture_mode": "bike",
+            "waypoints": [
+                {"t_sec": 0.0, "node_id": n0, "label": "起点", "certainty": "observed"},
+                {"t_sec": 30.0, "node_id": n1, "label": "中转路口", "certainty": "observed"},
+            ],
+            "segments": [{
+                "t_start": 0.0, "t_end": 30.0, "label": "东段",
+                "quality": "day_clear", "permanent_summary": "双车道沥青校道。",
+                "visible_buildings": [{
+                    "building_id": building_ids[0], "name": b0["name"],
+                    "side": "left", "certainty": "observed",
+                }],
+                "observations": [{
+                    "category": "road_surface", "detail": "前段沥青路面平整。",
+                    "certainty": "observed", "basis": "video_frame",
+                    "permanence": "permanent", "t_sec": 12.0,
+                }],
+            }],
+        }
+        slice2 = {
+            "video_id": "vid-202612-snap-trim-01",
+            "duration_sec": 60.0,
+            "districts": ["taishan"],
+            "capture_mode": "bike",
+            "waypoints": [
+                {"t_sec": 30.5, "node_id": n1, "label": "中转路口", "certainty": "observed"},
+                {"t_sec": 60.0, "node_id": n2, "label": "终点", "certainty": "observed"},
+            ],
+            "segments": [
+                {
+                    # 与 slice1 [0, 30] 存在 10s 轻微重叠（33% < 80%），起点应自动裁平至 30.0
+                    "t_start": 20.0, "t_end": 60.0, "label": "弯道北段",
+                    "quality": "day_clear", "permanent_summary": "转弯北上校道。",
+                    "observations": [
+                        {
+                            "category": "greenery", "detail": "重叠窗内两侧高大乔木成排。",
+                            "certainty": "observed", "basis": "video_frame",
+                            "permanence": "permanent", "t_sec": 25.0,
+                        },
+                        {
+                            "category": "roadside_facility", "detail": "北段东侧连续路缘护栏。",
+                            "certainty": "observed", "basis": "video_frame",
+                            "permanence": "permanent", "t_sec": 42.0,
+                        },
+                    ],
+                },
+                {
+                    # 裁平后时长 <= 0 的重叠子段，其独有楼栋与观察记录应合并进前段而不丢弃
+                    "t_start": 48.0, "t_end": 58.0, "label": "子段补充",
+                    "quality": "day_clear", "permanent_summary": "子段补充摘要。",
+                    "visible_buildings": [{
+                        "building_id": building_ids[1], "name": b1["name"],
+                        "side": "right", "certainty": "observed",
+                    }],
+                    "observations": [{
+                        "category": "elevation", "detail": "末端呈轻微缓上坡。",
+                        "certainty": "observed", "basis": "video_frame",
+                        "permanence": "permanent", "t_sec": 52.0,
+                    }],
+                },
+            ],
+        }
+        merged = snap_route.merge_inputs([slice1, slice2])
+        segs = merged["segments"]
+        self.assertEqual(len(segs), 2)
+        self.assertEqual((segs[0]["t_start"], segs[0]["t_end"]), (0.0, 30.0))
+        self.assertEqual((segs[1]["t_start"], segs[1]["t_end"]), (30.0, 60.0))
+        for prev_seg, next_seg in zip(segs, segs[1:]):
+            self.assertLessEqual(prev_seg["t_end"], next_seg["t_start"])
+        # 重叠窗内 t_sec=25.0 的观察迁入前段，非重叠及被吞并子段观察与楼栋全部保留
+        seg0_details = {o["detail"] for o in segs[0]["observations"]}
+        seg1_details = {o["detail"] for o in segs[1]["observations"]}
+        self.assertIn("前段沥青路面平整。", seg0_details)
+        self.assertIn("重叠窗内两侧高大乔木成排。", seg0_details)
+        self.assertIn("北段东侧连续路缘护栏。", seg1_details)
+        self.assertIn("末端呈轻微缓上坡。", seg1_details)
+        self.assertEqual(
+            {b["building_id"] for b in segs[1]["visible_buildings"]},
+            {building_ids[1]},
+        )
+
+        route_v2, report = snap_route.snap_route(merged, catalog=cat, graph=graph)
+        self.assertEqual(report["validation_errors"], [])
+        self.assertEqual(report["validation_warnings"], [])
+        self.assertEqual(len(route_v2["segments"]), 2)
+
 
 class GPXTest(unittest.TestCase):
-    def import_track(self, shift=0):
+    def import_track(self, shift=0, info=None, offset=None, duration=10):
         line = [(1400 + i * 5, 0) for i in range(5)] + [(1420, 5), (1420, 10)]
         meta = common.campus_meta()
         catalog = {"meta": meta, "roads": [{"xy": line}], "context_roads_nearby": []}
@@ -1074,7 +1558,9 @@ class GPXTest(unittest.TestCase):
             common.write_text_lf(path, '<gpx xmlns="http://www.topografix.com/GPX/1/1" '
                                  'version="1.1" creator="test"><trk><trkseg>' +
                                  ''.join(points) + '</trkseg></trk></gpx>')
-            return extract_l1.import_gpx_track(path, "vid-202612-demo-01", {}, {}, 10, catalog)
+            return extract_l1.import_gpx_track(
+                path, "vid-202612-demo-01", info or {}, {}, duration, catalog, offset=offset
+            )
 
     def test_wgs84_simplifies_straights_and_locks_ends(self):
         track = self.import_track()
@@ -1083,6 +1569,27 @@ class GPXTest(unittest.TestCase):
             self.assertEqual(set(point), {"xy", "t_sec", "locked"})
             self.assertLess(math.dist(point["xy"], xy), 0.01)
         self.assertTrue(track[0]["locked"] and track[-1]["locked"])
+
+    def test_gpx_offset_explicitly_overrides_creation_time_and_draft_merges_gpx(self):
+        # creation_time 偏差 600 秒时，不传 offset 会因无重合报错；显式传 offset=1.5 必须优先生效
+        info = {"format": {"tags": {"creation_time": "2026-12-01T07:50:00Z"}}}
+        with self.assertRaisesRegex(ValueError, "无有效重合"):
+            self.import_track(info=info, offset=None, duration=10)
+        track = self.import_track(info=info, offset=1.5, duration=10)
+        self.assertEqual([p["t_sec"] for p in track], [1.5, 5.5, 7.5])
+
+        catalog = common.load_campus_catalog()
+        with tempfile.TemporaryDirectory() as temp:
+            local = Path(temp)
+            draft = extract_l1._write_draft(
+                local, "vid-202612-gpx-draft-01", "泰山 · GPX 合入草稿测试",
+                "2026-12", 10.0, ["taishan"], "bike", gpx_track=track,
+            )
+            self.assertEqual(draft["schema_version"], 2)
+            self.assertEqual(draft["track_source"], "gpx")
+            self.assertEqual([p["t_sec"] for p in draft["track"]], [1.5, 5.5, 7.5])
+            errors, _ = validate.validate_route(draft, catalog)
+            self.assertEqual(errors, [])
 
     def test_gcj02_systematic_offset_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "GCJ-02"):
@@ -2859,10 +3366,19 @@ class HelperTest(unittest.TestCase):
 
     def test_default_fps(self):
         self.assertEqual(extract_l1.default_fps(None, 30), 0.5)
-        self.assertEqual(extract_l1.default_fps(None, 60), 0.2)
+        self.assertEqual(extract_l1.default_fps(None, 60), 0.25)
+        self.assertEqual(extract_l1.default_fps(None, 120, "walk"), 0.25)
+        self.assertEqual(extract_l1.default_fps(None, 120, "bike"), 0.5)
+        self.assertEqual(extract_l1.default_fps(None, 45, "walk"), 0.5)
         self.assertEqual(extract_l1.default_fps(1.5, 30), 1.5)
         with self.assertRaises(ValueError):
             extract_l1.default_fps(0, 30)
+
+    def test_parse_keyframe_secs(self):
+        self.assertEqual(extract_l1.parse_keyframe_secs("12.5,01:00,12.5", 100.0), [12.5, 60.0])
+        self.assertEqual(extract_l1.parse_keyframe_secs(None, 100.0), [])
+        with self.assertRaises(ValueError):
+            extract_l1.parse_keyframe_secs("105", 100.0)
 
     def test_l2_frame_cap(self):
         effective, count = extract_l2.clamp_fps(0, 100, 1.0)
@@ -2931,19 +3447,46 @@ class ExtractIntegrationTest(unittest.TestCase):
         self.assertEqual(sheet.read_bytes()[:2], b"\xff\xd8")
         candidate_path = self.local / "candidates" / f"{video_id}.candidates.json"
         candidate_text = candidate_path.read_text(encoding="utf-8")
-        self.assertNotIn("xy", candidate_text)
         self.assertNotIn(str(self.root), candidate_text)
+        self.assertIsNone(re.search(r"(?<!\d)(?:113|23)\.\d{3,}", candidate_text))
         candidate = json.loads(candidate_text)
+        self.assertEqual(candidate["schema_version"], 2)
         self.assertFalse(candidate["gps_hint_used"])
         self.assertIn("taishan", candidate["districts"])
+        self.assertTrue(candidate["intersections"])
+        self.assertIn("start_xy", candidate["roads"][0])
         manifest_text = manifest_path.read_text(encoding="utf-8")
         self.assertNotIn(str(self.root), manifest_text)
         self.assertNotIn("OneDrive", manifest_text)
         draft = common.load_json_strict(
             self.local / "drafts" / f"{video_id}.draft.json")
+        self.assertEqual(draft["schema_version"], 2)
+        self.assertEqual(draft["track_source"], "ai_draft")
         errors, warnings = validate.validate_route(draft, self.catalog)
         self.assertEqual(errors, [])
         self.assertEqual(warnings, [])
+
+        # 重跑 --no-preview-video 保留既有 media_relpath，且 --keyframe-sec 可精抽转弯原画帧
+        code = extract_l1.main([
+            "--input", str(self.source),
+            "--video-id", video_id,
+            "--title", "泰山 · 合成测试环拍",
+            "--districts", "taishan",
+            "--local-dir", str(self.local),
+            "--no-preview-video",
+            "--keyframe-sec", "1.5,4",
+            "--ffmpeg", FFMPEG,
+            "--ffprobe", FFPROBE,
+        ])
+        self.assertEqual(code, 0)
+        manifest2 = common.load_json_strict(manifest_path)
+        entry2 = manifest2["videos"][video_id]
+        self.assertEqual(entry2["media_relpath"], f"videos/{video_id}.mp4")
+        self.assertEqual([k["t_sec"] for k in entry2["keyframes"]], [1.5, 4.0])
+        for kf in entry2["keyframes"]:
+            kf_path = self.local / kf["relpath"]
+            self.assertTrue(kf_path.is_file())
+            self.assertEqual(kf_path.read_bytes()[:2], b"\xff\xd8")
         code = extract_l2.main([
             "--local-dir", str(self.local),
             "--video-id", video_id,
@@ -2969,6 +3512,38 @@ class ExtractIntegrationTest(unittest.TestCase):
         self.assertIn("永久/临时", dossier)
         self.assertIn("observed", dossier)
         self.assertNotIn(str(self.root), dossier)
+
+    def test_same_path_input_preserves_original_without_preview_overwrite(self):
+        video_id = "vid-202612-ts-samepath-01"
+        local_same = self.root / "local_same"
+        same_video = local_same / "videos" / f"{video_id}.mp4"
+        same_video.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(self.source, same_video)
+        before_sha = hashlib.sha256(same_video.read_bytes()).hexdigest()
+
+        buf = io.StringIO()
+        with mock.patch.object(
+            extract_l1, "_make_preview",
+            side_effect=AssertionError("同路径原片不得调用 _make_preview 覆写"),
+        ), redirect_stdout(buf):
+            code = extract_l1.main([
+                "--input", str(same_video),
+                "--video-id", video_id,
+                "--title", "泰山 · 同路径防覆写原片测试",
+                "--districts", "taishan",
+                "--local-dir", str(local_same),
+                "--ffmpeg", FFMPEG,
+                "--ffprobe", FFPROBE,
+            ])
+        self.assertEqual(code, 0)
+        after_sha = hashlib.sha256(same_video.read_bytes()).hexdigest()
+        self.assertEqual(after_sha, before_sha)
+        manifest = common.load_json_strict(local_same / "manifest.local.json")
+        self.assertEqual(
+            manifest["videos"][video_id]["media_relpath"],
+            f"videos/{video_id}.mp4",
+        )
+        self.assertIn("已跳过转码并保留原片", buf.getvalue())
 
 
 class SyncCatalogTest(unittest.TestCase):

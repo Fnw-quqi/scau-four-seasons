@@ -19,12 +19,12 @@ description: 五山校园实拍视频两级采证、脱敏 L1 路书编录、按
 
 ### 定轨优先级（新拍视频必看）
 
-1. **优先本机导入 WGS84 `.gpx`（0-token 生成连续轨迹）**：拍摄时同步记录 WGS84 原始坐标 `.gpx`，在 `extract_l1.py` 传入 `--gpx`（或将同名 `.gpx` 放在原视频同目录自动探测；视频缺少 `creation_time` 时可用 `--gpx-offset` 指定首点对齐到第几秒）。脚本会自动拦截 GCJ-02 火星坐标，仅将脱敏后的校内平面米制坐标 `xy` 与秒数写入本机 `<local-dir>/gpx_tracks/<video_id>.track.json`（`track_source: "gpx"`），**严禁把 `.gpx` 提交进 Git 或在公开 JSON 中提及 `.gpx` 文件名**。
-2. **无 GPX 时（大白话骨架 + AI 初稿 + 网页拉线纠偏）**：先由作者口述大白话路线骨架，再由 AI 对照联系表与候选清单产出连续轨迹初稿（`track_source: "ai_draft"`，全部标 `review_status: "unverified"`），最后在本机覆盖地图网页用「点图拉线纠偏」拖动节点对齐视频画面，消除全部物理异常后再锁定 `human_verified`。
+1. **优先本机导入 WGS84 `.gpx`（0-token 生成连续轨迹）**：拍摄时同步记录 WGS84 原始坐标 `.gpx`，在 `extract_l1.py` 传入 `--gpx`（或将同名 `.gpx` 放在原视频同目录自动探测；显式传入 `--gpx-offset` 时**强制优先于视频 `creation_time`** 指定 GPX 首点对齐秒数）。脚本会自动拦截 GCJ-02 火星坐标，将脱敏后的校内平面米制坐标 `xy` 与秒数写入 `<local-dir>/gpx_tracks/<video_id>.track.json` 并自动合入 Schema v2 `.draft.json` 草稿（`track_source: "gpx"`），**严禁把 `.gpx` 提交进 Git 或在公开 JSON 中提及 `.gpx` 文件名**。
+2. **无 GPX 时（两段式标准流程：AI 语义路口打卡 + `snap_route.py` 路网自动连线 + 网页微调）**：**严禁 AI 盲猜密集 `(x, y)` 坐标**。先由作者提供大白话骨架或由 AI 看高清联系表，仅产出轻量「语义路口打卡 JSON（`waypoints.json`）」（记录 `t_sec`、路口 `node_id` / 道路 `road_key` / `via_road_keys` 或无路区 `off_road` 与语义大段），再运行 `python3 -I tools/fieldwork/snap_route.py` 沿校园 OSM 真实路网自动 Dijkstra 寻路、弯道加密（相邻点距 ≤ 30 m）并按弧长单调插值时间戳，产出 `track_source: "road_snapped"` 的 Schema v2 路书（全部标 `review_status: "unverified"`）；最后在本机覆盖地图网页用「点图拉线纠偏」复核微调并锁定 `human_verified`。
 
 ### 编录四步流程
 
-1. **0-token 本机预处理**：在仓库根目录运行 `extract_l1.py`，调用本机 `ffprobe`/`ffmpeg` 读取基础时长与拍摄年月（丢弃设备与定位标签），默认按 `0.2 fps`（不足 60 秒自动 `0.5 fps`）生成带时间戳的 3×3 九宫格联系表、缩略图与周边道路（含校外 500 m 邻近路）/楼栋候选清单。需要网页看片或加密复核转弯处时，追加 `--preview-video` 生成本机 480p 预览片。
+1. **0-token 本机预处理**：在仓库根目录运行 `extract_l1.py`，调用本机 `ffprobe`/`ffmpeg` 读取基础时长与拍摄年月（丢弃设备与定位标签），按拍摄模式自动分级抽帧——**骑行（`bike`）或不足 60 秒默认 `0.5 fps`（2 秒/帧），步行（`walk`）等其余默认 `0.25 fps`（4 秒/帧）**——生成 640px 清晰 3×3 九宫格联系表、缩略图、默认开启的 480p 本机预览片（已有预览片时可用 `--no-preview-video` 跳过且保留既有 `media_relpath`）、含道路几何与路口节点（`N001..`）的 v2 候选清单，以及直接可用的 Schema v2 `.draft.json` 草稿。转弯模糊处可用 `--keyframe-sec 12.5,48,132` 直接从原片精抽全分辨率单帧。
 
 ~~~sh
 python3 -I tools/fieldwork/extract_l1.py \
@@ -32,13 +32,22 @@ python3 -I tools/fieldwork/extract_l1.py \
   --video-id vid-YYYYMM-ts-route-01 \
   --title "片区 · 起点至终点" \
   --districts taishan \
+  --capture-mode bike \
   --local-dir "<local-dir>" \
-  --preview-video \
   --gpx "<optional-wgs84.gpx>"
 ~~~
 
-2. **编录 Schema v2 连续轨迹与语义大段**：结合联系表、候选清单（[roads.csv](../../../docs/progress/districts/roads.csv) / [exteriors.csv](../../../docs/progress/districts/exteriors.csv)）编写 `docs/progress/fieldwork/routes/<video_id>.json`。
-   - 顶层写入 `schema_version: 2`、`track_source`（`gpx` / `ai_draft` / `human_edit` / `migrated_v1`）、`edit_version`（正整数乐观锁）与完整连续的 `track[]`。每个点必填 `t_sec` 与校内平面米制 `xy`，按需保留 `label`、`certainty`、`rating`、`scenery_note`（≤ 120 字周边实景说明，严禁写入任何隐私或路径）、`locked`（时间锁，避免网页拉线时被改写时间）、`t_end_sec`（原地停留离开秒数）与 `break_before`（显式断轨，仅用于真实跳段且禁止插值）。
+2. **两段式路网连线与 Schema v2 编录**：结合 640px 联系表、v2 候选清单（含路口 `intersections` 与 [roads.csv](../../../docs/progress/districts/roads.csv) / [exteriors.csv](../../../docs/progress/districts/exteriors.csv)）产出最终路书 `docs/progress/fieldwork/routes/<video_id>.json`。
+   - **无 GPX 视频必走两段式**：AI 看图仅写轻量 `waypoints.json`（长视频可拆切片分别输出），再执行下述命令确定性生成贴路轨迹与单调时间轴，严禁手写密集 `(x, y)`：
+
+~~~sh
+python3 -I tools/fieldwork/snap_route.py \
+  --inputs "<local-dir>/waypoints/vid-YYYYMM-ts-route-01.json" \
+  --out docs/progress/fieldwork/routes/vid-YYYYMM-ts-route-01.json \
+  --report
+~~~
+
+   - 顶层写入 `schema_version: 2`、`track_source`（`gpx` / `road_snapped` / `ai_draft` / `human_edit` / `migrated_v1`）、`edit_version`（正整数乐观锁）与完整连续的 `track[]`。每个点必填 `t_sec` 与校内平面米制 `xy`，按需保留 `label`、`certainty`、`rating`、`scenery_note`（≤ 120 字周边实景说明，严禁写入任何隐私或路径）、`locked`（时间锁，避免网页拉线时被改写时间）、`t_end_sec`（原地停留离开秒数）与 `break_before`（显式断轨，**仅允许用于真实跳剪且 `dt > 0` 处；严禁对连拍同秒路口打 `break_before: true`，否则触发 `FALSE_EXPLICIT_BREAK` 无条件报错**）。
    - `segments[]` 按真实路口、大段或画质变化划分，可选填 `label` 标注语义段名，无需填写 `road` 或 `anchors`。可见楼栋使用标准 `building_id`（如 `TS-015`）；底图暂缺轮廓的未定位楼栋同样照实记录。
    - 按需填写光照时段 `time_of_day`（路线级 `day`/`night`/`mixed`，片段级 `day`/`night`，须与 `quality` 一致）与五档评级 `rating`（`excellent` 很好 / `good` 好 / `fair` 中 / `poor` 差；覆盖索引中未拍为 `uncovered`）。
 3. **强制三态、夜景降级与 12-29 编录硬纪律**：
@@ -47,9 +56,9 @@ python3 -I tools/fieldwork/extract_l1.py \
    - 当片段 `quality` 为 `night` 或 `backlight_shaky` 时，必须设 `night_degraded: true`；**只允许记录**路线走向、可见建筑大体量与位置关系、显著光源，以及轮廓清楚的泛称绿化（`greenery`）或路侧设施（`roadside_facility`）。对 `signage`、`material`、`railing_count`、`tree_species` 四类细部严禁猜写，若需登记待核则 `certainty` 必须为 `unreadable`。夜景段若标 `rating: "excellent"`，`validate.py` 会发出警告，须确认近距离照明确实清晰无暗部脑补。
    - AI 初标时，路线顶层与所有片段的 `review_status` 一律写 `"unverified"`。
    - **严禁把未人工核验（`unverified`）的旧路书当硬防坑规则灌给子代理**：未核验旧稿可能含错绑或跳点，喂给下游代理会造成先验毒化、错上加错。
-   - **严禁脑补“视频剪辑跳接”圆场**：遇到轨迹瞬移、同秒异位、超速或断轨，必须立即停下重查画面与底图，查明真实路线或标出待作者核对，绝不编造“视频被剪辑过”来强行解释。
-   - **长视频拆段与转弯加密复核**：超过 **6 分钟**的长视频必须拆段编录，防止后半段注意力衰减飘移；当 5 秒联系表看不清路口转弯方向时，允许从本机 480p 预览片按 **1 fps** 做局部加密复核，不得凭猜转弯。
-4. **物理连续性体检与网页拉线核验**：交付前必跑 `validate.py` 做 Schema、主键、三态防致幻、隐私正则与**物理连续性体检**（步行 ≤ 4.5 m/s、骑行/混合 ≤ 15.0 m/s、定点环拍 ≤ 6.0 m/s，检测超速、跳变、同秒异位、显式断轨与越界）。`unverified` 草稿阶段物理异常会报警告并在地图标红；再运行 `build.py --out .wushan-parts/fieldwork --serve 4387 --local-dir "<local-dir>"` 在本机 `127.0.0.1` 打开网页，结合只读视频流用「点图拉线纠偏」把红点逐一拖顺，经作者人工核对且零物理异常后，方可锁定 `review_status: "human_verified"`（已核验路书存在任何物理异常都会被 `validate.py` 硬拦截）。
+   - **严禁脑补“视频剪辑跳接”或滥用 `break_before` 圆场**：遇到轨迹瞬移、同秒异位、超速或断轨，必须立即停下重查画面与底图，查明真实路线或标出待作者核对，绝不编造“视频被剪辑过”强行解释，更严禁在连拍同秒路口打 `break_before: true`（`FALSE_EXPLICIT_BREAK` 会在草稿阶段也直接硬拦截）。
+   - **长视频拆段与转弯加密复核**：超过 **6 分钟**的长视频必须拆段编录（各切片独立输出 `waypoints` JSON，再由 `snap_route.py --inputs ...` 合并去重）；当联系表看不清路口转弯方向时，用 `extract_l1.py --keyframe-sec` 精抽原分辨率单帧或从本机 480p 预览片按 **1 fps** 做局部加密复核，不得凭猜转弯。
+4. **物理连续性体检与网页拉线核验**：交付前必跑 `validate.py` 做 Schema、主键、三态防致幻、隐私正则与**物理连续性体检**（步行 ≤ 4.5 m/s、骑行/混合 ≤ 15.0 m/s、定点环拍 ≤ 6.0 m/s，检测超速、跳变、同秒异位、点距/时距过稀 `SPARSE_GAP`、假断轨 `FALSE_EXPLICIT_BREAK`、显式断轨与越界）。其中 `FALSE_EXPLICIT_BREAK` 无条件报错；`OVERSPEED`/`TELEPORT_JUMP`/`SPARSE_GAP`/`SAME_TIME_JUMP` 属于 `soft_warn`，在 `unverified` 草稿阶段仅标红提醒、**覆盖地图与编译器绝不因软警切断连拍轨迹**（仅 `OUT_OF_BOUNDS` 与合法 `dt > 0` 的 `EXPLICIT_BREAK` 切轨，且同趟同路 ≤ 18 m 短缝隙自动缝合）。再运行 `build.py --out .wushan-parts/fieldwork --serve 4387 --local-dir "<local-dir>"` 在本机 `127.0.0.1` 打开网页，结合只读视频流用「点图拉线纠偏」把红点逐一拖顺，经作者人工核对且零物理异常后，方可锁定 `review_status: "human_verified"`。
 
 ## 单点手机 GPS 防误导
 

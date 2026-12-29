@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
-import statistics
 import json
 import math
+import os
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -248,20 +249,29 @@ def _gpx_points(path: Path):
     return points
 
 
-def import_gpx_track(path, video_id, info, stream, duration, catalog, *, offset=0.0):
+def _align_gpx_points(times, info, stream, offset=None) -> list[float]:
+    """显式传入 offset（非 None）时强制优先按 offset 对齐首点秒数，否则优先用 creation_time。"""
+    if offset is not None:
+        if not math.isfinite(offset):
+            raise ValueError("--gpx-offset 必须是有限秒数")
+        origin = times[0]
+        return [(stamp - origin).total_seconds() + offset for stamp in times]
+    creation = _creation_time(info, stream)
+    if creation is None:
+        origin = times[0]
+        return [(stamp - origin).total_seconds() for stamp in times]
+    return [(stamp - creation).total_seconds() for stamp in times]
+
+
+def import_gpx_track(path, video_id, info, stream, duration, catalog, *, offset=None):
     """返回只含本机平面米制 xy 与秒数的简化轨迹。"""
-    if not math.isfinite(offset):
+    if offset is not None and not math.isfinite(offset):
         raise ValueError("--gpx-offset 必须是有限秒数")
     raw_points = _gpx_points(Path(path))
     times = [point[0] for point in raw_points]
     if any(b < a for a, b in zip(times, times[1:])):
         raise ValueError("GPX 时间戳必须单调递增")
-    creation = _creation_time(info, stream)
-    if creation is None:
-        origin = times[0]
-        aligned = [(stamp - origin).total_seconds() + offset for stamp in times]
-    else:
-        aligned = [(stamp - creation).total_seconds() for stamp in times]
+    aligned = _align_gpx_points(times, info, stream, offset=offset)
     converted = [
         {"t_sec": round(seconds, 3),
          "xy": list(common.wgs84_to_campus_xy(lon, lat, catalog["meta"])),
@@ -340,13 +350,40 @@ def parse_districts(text: str) -> list[str]:
     return selected
 
 
-def default_fps(explicit, duration: float) -> float:
+def default_fps(explicit, duration: float, capture_mode: str = "walk") -> float:
     if explicit is not None:
         value = float(explicit)
         if not math.isfinite(value) or value <= 0:
             raise ValueError("--fps 必须为正数")
         return value
-    return 0.5 if duration < 60 else 0.2
+    if duration < 60 or capture_mode == "bike":
+        return 0.5
+    return 0.25
+
+
+def parse_keyframe_secs(text: str | None, duration: float) -> list[float]:
+    """解析逗号分隔的关键帧秒数列表（兼容 MM:SS），去重并保序。"""
+    if not text:
+        return []
+    tokens = [token.strip() for token in re.split(r"[,，\s]+", str(text).strip()) if token.strip()]
+    secs: list[float] = []
+    seen: set[float] = set()
+    for token in tokens:
+        sec = common.parse_timestamp(token)
+        if sec < 0 or sec > duration + 0.5:
+            raise ValueError(f"--keyframe-sec 秒数 {token!r} 超出视频时长 {duration:.1f}s")
+        clamped = min(sec, max(0.0, duration - 0.05)) if sec > duration else sec
+        rounded = round(clamped, 3)
+        if rounded not in seen:
+            seen.add(rounded)
+            secs.append(rounded)
+    return secs
+
+
+def _sec_tag(sec: float) -> str:
+    if abs(sec - round(sec)) < 1e-6:
+        return str(int(round(sec)))
+    return f"{sec:.3f}".rstrip("0").rstrip(".")
 
 
 def _ffmpeg_paths(ffmpeg, ffprobe):
@@ -383,19 +420,14 @@ def _font_file(path: Path) -> str:
 
 def _sheet_filter(fps: float, font) -> str:
     rate = _number_text(fps)
-    chain = f"fps={rate},setpts=N/({rate}*TB),scale=480:-2"
-    if font is not None:
-        text = "text='%{pts\\:hms} (%{eif\\:t\\:d}s)'"
-        style = (
-            "fontcolor=black:fontsize=22:box=1:boxcolor=white@0.88"
-            ":boxborderw=6:x=8:y=8"
-        )
-        return f"{chain},drawtext={text}:{style}:fontfile='{_font_file(font)}'"
+    chain = f"fps={rate}:round=near,scale=640:-2"
     text = "text='%{pts\\:hms} (%{eif\\:t\\:d}s)'"
     style = (
-        "fontcolor=black:fontsize=22:box=1:boxcolor=white@0.88"
+        "fontcolor=black:fontsize=24:box=1:boxcolor=white@0.88"
         ":boxborderw=6:x=8:y=8"
     )
+    if font is not None:
+        return f"{chain},drawtext={text}:{style}:fontfile='{_font_file(font)}'"
     return f"{chain},drawtext={text}:{style}"
 
 
@@ -426,9 +458,9 @@ def _extract_thumbs(ffmpeg, input_path, thumbs_dir: Path, fps: float) -> list[Pa
     result = _run([
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
         "-i", input_path,
-        "-vf", f"fps={rate},scale=320:-2",
+        "-vf", f"fps={rate}:round=near,scale=400:-2",
         "-map_metadata", "-1",
-        "-q:v", "3",
+        "-q:v", "2",
         str(thumbs_dir / "t_%04d.jpg"),
     ])
     if result.returncode != 0:
@@ -439,6 +471,44 @@ def _extract_thumbs(ffmpeg, input_path, thumbs_dir: Path, fps: float) -> list[Pa
     return frames
 
 
+def _extract_keyframes(ffmpeg, input_path, keyframes_dir: Path,
+                       secs: list[float]) -> list[tuple[float, Path]]:
+    """按需从原片精抽全分辨率高画质单帧至 <local-dir>/keyframes/<video_id>/t_<sec>.jpg。"""
+    if not secs:
+        return []
+    keyframes_dir.mkdir(parents=True, exist_ok=True)
+    extracted: list[tuple[float, Path]] = []
+    for sec in secs:
+        target = keyframes_dir / f"t_{_sec_tag(sec)}.jpg"
+        if target.exists():
+            target.unlink()
+        sec_text = f"{sec:.3f}".rstrip("0").rstrip(".") or "0"
+        result = _run([
+            ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+            "-ss", sec_text,
+            "-i", input_path,
+            "-frames:v", "1",
+            "-map_metadata", "-1",
+            "-q:v", "1",
+            str(target),
+        ])
+        if result.returncode != 0 or not target.is_file():
+            # 回退到输出侧精定位，兼容片尾或关键帧稀疏片段
+            result = _run([
+                ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                "-i", input_path,
+                "-ss", sec_text,
+                "-frames:v", "1",
+                "-map_metadata", "-1",
+                "-q:v", "1",
+                str(target),
+            ])
+        if result.returncode != 0 or not target.is_file():
+            raise RuntimeError(f"关键帧 {sec_text}s 精抽失败：{result.stderr.strip()}")
+        extracted.append((sec, target))
+    return extracted
+
+
 def _extract_sheet_frames(ffmpeg, input_path, frames_dir: Path, fps: float) -> list[Path]:
     frames_dir.mkdir(parents=True, exist_ok=True)
     font = _font_path()
@@ -446,7 +516,7 @@ def _extract_sheet_frames(ffmpeg, input_path, frames_dir: Path, fps: float) -> l
     if font is not None:
         variants.append(_sheet_filter(fps, font))
     variants.append(_sheet_filter(fps, None))
-    variants.append(f"fps={_number_text(fps)},setpts=N/({_number_text(fps)}*TB),scale=480:-2")
+    variants.append(f"fps={_number_text(fps)}:round=near,scale=640:-2")
     last_error = ""
     for chain in variants:
         _clean_sequence(frames_dir, "t_")
@@ -455,7 +525,7 @@ def _extract_sheet_frames(ffmpeg, input_path, frames_dir: Path, fps: float) -> l
             "-i", input_path,
             "-vf", chain,
             "-map_metadata", "-1",
-            "-q:v", "3",
+            "-q:v", "2",
             str(frames_dir / "t_%04d.jpg"),
         ])
         if result.returncode == 0:
@@ -484,7 +554,7 @@ def _make_contact_sheets(ffmpeg, input_path, sheets_dir: Path, fps: float) -> li
             ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
             "-framerate", "1", "-i", str(stage / "t_%04d.jpg"),
             "-vf", "tile=3x3",
-            "-q:v", "4",
+            "-q:v", "2",
             str(output / "sheet_%02d.jpg"),
         ])
         if result.returncode != 0:
@@ -500,7 +570,22 @@ def _make_contact_sheets(ffmpeg, input_path, sheets_dir: Path, fps: float) -> li
         return final
 
 
+def _same_file(a: Path, b: Path) -> bool:
+    """判断两个路径是否指向同一文件（兼容符号链接与 Windows 大小写不敏感路径）。"""
+    try:
+        if a.exists() and b.exists() and os.path.samefile(a, b):
+            return True
+    except OSError:
+        pass
+    try:
+        return os.path.normcase(str(a.resolve())) == os.path.normcase(str(b.resolve()))
+    except OSError:
+        return False
+
+
 def _make_preview(ffmpeg, input_path, output: Path, has_audio: bool) -> None:
+    if _same_file(Path(input_path), output):
+        raise RuntimeError(f"禁止将预览片直接覆写到输入原片：{output}")
     output.parent.mkdir(parents=True, exist_ok=True)
     command = [
         ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
@@ -561,12 +646,13 @@ def _write_candidates(local_dir: Path, video_id: str, selected, catalog: dict,
         lat, lon = gps
         xy = common.wgs84_to_campus_xy(lon, lat, catalog["meta"])
     candidates = common.find_nearby_candidates(
-        catalog, xy=xy, radius_m=350.0, districts=selected)
+        catalog, xy=xy, radius_m=350.0, districts=selected,
+        include_geometry=True)
     districts = sorted({
         item["district_id"] for item in candidates["roads"] + candidates["buildings"]
     })
     payload = {
-        "schema_version": 1,
+        "schema_version": 2,
         "video_id": video_id,
         "districts": sorted(selected),
         "gps_hint_used": gps is not None,
@@ -575,7 +661,11 @@ def _write_candidates(local_dir: Path, video_id: str, selected, catalog: dict,
         "roads": candidates["roads"],
         "context_roads": candidates["context_roads"],
         "buildings": candidates["buildings"],
-        "note": "候选清单仅供 L1 编录缩小范围，不含任何原始定位或坐标。",
+        "intersections": candidates["intersections"],
+        "note": (
+            "候选清单仅供 L1 编录与路口打卡缩小范围，"
+            "仅含校内平面米制参考坐标，绝不含原始经纬度。"
+        ),
     }
     path = local_dir / "candidates" / f"{video_id}.candidates.json"
     common.write_json_lf(path, payload)
@@ -583,10 +673,45 @@ def _write_candidates(local_dir: Path, video_id: str, selected, catalog: dict,
 
 
 def _write_draft(local_dir: Path, video_id: str, title: str, month: str,
-                 duration: float, selected, capture_mode: str) -> dict:
+                 duration: float, selected, capture_mode: str,
+                 gpx_track: list[dict] | None = None) -> dict:
     rounded = max(0.1, round(duration, 1))
+    if gpx_track:
+        track = []
+        prev_t = 0.0
+        for point in gpx_track:
+            t_sec = min(rounded, max(prev_t, round(float(point["t_sec"]), 3)))
+            prev_t = t_sec
+            item = {
+                "t_sec": t_sec,
+                "xy": [round(float(point["xy"][0]), 1), round(float(point["xy"][1]), 1)],
+            }
+            if "locked" in point:
+                item["locked"] = bool(point["locked"])
+            track.append(item)
+        track_source = "gpx"
+        gps_note = (
+            "轨迹由本机 WGS84 GPX 脱敏换算为校内平面米制坐标，不含原始经纬度；"
+            "语义分段与可见建筑须对照联系表核对。"
+        )
+    else:
+        track = [{
+            "t_sec": 0.0,
+            "xy": [0.0, 0.0],
+            "label": "待核：请对照联系表在校园底图选点或经 snap_route 连线生成",
+            "certainty": "unreadable",
+            "rating": "good",
+            "scenery_note": "待补：该处路面、行道树或路侧设施等周边实景说明。",
+        }]
+        track_source = "ai_draft"
+        gps_note = (
+            "起点单点定位仅用于本机候选片区提示，不含原始经纬度；"
+            "路线须按沿途地标、路口节点与时间锚点校准。"
+        )
     draft = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "edit_version": 1,
+        "track_source": track_source,
         "video_id": video_id,
         "title": title,
         "captured_month": month,
@@ -596,15 +721,13 @@ def _write_draft(local_dir: Path, video_id: str, title: str, month: str,
         "time_of_day": "day",
         "overall_quality": "day_clear",
         "review_status": "unverified",
-        "gps_anchor_note": (
-            "起点单点定位仅用于本机候选片区提示，不含原始经纬度；"
-            "路线须按沿途地标、道路段与时间锚点校准。"
-        ),
+        "gps_anchor_note": gps_note,
+        "track": track,
         "segments": [{
             "seg_idx": 0,
             "t_start": 0.0,
             "t_end": rounded,
-            "road": None,
+            "label": "待补：起止路口或地标段名",
             "time_of_day": "day",
             "quality": "day_clear",
             "rating": "good",
@@ -612,14 +735,6 @@ def _write_draft(local_dir: Path, video_id: str, title: str, month: str,
             "visible_buildings": [],
             "permanent_summary": "待补：本段永久主构造（路面、坡度、立面轮廓、桥/阶梯等）。",
             "observations": [],
-            "anchors": [{
-                "t_sec": 0.0,
-                "xy": [0.0, 0.0],
-                "label": "待核：请对照联系表在校园底图选点",
-                "certainty": "unreadable",
-                "rating": "good",
-                "scenery_note": "待补：该处路面、行道树或路侧设施等周边实景说明。",
-            }],
             "review_status": "unverified",
         }],
         "sources_and_license": {
@@ -656,38 +771,49 @@ def _run_pipeline(args) -> int:
     width, height = int(stream.get("width") or 0), int(stream.get("height") or 0)
     if width <= 0 or height <= 0:
         raise RuntimeError("无法读取视频画面宽高")
-    fps = default_fps(args.fps, duration)
+    fps = default_fps(args.fps, duration, args.capture_mode)
     interval = 1.0 / fps
+    keyframe_secs = parse_keyframe_secs(args.keyframe_sec, duration)
     month = _captured_month(info, stream, input_path)
     gps = _gps_from_probe(info, stream)
     has_audio = any(
         item.get("codec_type") == "audio" for item in info.get("streams", []))
-    media_relpath = None
+    preview = local_dir / "videos" / f"{video_id}.mp4"
+    skipped_same_preview = False
     if args.preview_video:
-        preview = local_dir / "videos" / f"{video_id}.mp4"
-        _make_preview(ffmpeg, input_path, preview, has_audio)
-        media_relpath = _relative(preview, local_dir)
+        if _same_file(input_path, preview):
+            skipped_same_preview = True
+            media_relpath = _relative(input_path, local_dir) or _relative(preview, local_dir)
+        else:
+            _make_preview(ffmpeg, input_path, preview, has_audio)
+            media_relpath = _relative(preview, local_dir)
     else:
         media_relpath = _relative(input_path, local_dir)
+        if media_relpath is None and preview.is_file() and preview.stat().st_size > 0:
+            media_relpath = _relative(preview, local_dir)
     thumbs_dir = local_dir / "thumbs" / video_id
     frames = _extract_thumbs(ffmpeg, input_path, thumbs_dir, fps)
     sheets_dir = local_dir / "contact_sheets" / video_id
     sheets = _make_contact_sheets(ffmpeg, input_path, sheets_dir, fps)
+    keyframes_dir = local_dir / "keyframes" / video_id
+    keyframes = _extract_keyframes(ffmpeg, input_path, keyframes_dir, keyframe_secs)
     catalog = common.load_campus_catalog()
     _write_candidates(local_dir, video_id, selected, catalog, gps)
     _write_local_start(local_dir, video_id, gps, catalog["meta"])
     gpx_path = Path(args.gpx).resolve() if args.gpx else input_path.with_suffix(".gpx")
     if args.gpx and not gpx_path.is_file():
         raise FileNotFoundError("显式指定的 GPX 文件不存在")
+    gpx_track = None
     if gpx_path.is_file():
-        track = import_gpx_track(gpx_path, video_id, info, stream, duration, catalog,
-                                 offset=args.gpx_offset)
+        gpx_track = import_gpx_track(
+            gpx_path, video_id, info, stream, duration, catalog,
+            offset=args.gpx_offset)
         common.write_json_lf(local_dir / "gpx_tracks" / f"{video_id}.track.json", {
             "schema_version": 2, "video_id": video_id, "track_source": "gpx",
-            "track": track, "review_status": "unverified", "edit_version": 1,
+            "track": gpx_track, "review_status": "unverified", "edit_version": 1,
         })
     _write_draft(local_dir, video_id, args.title, month,
-                 duration, selected, args.capture_mode)
+                 duration, selected, args.capture_mode, gpx_track=gpx_track)
     thumb_files = []
     for index, frame in enumerate(frames):
         thumb_files.append({
@@ -702,18 +828,26 @@ def _run_pipeline(args) -> int:
         "contact_sheets": [_relative(sheet, local_dir) for sheet in sheets],
         "duration_sec": round(duration, 3),
     }
+    if keyframes:
+        entry["keyframes"] = [
+            {"t_sec": sec, "relpath": _relative(path, local_dir)}
+            for sec, path in keyframes
+        ]
     _update_manifest(local_dir, video_id, entry)
-    print(f"视频：{video_id}（{duration:.1f}s，{width}x{height}）")
-    print(f"缩略图：{len(frames)} 张；联系表：{len(sheets)} 张")
+    print(f"视频：{video_id}（{duration:.1f}s，{width}x{height}，fps={_number_text(fps)}）")
+    kf_note = f"；关键帧：{len(keyframes)} 张" if keyframes else ""
+    print(f"缩略图：{len(frames)} 张；联系表：{len(sheets)} 张{kf_note}")
     print(f"本机目录：{local_dir}")
+    if skipped_same_preview:
+        print(f"提示：输入视频与目标预览片指向同一文件（{media_relpath}），已跳过转码并保留原片。")
     if media_relpath is None and not args.preview_video:
         print("提示：原片不在本机目录内，manifest 未写本机绝对路径；"
-              "如需浏览器播放请加 --preview-video。")
+              "如需浏览器播放请去掉 --no-preview-video。")
     return 0
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="五山实拍 L1 轻量预处理")
+    parser = argparse.ArgumentParser(description="五山实拍 L1 轻量预处理（Schema v2）")
     parser.add_argument("--input", required=True, help="原始视频路径")
     parser.add_argument("--video-id", required=True, help="匿名视频编号")
     parser.add_argument("--title", required=True, help="路线标题 4–60 字")
@@ -723,12 +857,19 @@ def main(argv=None) -> int:
                         help="walk/bike/fixed_pan/mixed")
     parser.add_argument("--gpx", default=None,
                         help="WGS84 GPX 轨迹（默认探测与视频同名 .gpx）")
-    parser.add_argument("--gpx-offset", type=float, default=0.0,
-                        help="无 creation_time 时 GPX 首点对齐到视频第几秒")
+    parser.add_argument("--gpx-offset", type=float, default=None,
+                        help="显式指定时强制将 GPX 首点对齐到视频第几秒（优先于 creation_time）")
     parser.add_argument("--fps", type=float, default=None,
-                        help="默认 <60s 用 0.5，否则 0.2")
-    parser.add_argument("--preview-video", action="store_true",
-                        help="生成 480p 本地预览片")
+                        help="默认 <60s 或 bike 用 0.5，其余用 0.25")
+    parser.add_argument("--keyframe-sec", default=None,
+                        help="逗号分隔秒数（如 12.5,48,132），精抽全分辨率转弯单帧")
+    preview_group = parser.add_mutually_exclusive_group()
+    preview_group.add_argument("--preview-video", dest="preview_video",
+                               action="store_true", default=True,
+                               help="生成 480p 本地预览片（默认开启）")
+    preview_group.add_argument("--no-preview-video", dest="preview_video",
+                               action="store_false",
+                               help="跳过生成 480p 本地预览片")
     parser.add_argument("--ffmpeg", default=None, help="ffmpeg 可执行文件")
     parser.add_argument("--ffprobe", default=None, help="ffprobe 可执行文件")
     args = parser.parse_args(argv)

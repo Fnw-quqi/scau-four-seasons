@@ -13,12 +13,13 @@
 
 | 文件 / 目录 | 职责 |
 | --- | --- |
-| `common.py` | 十区、光照时段（`time_of_day`: `day`/`night`/`mixed`）、五档评级（`excellent`/`good`/`fair`/`poor` 与未拍 `uncovered`）、轨迹来源（`ai_draft`/`gpx`/`human_edit`/`migrated_v1`）及观察类别常量（含 `greenery` 行道树绿化与 `roadside_facility` 路侧设施）、UTF-8 BOM 安全 CSV 读取、[base.json](../../src/campus/terrain74/inputs/geo/base.json) 与进度表映射（606 逻辑路 / 628 折线段 + 校外 500 m 邻近路 `context_roads_nearby`、主要道路 `road_tier` 分级、372 栋登记楼 / 235 轮廓 / 6 处共享轮廓 / 128 栋未定位楼栋）、校内平面坐标校验（允许主底图外扩 800 m 含校外接驳段）与周边候选查询 |
-| `extract_l1.py` | 0-token L1 预处理：调用 `ffprobe`/`ffmpeg` 读基础元信息（丢弃设备型号与原始 GPS），按 `0.2 fps`（短片 `0.5 fps`）生成带时间戳的 3×3 九宫格联系表、缩略图、可选 480p 预览片、本机 `manifest.local.json`、周边候选清单与 `.draft.json` 草稿；支持 `--gpx` / `--gpx-offset` 导入 WGS84 轨迹（自动拦截 GCJ-02 火星坐标，0-token 输出脱敏米制轨迹到本机 `gpx_tracks/`） |
+| `common.py` | 十区、光照时段（`time_of_day`: `day`/`night`/`mixed`）、五档评级（`excellent`/`good`/`fair`/`poor` 与未拍 `uncovered`）、轨迹来源（`ai_draft`/`gpx`/`human_edit`/`migrated_v1`/`road_snapped`）及观察类别常量（含 `greenery` 行道树绿化与 `roadside_facility` 路侧设施）、UTF-8 BOM 安全 CSV 读取、[base.json](../../src/campus/terrain74/inputs/geo/base.json) 与进度表映射（606 逻辑路 / 628 折线段 + 校外 500 m 邻近路 `context_roads_nearby`、主要道路 `road_tier` 分级、372 栋登记楼 / 235 轮廓 / 6 处共享轮廓 / 128 栋未定位楼栋）、纯标准库路网拓扑图 `build_road_graph()`、校内平面坐标校验（允许主底图外扩 800 m 含校外接驳段）与含道路/路口几何的周边候选查询 |
+| `extract_l1.py` | 0-token L1 预处理：调用 `ffprobe`/`ffmpeg` 读基础元信息（丢弃设备型号与原始 GPS），按骑行/短片 `0.5 fps`（2s/帧）、步行等其余 `0.25 fps`（4s/帧）生成 640px 清晰 3×3 九宫格联系表、缩略图、默认 480p 本地预览片（可用 `--no-preview-video` 跳过并保留既有预览片 `media_relpath`）、按需全分辨率转弯关键帧（`--keyframe-sec`）、本机 `manifest.local.json`、含几何与路口节点的 v2 候选清单及 Schema v2 `.draft.json` 草稿；支持 `--gpx` / `--gpx-offset`（显式传入时强制优先于 `creation_time`）导入 WGS84 轨迹并自动合入草稿 `track`（自动拦截 GCJ-02 火星坐标） |
+| `snap_route.py` | 无 GPX 两段式确定性路网连线引擎：读入 AI 看图产出的语义路口打卡 JSON（`waypoints.json`，支持多切片自动按时间排序与重叠去重），优先按 `node_id` → `road_key` → `xy` 解析位置，沿校园 OSM 真实路网执行加权 Dijkstra 寻路、`off_road` 保形、弯道加密（相邻点距 ≤ 30 m）与单调弧长插值时间戳，直接输出 `track_source: "road_snapped"` 的 Schema v2 路书（零 `FALSE_EXPLICIT_BREAK`） |
 | `extract_l2.py` | L2 开工按需精抽：按 `video_id` 与起止秒从本机原片截取原分辨率高清帧到 `<local-dir>/l2_frames/<site-id>/`，用于具体楼栋或路段精修前建档 |
 | `sync_catalog.py` | 按视频回归的本机素材库 Markdown 索引同步：结合公开 L1 路书（Schema v2 轨迹来源、物理异常红点与自动匹配道路）与本机 `<local-dir>/source_map.local.json`、`manifest.local.json`、`l2_*`，在素材库根目录生成总台账并在各原视频同目录生成同名 `.md` 侧记卡，同时白名单安全清理已退役的历史旧道路稿目录（绝不改动原片，也不进 Git） |
-| `validate.py` | 确定性门禁校验器：支持 Schema v2（顶层连续 `track` + 语义大段 `segments`，向下兼容 [route.v1.schema.json](../../docs/progress/fieldwork/schema/route.v1.schema.json)）、底图楼栋主键、三态事实、夜景/晃动防脑补、隐私脱敏正则（含 `.gpx` 路径拦截）以及**物理连续性体检**（`OUT_OF_BOUNDS` / `EXPLICIT_BREAK` / `SAME_TIME_JUMP` / `TELEPORT_JUMP` / `OVERSPEED`，`unverified` 告警标红、`human_verified` 或 `--strict-physics` 硬拦截） |
-| `build.py` | 编译期裁瘦底图（保留 `width_m`、`road_tier` 与 `context_roads_nearby`），将 v2 连续 `track` 按紧阈值（横向 ≤ 4 m、航向角 ≤ 30°、歧义差 ≥ 1.5 m）自动投影到官方道路生成日/夜分桶覆盖、`road_spans` 与 `road_passes`，输出静态站点到 `.wushan-parts/fieldwork/`（不进 Git）；`--serve` 模式仅监听 `127.0.0.1`，提供只读本地媒体直连、3D 引擎托管、按需 Cycles 街景接口以及本机安全编辑保存 API（`--routes-dir` / `--no-edit`） |
+| `validate.py` | 确定性门禁校验器：支持 Schema v2（顶层连续 `track` + 语义大段 `segments`，向下兼容 [route.v1.schema.json](../../docs/progress/fieldwork/schema/route.v1.schema.json)）、底图楼栋主键、三态事实、夜景/晃动防脑补、隐私脱敏正则（含 `.gpx` 路径拦截）、v1/v2 往返对称性校验以及**物理连续性体检**（`OUT_OF_BOUNDS` / `EXPLICIT_BREAK` 标 `hard_break`；`FALSE_EXPLICIT_BREAK` 首点或同秒 `dt<=0` 滥用 `break_before` **无条件报 `ERROR`**；`SPARSE_GAP` 报软告警；`SAME_TIME_JUMP` / `TELEPORT_JUMP` / `OVERSPEED` 标 `soft_warn`，草稿告警标红、`human_verified` 或 `--strict-physics` 硬拦截） |
+| `build.py` | 编译期裁瘦底图（保留 `width_m`、`road_tier` 与 `context_roads_nearby`），将 v2 连续 `track` 仅在 `hard_break` 处切分趟次（软警绝不乱切连拍轨迹），按紧阈值（横向 ≤ 4 m、航向角 ≤ 30°、歧义差 ≥ 1.5 m）自动投影到官方道路并缝合同趟同路 ≤ 18 m 短缝隙，生成日/夜分桶覆盖、`road_spans` 与 `road_passes`，输出静态站点到 `.wushan-parts/fieldwork/`（不进 Git）；`--serve` 模式仅监听 `127.0.0.1`，提供只读本地媒体直连、3D 引擎托管、按需 Cycles 街景接口以及本机安全编辑保存 API（`--routes-dir` / `--no-edit`） |
 | `render_daemon.py` | 本机 Cycles 街景渲染守护模块：懒启动单个后台 Blender 进程，解析 Cycles stdout 实时进度并估算剩余时间（`stage`/`stage_label`/`progress`/`elapsed_sec`/`eta_sec`/`sample`/`total_samples`/`first_frame_done`），支持 `stop()` 主动释放显存/内存并保留再次懒启动能力 |
 | `blender_streetview_worker.py` | 由 `render_daemon.py` 调用的后台 Blender 街景工作脚本：根据实拍地图坐标贴地求高、按需裁切周边场景并以 OPTIX/CUDA/CPU 渲染单帧 JPG |
 | `test_fieldwork.py` | 标准库 `unittest` 回归测试：覆盖真实底图、Schema v2 校验与物理连续性门禁、GPX 脱敏导入与火星坐标拦截、紧阈值道路匹配、本机编辑保存 API 安全边界、`/__local__/` 与 `/_local/` 白名单、HTTP 206 Range 流、3D 引擎 `.gz` 静态头与多类隐私/夜景反例拦截 |
@@ -28,7 +29,7 @@
 
 以下命令均在仓库根目录运行，支持 `python3 -I` 隔离模式。`<video-file>`、`<local-dir>` 与 `<wgs84.gpx>` 均为本机未入库路径占位符（绝不提交到 Git）。
 
-### 1. L1 预处理（抽联系表、缩略图、候选清单与可选 GPX 定轨）
+### 1. L1 预处理（抽高清联系表、缩略图、候选清单、v2 草稿与可选 GPX 定轨）
 
 ```sh
 python3 -I tools/fieldwork/extract_l1.py \
@@ -36,17 +37,34 @@ python3 -I tools/fieldwork/extract_l1.py \
   --video-id vid-202612-ts-route-01 \
   --title "泰山 · 路段起止示意" \
   --districts taishan \
+  --capture-mode bike \
   --local-dir "<local-dir>" \
-  --preview-video \
   --gpx "<wgs84.gpx>"
 ```
 
 常用参数说明：
 
-- `--gpx <file>`：导入 WGS84 原始坐标 `.gpx` 轨迹（不传时会自动探测与视频同名的 `.gpx`），自动侦测并拒绝 GCJ-02 火星坐标，仅把简化后的校内米制坐标与秒数写入 `<local-dir>/gpx_tracks/<video_id>.track.json`；
-- `--gpx-offset <sec>`：当视频元数据缺少 `creation_time` 时，指定 GPX 首点对齐到视频第几秒（默认 `0.0`）；
-- `--preview-video`：生成 480p 本机预览片，便于浏览器拖动播放以及在转弯处做 1 fps 局部加密复核；
+- 分级默认抽帧与高清联系表：`--capture-mode bike` 或时长 `<60s` 默认 `0.5 fps`（2 秒/帧），步行 `walk` 等其余默认 `0.25 fps`（4 秒/帧），联系表单格宽 `640px`，直接生成含路网几何/路口节点的 v2 候选清单与 Schema v2 `.draft.json` 草稿；
+- `--preview-video` / `--no-preview-video`：默认开启生成 480p 本机预览片；已有预览片时可传 `--no-preview-video` 跳过重编码（自动保留既有 `media_relpath`）；
+- `--keyframe-sec <list>`：按逗号分隔的秒数或 `MM:SS`（如 `12.5,48,132`）从原片精抽全分辨率转弯单帧至 `<local-dir>/keyframes/<video_id>/`；
+- `--gpx <file>`：导入 WGS84 原始坐标 `.gpx` 轨迹（不传时会自动探测与视频同名的 `.gpx`），自动侦测并拒绝 GCJ-02 火星坐标，将脱敏后的校内米制轨迹写入 `<local-dir>/gpx_tracks/<video_id>.track.json` 并自动合入 `.draft.json`（`track_source: "gpx"`）；
+- `--gpx-offset <sec>`：显式传入时**强制优先于视频 `creation_time`**，将 GPX 首点对齐到视频第几秒；
 - `--ffmpeg` / `--ffprobe`：当 `ffmpeg` / `ffprobe` 不在系统 `PATH` 中时显式指定可执行文件。
+
+### 1.5 无 GPX 两段式路网连线（语义路口打卡 → Schema v2 轨迹）
+
+对于无 GPX 的视频，**严禁 AI 盲猜密集 `(x, y)` 坐标**，统一采用两段式流程：先由 AI 对照 640px 联系表与 v2 候选清单仅产出轻量语义路口打卡 JSON（`waypoints.json`，填写 `t_sec`、路口 `node_id` / 道路 `road_key` 或 `off_road` 参考点与语义段），再交由 `snap_route.py` 沿 OSM 真实路网确定性寻路、弯道加密（相邻点距 ≤ 30 m）与单调弧长插值时间：
+
+```sh
+python3 -I tools/fieldwork/snap_route.py \
+  --inputs "<local-dir>/waypoints/vid-202612-ts-route-01.part1.json" \
+           "<local-dir>/waypoints/vid-202612-ts-route-01.part2.json" \
+  --out docs/progress/fieldwork/routes/vid-202612-ts-route-01.json \
+  --report
+```
+
+- 支持单文件或多切片输入，自动按 `t_sec` 排序并在重叠时间窗内去重衔接；
+- **严禁对连拍同秒路口打 `break_before: true`**：`snap_route.py` 会自动阻断 `dt == 0` 断轨，`validate.py` 亦以 `FALSE_EXPLICIT_BREAK` 无条件硬拦截；地图编译与渲染层仅在 `hard_break` 断轨，软警（`OVERSPEED`/`TELEPORT_JUMP`/`SPARSE_GAP`）不切断连拍轨迹。
 
 ### 2. 校验所有公开 L1 路书（含物理连续性体检）
 
@@ -56,11 +74,11 @@ python3 -I tools/fieldwork/validate.py --routes docs/progress/fieldwork/routes
 
 常用参数说明：
 
-- `--strict-physics`：将物理连续性异常在未核验（`unverified`）草稿阶段也升级为错误拦截（默认草稿报 `WARNING`，已核验 `human_verified` 路书始终硬拦截）；
+- `--strict-physics`：将物理连续性异常在未核验（`unverified`）草稿阶段也升级为错误拦截（默认草稿对 `OVERSPEED`/`TELEPORT_JUMP`/`SAME_TIME_JUMP` 报 `WARNING`，`FALSE_EXPLICIT_BREAK` 始终无条件报 `ERROR`，`SPARSE_GAP` 始终报软告警，已核验 `human_verified` 路书对非 `SPARSE_GAP` 物理异常均硬拦截）；
 - `--strict-warnings`：将所有警告升级为失败退出码；
 - `--local-dir <dir>`：仅在本机读取 `source_map.local.json` 的粗定位起点提示，发现首点偏差 > 350 m 时给出本机核对提醒。
 
-> 仅针对遗留 `schema_version: 1` 路书保留跨文件对向配对与单文件往返（`-rt-`）双向绑路对称性告警；现行 `schema_version: 2` 路书改由连续 `track` 物理连续性体检 + 编译期紧阈值几何匹配保障路线质量。
+> 跨文件对向配对与单文件往返（`-rt-`）对称性告警已同时覆盖 `schema_version: 1`（按绑路集合）与 `schema_version: 2`（按轨迹长度、对向起终点衔接与往返闭合度）。
 
 ### 3. 构建覆盖地图、启动本机预览与网页「点图拉线纠偏」
 

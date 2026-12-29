@@ -44,6 +44,11 @@ function createApp(data, bundle) {
   const moreDot = $('more-dot');
   const inspectorToggle = $('inspector-toggle');
   const mapGuide = $('map-guide');
+  const videoPicker = $('video-picker');
+  const videoSolo = $('video-solo');
+  const openStreetviewRouteBtn = $('open-streetview-route');
+  let editorConfig = null;
+  let editorInstance = null;
 
   const polygons = new Map(data.buildings_geo.map(p => [p.poly_id, p]));
   const districts = new Map(data.districts.map(d => [d.id, d]));
@@ -112,6 +117,7 @@ function createApp(data, bundle) {
     onBeforeOpen: () => {
       hideGuide();
       setMoreOpen(false);
+      if (editorInstance?.isOpen?.()) editorInstance.close?.();
       if (compare.open) compare.setOpen(false);
       if (state.route) closeRoute(false);
       setInspectorOpen(false);
@@ -122,11 +128,18 @@ function createApp(data, bundle) {
       state.route = route;
       state.t = tSec;
       map.setVideoCursor(videoId, tSec);
+      syncEditToolbar();
+      syncVideoSwitcher();
     },
     onClose: () => {
+      state.route = null;
+      state.segment = null;
       state.feature = null;
       state.hitInfo = null;
+      map.setSoloVideo(false);
       map.setVideoCursor(null);
+      syncEditToolbar();
+      syncVideoSwitcher();
       if (inspector.tab === 'routes') inspector.refresh();
     },
   });
@@ -135,7 +148,7 @@ function createApp(data, bundle) {
     hideGuide();
     setMoreOpen(false);
     setInspectorOpen(false);
-    streetview.openAt(item, hitInfo, worldPoint);
+    return streetview.openAt(item, hitInfo, worldPoint);
   }
 
   const inspector = new Inspector(data, bundle, state, {
@@ -285,7 +298,7 @@ function createApp(data, bundle) {
       button.setAttribute('aria-pressed', String(key === state.district));
     }
 
-    if (state.route) {
+    if (state.route && !streetview.open) {
       if (!routeMatchesTime(state.route, state.timeMode)) {
         closeRoute(false);
       } else {
@@ -314,6 +327,8 @@ function createApp(data, bundle) {
     );
     if (fitDistrict && !streetview.open) map.fitBBox(districts.get(state.district)?.bbox);
 
+    renderVideoPickerOptions();
+
     if (preserveScroll) inspector.refresh();
     else inspector.show(inspector.tab, false);
   }
@@ -341,6 +356,10 @@ function createApp(data, bundle) {
 
   function select(item, focus = false, search = false, hitInfo = null, worldPoint = null, nearbyVideos = [], clickWorldPoint = null) {
     state.nearbyVideos = nearbyVideos || [];
+    if (item?.kind === 'video_trip') {
+      openVideo(item.video_id, item.tSec, { passIdx: item.passIdx, worldPoint });
+      return;
+    }
     if (item?.kind === 'route_track') { showStreetview(item, hitInfo, worldPoint); return; }
     const building = item?.exterior_status;
     const unmapped = building && item.poly_id == null;
@@ -350,6 +369,15 @@ function createApp(data, bundle) {
       if (state.nearbyVideos.length) { setInspectorOpen(true); inspector.show('detail', false); }
       else if (state.inspectorOpen) inspector.show('detail', false);
       return;
+    }
+    const isCoveredRoadClick = state.mapView === 'coverage' && Boolean(
+      hitInfo?.pass ||
+      (state.viewMode === 'summary' && hitInfo?.span && hitInfo.span.rating !== 'uncovered')
+    );
+    if (feature.segment_key && !search && (streetview.open || isCoveredRoadClick)) {
+      state.feature = feature;
+      state.hitInfo = hitInfo;
+      if (showStreetview(feature, hitInfo, worldPoint || clickWorldPoint) !== false) return;
     }
     state.feature = feature;
     state.hitInfo = feature.segment_key ? hitInfo : null;
@@ -472,20 +500,150 @@ function createApp(data, bundle) {
   // Start with legend collapsed so the full-screen map feels crisp and uncluttered.
   $('legend').open = false;
 
+  function activeRoute() {
+    return (streetview.open ? streetview.target?.route : null) || state.route || null;
+  }
+
+  function videoOptionLabel(route) {
+    const tod = routeTimeOfDay(route);
+    const icon = tod === 'night' ? '🌙' : tod === 'mixed' ? '🌗' : '☀️';
+    return `${icon} ${route.title || route.video_id} · ${clock(route.duration_sec)}`;
+  }
+
+  function syncVideoSwitcher() {
+    const current = activeRoute();
+    const activeId = current?.video_id || '';
+    if (videoPicker) {
+      if (videoPicker.value !== activeId) videoPicker.value = activeId;
+      videoPicker.title = current
+        ? `当前视频：${videoOptionLabel(current)}`
+        : `快速切换实拍视频（共 ${bundle.routes.length} 条）`;
+    }
+    if (videoSolo) {
+      const hasActive = Boolean(activeId);
+      videoSolo.hidden = !hasActive;
+      const soloOn = hasActive && Boolean(map.soloActiveVideo);
+      videoSolo.setAttribute('aria-pressed', String(soloOn));
+      videoSolo.title = soloOn
+        ? '当前仅显示选中视频，点击恢复显示全部路线'
+        : '隐藏其他路线，仅在地图显示当前选中视频';
+    }
+  }
+
+  function renderVideoPickerOptions() {
+    if (!videoPicker) return;
+    const allRoutes = bundle.routes || [];
+    const matchedIds = new Set((state.filtered?.routes || []).map(r => r.video_id));
+    const matched = [];
+    const others = [];
+    for (const route of allRoutes) {
+      if (matchedIds.has(route.video_id)) matched.push(route);
+      else others.push(route);
+    }
+    const frag = document.createDocumentFragment();
+    frag.append(new Option(`🎬 全部视频 (${allRoutes.length})`, ''));
+    if (matched.length) {
+      const group = document.createElement('optgroup');
+      group.label = `当前筛选 (${matched.length})`;
+      for (const route of matched) {
+        group.append(new Option(videoOptionLabel(route), route.video_id));
+      }
+      frag.append(group);
+    }
+    if (others.length) {
+      const group = document.createElement('optgroup');
+      group.label = `其他时段/片区 (${others.length})`;
+      for (const route of others) {
+        group.append(new Option(videoOptionLabel(route), route.video_id));
+      }
+      frag.append(group);
+    }
+    videoPicker.replaceChildren(frag);
+    syncVideoSwitcher();
+  }
+
+  if (videoPicker) {
+    videoPicker.onchange = () => {
+      const videoId = videoPicker.value;
+      if (!videoId) {
+        if (streetview.open) streetview.close();
+        else closeRoute(true);
+        return;
+      }
+      const route = routesById.get(videoId);
+      if (!route) return;
+      hideGuide();
+      setMoreOpen(false);
+      state.nearbyVideos = [];
+      if (streetview.open) {
+        if (!routeMatchesTime(route, state.timeMode)) state.timeMode = 'all';
+        if (state.district && !route.districts.includes(state.district)) {
+          state.district = $('district').value = '';
+        }
+        if (map.timeMode !== state.timeMode || map.district !== state.district) {
+          applyState({ fitDistrict: false, preserveScroll: true });
+        }
+        openVideo(route.video_id, 0);
+        return;
+      }
+      if (state.mapView === 'coverage') state.mapView = 'video';
+      openRoute(route, 0, false, { openInspector: false, fitRoute: true });
+    };
+  }
+
+  if (videoSolo) {
+    videoSolo.onclick = () => {
+      if (!activeRoute()) return;
+      const next = !map.soloActiveVideo;
+      if (next && state.mapView !== 'video') {
+        state.mapView = 'video';
+        applyState({ preserveScroll: true });
+      }
+      map.setSoloVideo(next);
+      syncVideoSwitcher();
+    };
+  }
+
+  if (openStreetviewRouteBtn) {
+    openStreetviewRouteBtn.onclick = () => {
+      if (!state.route) return;
+      hideGuide();
+      setMoreOpen(false);
+      setInspectorOpen(false);
+      if (streetview.openRoute(state.route, state.t) === false) {
+        notify('当前路线暂无可用轨迹点，无法打开街景');
+      }
+    };
+  }
+
+  function syncEditToolbar() {
+    const btn = $('edit-route-toolbar');
+    if (!btn || !editorInstance) return;
+    btn.hidden = false;
+    btn.disabled = false;
+    const current = activeRoute();
+    btn.title = current ? `拉线纠偏：${current.title || current.video_id}` : '打开轨迹拉线纠偏编辑器';
+  }
+
   function openVideo(videoId, tSec = 0, options = {}) {
     const route = routesById.get(videoId);
     if (!route) return false;
     hideGuide(); setMoreOpen(false); setInspectorOpen(false);
     state.nearbyVideos = [];
-    state.route = route;
-    state.t = tSec;
-    map.setVideoCursor(videoId, tSec);
-    if (typeof streetview.openVideo === 'function') {
-      streetview.openVideo(videoId, tSec, { passIdx: options.passIdx, worldPoint: options.worldPoint });
-    } else {
-      streetview.openRoute(route, tSec, true);
+    const opened = typeof streetview.openVideo === 'function'
+      ? streetview.openVideo(videoId, tSec, { passIdx: options.passIdx, worldPoint: options.worldPoint })
+      : streetview.openRoute(route, tSec, true);
+    if (opened !== false) {
+      const actualT = Number.isFinite(streetview.target?.tSec)
+        ? streetview.target.tSec
+        : (Number.isFinite(tSec) ? tSec : 0);
+      state.route = route;
+      state.t = actualT;
+      map.setVideoCursor(videoId, actualT);
+      syncEditToolbar();
+      syncVideoSwitcher();
     }
-    return true;
+    return Boolean(opened);
   }
 
   function selectVideo(videoId, tSec = 0) {
@@ -496,19 +654,43 @@ function createApp(data, bundle) {
     return true;
   }
 
-  let editorConfig = null;
-  let editorInstance = null;
   function editRoute(route) {
-    if (!route) return;
-    if (typeof editorInstance?.editRoute === 'function') editorInstance.editRoute(route.video_id);
-    else if (typeof editorInstance?.open === 'function') editorInstance.open(route.video_id);
+    if (!editorInstance) return;
+    const svState = streetview.open && typeof streetview.getCurrentState === 'function'
+      ? streetview.getCurrentState()
+      : null;
+    const explicitId = typeof route === 'string' ? route : route?.video_id || null;
+    const targetVideoId = explicitId || svState?.videoId || state.route?.video_id || null;
+    let targetTime = null;
+    if (svState?.open && svState.videoId && (!explicitId || explicitId === svState.videoId) && Number.isFinite(svState.tSec)) {
+      targetTime = svState.tSec;
+    } else if (targetVideoId && state.route?.video_id === targetVideoId && Number.isFinite(state.t)) {
+      targetTime = state.t;
+    }
+    if (streetview.open) streetview.close();
+    if (targetVideoId) {
+      const resolvedRoute = routesById.get(targetVideoId);
+      if (resolvedRoute) {
+        const tSec = Number.isFinite(targetTime) ? targetTime : 0;
+        if (state.route !== resolvedRoute || Math.abs(state.t - tSec) > 1e-3 || $('timeline').hidden) {
+          selectVideo(targetVideoId, tSec);
+        }
+      }
+      if (typeof editorInstance.editRoute === 'function') editorInstance.editRoute(targetVideoId);
+      else if (typeof editorInstance.open === 'function') editorInstance.open(targetVideoId);
+    } else if (typeof editorInstance.open === 'function') {
+      editorInstance.open();
+    }
   }
 
   const editorHost = {
     getData: () => data,
     getEditorConfig: () => editorConfig,
-    getSelectedVideoId: () => state.route?.video_id || null,
-    getCurrentTime: () => state.t,
+    getSelectedVideoId: () => (streetview.open ? streetview.getCurrentState?.().videoId : null) || state.route?.video_id || null,
+    getCurrentTime: () => {
+      const sv = streetview.open ? streetview.getCurrentState?.() : null;
+      return sv?.open && Number.isFinite(sv.tSec) ? sv.tSec : state.t;
+    },
     selectVideo,
     reloadRoutesBundle: async () => {
       const fresh = await fetch('./data/routes.bundle.json').then(readJSON);
@@ -520,6 +702,8 @@ function createApp(data, bundle) {
       inspector.replaceBundle(bundle);
       state.route = state.route ? routesById.get(state.route.video_id) || null : null;
       if (state.route) map.setVideoCursor(state.route.video_id, state.t);
+      else map.setSoloVideo(false);
+      syncEditToolbar();
       applyState({ preserveScroll: true });
       return bundle;
     },
@@ -537,11 +721,13 @@ function createApp(data, bundle) {
       $('editor-toolbar').hidden = false;
       $('edit-route-toolbar').hidden = false;
       inspector.setEditorEnabled(true);
-      $('edit-route-toolbar').onclick = () => state.route ? editRoute(state.route) : editorInstance?.open?.();
+      $('edit-route-toolbar').onclick = () => editRoute();
+      syncEditToolbar();
     } catch { /* editor.js remains optional until Wave 3 is present */ }
   }
 
-  function openRoute(route, t, play) {
+  function openRoute(route, t, play, options = {}) {
+    const { openInspector = true, fitRoute = true } = options;
     if (!routeMatchesTime(route, state.timeMode)) {
       state.timeMode = 'all';
     }
@@ -550,11 +736,14 @@ function createApp(data, bundle) {
     }
     if (streetview.open) {
       state.feature = state.hitInfo = null;
-      if (map.timeMode !== state.timeMode || map.district !== state.district) applyState();
+      if (map.timeMode !== state.timeMode || map.district !== state.district || map.mapView !== state.mapView) {
+        applyState({ fitDistrict: false, preserveScroll: true });
+      }
       streetview.openRoute(route, t, play);
+      syncVideoSwitcher();
       return;
     }
-    const changed = state.route !== route;
+    const changed = state.route !== route || $('timeline').hidden;
     pause();
     if (changed) {
       state.route = route;
@@ -566,13 +755,28 @@ function createApp(data, bundle) {
       scrub.max = route.duration_sec;
       applyState({ fitDistrict: false, preserveScroll: false });
       updateTimelineBand(route);
-      map.showRoute(route);
+      map.showRoute(route, { fit: fitRoute });
       local.select(route.video_id, t);
+    } else {
+      if (map.timeMode !== state.timeMode || map.district !== state.district || map.mapView !== state.mapView) {
+        applyState({ fitDistrict: false, preserveScroll: true });
+      }
+      if (options.fitRoute) {
+        const box = map.routeBBox(route);
+        if (box) map.fitBBox(box, true);
+      }
     }
     seek(t);
-    setInspectorOpen(true);
-    if (changed || inspector.tab !== 'routes') inspector.show('routes');
-    else inspector.expand(true);
+    syncEditToolbar();
+    syncVideoSwitcher();
+    if (openInspector) {
+      setInspectorOpen(true);
+      if (changed || inspector.tab !== 'routes') inspector.show('routes');
+      else inspector.expand(true);
+    } else if (state.inspectorOpen) {
+      inspector.refresh();
+      inspector.sync(state.segment);
+    }
     if (play) start();
   }
 
@@ -580,8 +784,11 @@ function createApp(data, bundle) {
     pause();
     state.route = state.segment = null;
     local.select(null);
+    map.setSoloVideo(false);
     map.showRoute(null);
     $('timeline').hidden = true;
+    syncEditToolbar();
+    syncVideoSwitcher();
     if (refreshInspector && inspector.tab === 'routes') inspector.show('routes', false);
   }
 
@@ -647,7 +854,7 @@ function createApp(data, bundle) {
     seek(state.route.segments.find(s => s.t_start > state.t)?.t_start ?? state.route.duration_sec);
   };
   $('close-route').onclick = () => closeRoute(true);
-  $('now').onclick = () => inspector.show('routes');
+  $('now').onclick = () => { setInspectorOpen(true); inspector.show('routes'); };
   scrub.oninput = () => {
     if (inspector.tab !== 'routes') inspector.show('routes');
     seek(Number(scrub.value));
