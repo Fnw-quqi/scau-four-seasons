@@ -403,7 +403,9 @@ async function start(){
     if(document.hidden){if(streetviewEmbed)stopFrame()}
     else if(started&&!loopPaused&&!capture)scheduleFrame()
   }
-  const onPageHide=()=>{
+  const onPageHide=(event:PageTransitionEvent)=>{
+    // A back/forward cache restore resumes this loop without running start() again.
+    if(event.persisted)return
     stopFrame()
     if(advanceTimer!==undefined){clearInterval(advanceTimer);advanceTimer=undefined}
     document.removeEventListener('visibilitychange',onVisibilityChange)
