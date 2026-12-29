@@ -85,7 +85,8 @@ async function start(){
   // Use the ordinary campus simulation with an isolated practice slot.
   const guest=walkIn(w,demo)
   const streetviewActive=isStreetviewEmbedActive(params)
-  if(!guest)enterWorld(w,route,{streetview:streetviewActive})
+  if(streetviewActive&&!guest)enterWorld(w,route,{streetview:true})
+  else if(!guest)enterWorld(w,route)
   const season=params.get('season')
   if(!route.startsWith('here_')&&isSeason(season))w.run({type:'season',value:season})
   status(86,'绘制街景')
@@ -425,7 +426,8 @@ async function start(){
   else if(w.def.id==='campus'&&(route==='missions'||route==='saves'))input.onAction(route)
   else if(route==='atelier')hud.onAtelier?.()
   else if(params.get('open')==='map')hud.enterMap()
-  else if(!streetviewEmbed&&!courtyard&&!guest&&opening(route,params,!!student.seen,!!manifest.preview))admission.start()
+  else if(streetviewEmbed){}
+  else if(!courtyard&&!guest&&opening(route,params,!!student.seen,!!manifest.preview))admission.start()
   handOver(capture)
   if(manifest.prints&&hud.phone.stamps){
     void loadJournal(inflate(manifest.prints)).then(ok=>{if(ok)hud.refreshPrints()})
