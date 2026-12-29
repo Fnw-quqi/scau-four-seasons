@@ -90,6 +90,7 @@
         <div class="sv-bar">
           <div class="sv-road-head">
             <strong id="sv-location"></strong>
+            <span id="sv-kind-badge" class="sv-kind-badge" hidden></span>
             <div id="sv-dirs" class="seg-group" role="group" aria-label="行进方向" hidden></div>
             <div id="sv-passes" role="group" aria-label="实拍趟次" hidden></div>
           </div>
@@ -136,6 +137,9 @@
         <div class="sv-road-bar">
           <button type="button" id="sv-walk" class="sv-walk-btn" aria-pressed="false" title="沿当前道路前进或暂停">▶ 沿路走</button>
           <div class="sv-scrub-wrap">
+            <div id="sv-junctions" class="sv-junctions" role="group" aria-label="关键岔路口" hidden></div>
+            <div id="sv-junc-tip" class="sv-junc-tip" role="tooltip" hidden></div>
+            <div id="sv-junc-menu" class="sv-junc-menu" role="menu" aria-label="选择要拐入的道路" hidden></div>
             <input id="sv-scrub" type="range" min="0" max="100" value="0" step="0.1" aria-label="当前道路进度">
             <div class="sv-endpoints">
               <span id="sv-start-label">道路起点</span>
@@ -231,6 +235,18 @@
         <span class="sub">支持键盘 ← / → 切帧，Esc 关闭</span>
         <button type="button" id="lightbox-play" class="primary">▶ 从此处播放原视频</button>
       </div>
+    </div>
+  </div>
+  <div id="sv-boot-overlay" class="sv-boot-overlay" role="dialog" aria-modal="false" aria-labelledby="sv-boot-title" aria-live="polite" hidden>
+    <div class="sv-boot-card">
+      <strong id="sv-boot-title" class="sv-boot-title">首次启动实时 3D 校园</strong>
+      <p class="sv-boot-desc">首次载入需约 5–15 秒，期间整个画面会短暂定格无法操作，属正常现象；完成后全校切路均为 0.1 秒秒开。</p>
+      <div class="sv-progress-row sv-boot-row">
+        <div class="sv-progress-track" aria-hidden="true"><i id="sv-boot-fill"></i></div>
+        <span id="sv-boot-pct">0%</span>
+      </div>
+      <p id="sv-boot-text" class="sv-boot-stage">正在启动 3D 校园引擎…</p>
+      <button type="button" id="sv-boot-dismiss" class="sv-boot-dismiss">先收起提示，逛左侧实拍</button>
     </div>
   </div>
   <div id="toast" role="status" hidden></div>

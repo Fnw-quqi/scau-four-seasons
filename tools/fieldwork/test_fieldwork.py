@@ -26,6 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import build
 import common
+import corridors
 import extract_l1
 import extract_l2
 import render_daemon
@@ -37,8 +38,8 @@ FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
 SPDX_LINE = b"# SPDX-License-Identifier: MIT\n"
 SOURCE_FILES = (
-    "common.py", "extract_l1.py", "extract_l2.py", "validate.py", "build.py",
-    "render_daemon.py", "blender_streetview_worker.py",
+    "common.py", "corridors.py", "extract_l1.py", "extract_l2.py", "validate.py",
+    "build.py", "render_daemon.py", "blender_streetview_worker.py",
     "sync_catalog.py", "test_fieldwork.py",
 )
 TEXT_HYGIENE_FILES = (
@@ -927,7 +928,7 @@ class BuildTest(unittest.TestCase):
             bundle_path = out / "data/routes.bundle.json"
             self.assertTrue(map_path.is_file())
             self.assertTrue(bundle_path.is_file())
-            self.assertLess(map_path.stat().st_size, 500 * 1024)
+            self.assertLess(map_path.stat().st_size, 1500 * 1024)
             self.assertEqual((out / "index.html").read_text(encoding="utf-8"),
                              "<!doctype html>")
             self.assertEqual((out / "assets/app.css").read_text(encoding="utf-8"),
@@ -935,8 +936,8 @@ class BuildTest(unittest.TestCase):
             campus = common.load_json_strict(map_path)
             bundle = common.load_json_strict(bundle_path)
             self.assertEqual(set(campus), {
-                "meta", "districts", "roads", "buildings_geo", "buildings_index",
-                "unmapped_buildings", "backdrop",
+                "meta", "districts", "roads", "corridors", "buildings_geo",
+                "buildings_index", "unmapped_buildings", "backdrop",
             })
             meta = campus["meta"]
             self.assertEqual(meta["generated_from"],
@@ -3098,18 +3099,22 @@ class SyncCatalogTest(unittest.TestCase):
             overview_path = roads_dir / sync_catalog.ROADS_OVERVIEW_NAME
             self.assertTrue(overview_path.is_file())
             overview_text = overview_path.read_text(encoding="utf-8")
-            self.assertIn("校园道路实拍索引总览（AI 维护）", overview_text)
-            self.assertIn("已覆盖道路数 | 1 条", overview_text)
+            self.assertIn("校园道路走廊实拍索引总览（AI 维护）", overview_text)
+            self.assertIn("已覆盖走廊数 | 1 条", overview_text)
+            self.assertIn("一、主要道路（主干走廊", overview_text)
+            self.assertIn("二、岔路口与支路", overview_text)
             self.assertIn(f"../{sync_catalog._md_link('视频索引与状态总览.md')}", overview_text)
 
             road_files = [p for p in roads_dir.glob("*.md") if p.name != sync_catalog.ROADS_OVERVIEW_NAME]
             self.assertEqual(len(road_files), 1)
             road_text = road_files[0].read_text(encoding="utf-8")
-            self.assertIn("00:00 – 01:30", road_text)
+            self.assertIn("00:00–01:30", road_text)
             self.assertIn("../walk_group/campus%20tour%20%281%29.md", road_text)
             self.assertIn("../night_group/evening_loop.md", road_text)
             self.assertIn("campus tour (1).mp4", road_text)
             self.assertIn("evening_loop.mov", road_text)
+            self.assertIn("待补拍缺口路段", road_text)
+            self.assertIn("沿途主要岔路口", road_text)
             self.assertIn("关键实拍观察", road_text)
             self.assertIn("无法辨认 / 待核项", road_text)
             self.assertIn("画质较差趟次", road_text)
@@ -3248,15 +3253,208 @@ class SyncCatalogTest(unittest.TestCase):
             road_dir = media / sync_catalog.ROADS_ARCHIVE_DIR
             files = sorted(p.name for p in road_dir.glob("*.md") if p.name != sync_catalog.ROADS_OVERVIEW_NAME)
             self.assertEqual(len(files), 2)
-            self.assertTrue(any(str(road_a["osm_id"]) in name for name in files))
-            self.assertTrue(any(str(road_b["osm_id"]) in name for name in files))
+            self.assertTrue(all("未命名" not in name for name in files))
+            overview_text = (road_dir / sync_catalog.ROADS_OVERVIEW_NAME).read_text(encoding="utf-8")
+            for name in files:
+                self.assertIn(sync_catalog._md_link(name), overview_text)
+
+            # Stale fragment .md cleanup: dry-run previews DELETE, real run deletes only stale top-level .md
+            stale_md = road_dir / "中心区_未命名道路_999999.md"
+            keep_jpg = road_dir / "keep_photo.jpg"
+            keep_mp4 = road_dir / "keep_clip.mp4"
+            nested_dir = road_dir / "nested"
+            nested_dir.mkdir()
+            nested_md = nested_dir / "keep_nested.md"
+            stale_md.write_text("old fragment\n", encoding="utf-8")
+            keep_jpg.write_bytes(b"JPG")
+            keep_mp4.write_bytes(b"MP4")
+            nested_md.write_text("keep\n", encoding="utf-8")
+
+            dry_buf = io.StringIO()
+            with redirect_stdout(dry_buf):
+                dry_code = sync_catalog.main([
+                    "--media-root", str(media),
+                    "--routes", str(routes),
+                    "--source-map", str(smap),
+                    "--dry-run",
+                ])
+            self.assertEqual(dry_code, 0)
+            self.assertIn("DELETE:", dry_buf.getvalue())
+            self.assertIn(stale_md.name, dry_buf.getvalue())
+            self.assertTrue(stale_md.is_file())
+
+            clean_res = sync_catalog.sync_catalog(
+                media_root=media,
+                routes_dir=routes,
+                source_map_path=smap,
+                generated_date="2026-12-29",
+            )
+            self.assertEqual(clean_res["deleted_total"], 1)
+            self.assertFalse(stale_md.exists())
+            self.assertTrue(keep_jpg.is_file())
+            self.assertTrue(keep_mp4.is_file())
+            self.assertTrue(nested_md.is_file())
+
+            # Third run is fully idempotent with 0 creates/updates/deletes
+            res_idem = sync_catalog.sync_catalog(
+                media_root=media,
+                routes_dir=routes,
+                source_map_path=smap,
+                generated_date="2026-12-29",
+            )
+            self.assertEqual(res_idem["deleted_total"], 0)
+            self.assertEqual(res_idem["actions"].get("create", 0), 0)
+            self.assertEqual(res_idem["actions"].get("update", 0), 0)
 
     def test_sync_catalog_source_contains_no_private_paths(self):
         base = Path(__file__).resolve().parent
-        for fname in ("sync_catalog.py", "render_daemon.py", "build.py"):
+        for fname in ("corridors.py", "sync_catalog.py", "render_daemon.py", "build.py"):
             src = (base / fname).read_text(encoding="utf-8")
             self.assertIsNone(re.search(r"(?<![A-Za-z])[A-Za-z]:[/\\]", src), fname)
             self.assertNotIn("".join(("One", "Drive")), src, fname)
+
+
+class CorridorTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = common.load_campus_catalog()
+        cls.corridors, cls.seg_to_cid = corridors.build_corridors(cls.catalog)
+        cls.by_id = {c["corridor_id"]: c for c in cls.corridors}
+
+    def test_full_coverage_and_uniqueness(self):
+        all_keys = {r["segment_key"] for r in self.catalog["roads"]}
+        self.assertEqual(set(self.seg_to_cid.keys()), all_keys)
+        all_osm = {r["osm_id"] for r in self.catalog["roads_by_id"].values()}
+        covered_osm = {
+            m["osm_id"] for c in self.corridors for m in c["members"]
+        }
+        self.assertEqual(len(all_osm), 606)
+        self.assertEqual(covered_osm, all_osm)
+        self.assertEqual(len(self.by_id), len(self.corridors))
+        names = [c["name"] for c in self.corridors]
+        self.assertEqual(len(set(names)), len(names))
+        self.assertFalse(any("未命名" in name for name in names))
+
+        # Every member lies within [0, total_m] and [0, 1]
+        for c in self.corridors:
+            total_m = c["total_m"]
+            for m in c["members"]:
+                self.assertGreaterEqual(m["s0_m"], 0.0)
+                self.assertLessEqual(m["s0_m"], m["s1_m"])
+                self.assertLessEqual(m["s1_m"], total_m)
+                self.assertGreaterEqual(m["u0"], 0.0)
+                self.assertLessEqual(m["u0"], m["u1"])
+                self.assertLessEqual(m["u1"], 1.0)
+            self.assertTrue(len(c["junctions"]) >= 0)
+            for j in c["junctions"]:
+                self.assertIn(j["target_kind"], {"main", "branch"})
+                self.assertNotEqual(j["target_corridor_id"], c["corridor_id"])
+
+    def test_zijing_merged_without_dual_lane_double_counting(self):
+        matches = [c for c in self.corridors if c["name"] == "紫荆路（含紫荆桥）"]
+        self.assertEqual(len(matches), 1)
+        zj = matches[0]
+        self.assertEqual(zj["kind"], "main")
+        logical_ids = {m["osm_id"] for m in zj["members"]}
+        self.assertEqual(len(logical_ids), 11)
+        self.assertEqual(len(zj["members"]), 12)
+        # Physical single-line length West->East (~1.62 km), never double-counted (~2.56 km)
+        self.assertGreater(zj["total_m"], 1550.0)
+        self.assertLess(zj["total_m"], 1750.0)
+        # Verify spine goes West -> East
+        self.assertLess(zj["spine_xy"][0][0], zj["spine_xy"][-1][0])
+        # Verify reversed flags on opposite one-way carriageway segments
+        by_key = {m["segment_key"]: m for m in zj["members"]}
+        self.assertFalse(by_key["roads:188244779:0"]["reversed"])
+        self.assertTrue(by_key["roads:853584765:0"]["reversed"])
+        self.assertTrue(any(m["dual_lane"] for m in zj["members"]))
+        self.assertTrue(by_key["context_roads:188244784:0"]["s1_m"] > 1620.0)
+        # Main junctions deduplicated within 25m per target corridor
+        by_target: dict[str, list[float]] = {}
+        for j in zj["junctions"]:
+            by_target.setdefault(j["target_corridor_id"], []).append(j["s_m"])
+        for ss in by_target.values():
+            for a, b in zip(ss, ss[1:]):
+                self.assertGreater(b - a, corridors.JUNCTION_DEDUP_M)
+        # Expect real major cross-roads along Zijing
+        main_target_names = {
+            j["target_name"] for j in zj["junctions"] if j["target_kind"] == "main"
+        }
+        self.assertIn("丁颖南路", main_target_names)
+        self.assertIn("华农泰山一路", main_target_names)
+        self.assertIn("华农泰山二路", main_target_names)
+
+    def test_dingying_and_isolated_same_name_splits(self):
+        dy = [c for c in self.corridors if c["name"] == "丁颖南路"]
+        self.assertEqual(len(dy), 1)
+        self.assertEqual(len({m["osm_id"] for m in dy[0]["members"]}), 3)
+
+        yuehan = [
+            c for c in self.corridors
+            if c["kind"] == "main" and c["name"].startswith("粤汉路")
+        ]
+        self.assertEqual(len(yuehan), 2)
+
+        yuezhou = [
+            c for c in self.corridors
+            if c["kind"] == "main" and c["name"].startswith("岳洲路")
+        ]
+        self.assertEqual(len(yuezhou), 4)
+
+    def test_campus_map_includes_corridors_and_counts(self):
+        campus = build.build_campus_map(self.catalog)
+        self.assertIn("corridors", campus)
+        counts = campus["meta"]["counts"]
+        self.assertEqual(counts["corridors_total"], len(campus["corridors"]))
+        self.assertEqual(
+            counts["corridors_main"] + counts["corridors_branch"],
+            counts["corridors_total"],
+        )
+        for road in campus["roads"]:
+            self.assertIn("corridor_id", road)
+            self.assertEqual(road["corridor_id"], self.seg_to_cid[road["segment_key"]])
+
+    def test_closed_loops_poyang_tail_and_orthogonal_branch_spans(self):
+        # 1) All 6 single-member closed loops preserve full [0, total_m] span.
+        loop_ids = (
+            "branch-857432463",
+            "branch-855268102",
+            "branch-614119151",
+            "branch-188244770",
+            "branch-693487416",
+            "branch-205482909",
+        )
+        for cid in loop_ids:
+            with self.subTest(corridor_id=cid):
+                corr = self.by_id[cid]
+                self.assertGreater(corr["total_m"], 2.0)
+                self.assertEqual(len(corr["members"]), 1)
+                m = corr["members"][0]
+                self.assertEqual(m["s0_m"], 0.0)
+                self.assertEqual(m["s1_m"], corr["total_m"])
+                self.assertEqual(m["u0"], 0.0)
+                self.assertEqual(m["u1"], 1.0)
+                self.assertFalse(m["reversed"])
+        self.assertGreater(self.by_id["branch-855268102"]["total_m"], 45.0)
+        self.assertGreater(self.by_id["branch-614119151"]["total_m"], 380.0)
+
+        # 2) Poyang Road tail roads:865860598:0 stays on spine with real ~9.5m span.
+        poyang = self.by_id["main-614119182"]
+        py_members = {m["segment_key"]: m for m in poyang["members"]}
+        tail = py_members["roads:865860598:0"]
+        tail_span = round(tail["s1_m"] - tail["s0_m"], 1)
+        self.assertGreaterEqual(tail_span, 9.0)
+        self.assertLessEqual(tail_span, 10.0)
+        self.assertFalse(tail["dual_lane"])
+        self.assertFalse(any(m["dual_lane"] for m in poyang["members"]))
+
+        # 3) Orthogonal branch roads:969710190:0 is not compressed (< 50m).
+        cid_969 = self.seg_to_cid["roads:969710190:0"]
+        corr_969 = self.by_id[cid_969]
+        m_969 = next(m for m in corr_969["members"] if m["segment_key"] == "roads:969710190:0")
+        span_969 = round(m_969["s1_m"] - m_969["s0_m"], 1)
+        self.assertGreaterEqual(span_969, 50.0)
+        self.assertAlmostEqual(span_969, 173.8, delta=0.5)
 
 
 if __name__ == "__main__":

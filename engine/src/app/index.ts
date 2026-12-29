@@ -31,7 +31,7 @@ import {pick} from '../view/pick'
 import {Controls} from './input'
 import {CampusRoom} from '../online/client'
 import {HUD} from '../ui/hud'
-import {applyStreetviewCamera,attachStreetviewBridge} from './streetviewBridge'
+import {applyStreetviewCamera,attachStreetviewBridge,isStreetviewEmbedActive,isStreetviewEmbedParams,streetviewBootOptions} from './streetviewBridge'
 import {loadJournal} from '../ui/stampArt'
 import './style.css'
 import '../ui/fieldControls.css'
@@ -95,22 +95,36 @@ async function start(){
   // for the action preview without forcing touch controls on the desktop.
   const fast=guest&&params.get('quality')!=='clear'||params.get('quality')==='fast'
   const view=new View(w,document.querySelector('canvas')!,data,compact,!!fast)
-  const [control]=await Promise.all([layer?.connect(w,view,data,courtyard),view.player.ready,view.landscape?.prime(w.actor.p),view.warmCast()])
+  const streetviewEmbed=isStreetviewEmbedParams(params)
+  const streetviewActive=isStreetviewEmbedActive(params)
+  const boot=streetviewBootOptions(streetviewActive)
+  const [control]=await Promise.all([
+    layer?.connect(w,view,data,courtyard),
+    view.player.ready,
+    view.landscape?.prime(w.actor.p),
+    boot.warmCast?view.warmCast():undefined,
+  ])
   status(95,'绘制街景')
   addEventListener('resize',()=>view.resize())
-  const streetviewEmbed=params.get('embed')==='streetview'
-  const streetviewActive=streetviewEmbed&&!!window.parent&&window.parent!==window
   // Enter first-person eye-level view before openingView resolves the initial
   // camera and shaders, so streetview embed never boots into a chase camera.
   if(streetviewActive&&params.get('first_person')!=='false')
     applyStreetviewCamera({w,view,firstPerson:true})
   const openingView=!capture&&view.landscape
   if(openingView){
+    // Yield one frame before synchronous WebGL shader compilation so the parent
+    // loading card and latest progress percentage paint first.
+    if(boot.yieldBeforeCompile)
+      await new Promise<void>(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)))
     // Resolve the real chase camera, lights and viewshed behind the boot
     // layer. Do not start input, network clocks or simulation between draws.
     view.frame(.018)
     status(97,'载入周边')
-    await coverOpening(cover=>Promise.all([openingView.prepareOpening(cover),view.wardrobe.cast?.settle(),view.warmApproach(cover)]))
+    await coverOpening(cover=>Promise.all([
+      openingView.prepareOpening(cover),
+      boot.settleCast?view.wardrobe.cast?.settle():undefined,
+      boot.warmApproach?view.warmApproach(cover):undefined,
+    ]))
     status(99,'准备出发')
   }
   const input=new Controls(w,view)

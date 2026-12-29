@@ -41,6 +41,14 @@ export const ROAD_TIER_LABEL = {
   secondary: '次要通道',
   foot: '步行小径',
 };
+export function corridorKindText(corridor) {
+  return corridor?.kind === 'main' ? '主干' : '支路';
+}
+export function formatCorridorLen(meters) {
+  const m = Number(meters);
+  if (!Number.isFinite(m) || m <= 0) return '0 m';
+  return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
+}
 const ROAD_TIER_RANK = { foot: 0, secondary: 1, primary: 2 };
 const PRIMARY_HW = new Set([
   'motorway', 'motorway_link', 'secondary', 'tertiary',
@@ -617,11 +625,54 @@ export class CampusMap {
       });
     }
 
+    this.corridors = Array.isArray(data.corridors) ? data.corridors : [];
+    this.corridorsById = new Map();
+    this.corridorMeta = new Map();
+    this.corridorByKey = new Map();
+    for (const corridor of this.corridors) {
+      this.corridorsById.set(corridor.corridor_id, corridor);
+      const memberKeys = new Set();
+      const memberByKey = new Map();
+      const memberRoads = [];
+      for (const m of corridor.members || []) {
+        memberKeys.add(m.segment_key);
+        memberByKey.set(m.segment_key, m);
+        this.corridorByKey.set(m.segment_key, corridor);
+        const r = this.byKey.get(m.segment_key);
+        if (r) memberRoads.push(r);
+      }
+      const spine = Array.isArray(corridor.spine_xy) && corridor.spine_xy.length >= 2
+        ? corridor.spine_xy
+        : (memberRoads[0]?.xy || []);
+      const spineArcs = polylineArcs(spine);
+      const box = Array.isArray(corridor.bbox) && corridor.bbox.length === 4
+        ? corridor.bbox
+        : bounds(memberRoads.flatMap(r => r.xy));
+      this.corridorMeta.set(corridor.corridor_id, {
+        memberKeys,
+        memberByKey,
+        memberRoads,
+        spine,
+        spineArcs,
+        totalM: Math.max(0, Number(corridor.total_m) || spineArcs.totalLen || 0),
+        box,
+        isMain: corridor.kind === 'main',
+      });
+    }
+    for (const road of this.lines) {
+      if (!this.corridorByKey.has(road.segment_key) && road.corridor_id) {
+        const c = this.corridorsById.get(road.corridor_id);
+        if (c) this.corridorByKey.set(road.segment_key, c);
+      }
+    }
+
     const [l, b, r, t] = data.meta.bbox;
     this.home = bounds([[l, b], [r, t], ...data.roads.flatMap(road => road.xy)]);
     this.districts = data.districts;
     this.track = [];
     this.cameraPose = null;
+    this.spotlightCorridor = null;
+    this.spotlightCorridorMeta = null;
     this.spotlightRoad = null;
     this.spotlightMeta = null;
     this.spotlightTrack = null;
@@ -632,6 +683,56 @@ export class CampusMap {
     new ResizeObserver(() => this.resize()).observe(this.canvas);
     window.addEventListener('resize', () => this.resize());
     this.bind(onPick);
+  }
+
+  corridorForRoad(roadOrKey) {
+    if (!roadOrKey) return null;
+    if (typeof roadOrKey === 'string') return this.corridorByKey.get(roadOrKey) || null;
+    if (roadOrKey.corridor_id && this.corridorsById.has(roadOrKey.corridor_id)) {
+      return this.corridorsById.get(roadOrKey.corridor_id);
+    }
+    return this.corridorByKey.get(roadOrKey.segment_key) || null;
+  }
+
+  isSpotlightRoad(road) {
+    if (!road) return false;
+    if (this.spotlightCorridorMeta?.memberKeys.has(road.segment_key)) return true;
+    return road === this.spotlightRoad;
+  }
+
+  projectPointToCorridor(point, corridor) {
+    const meta = corridor ? this.corridorMeta.get(corridor.corridor_id) : null;
+    if (!meta || !meta.spine || meta.spine.length < 2) {
+      return { s_m: 0, p: 0, x: point?.[0] || 0, y: point?.[1] || 0, tx: 1, ty: 0 };
+    }
+    const u = projectToPolyline(point, meta.spine, meta.spineArcs.cum, meta.spineArcs.totalLen);
+    const totalM = meta.totalM || meta.spineArcs.totalLen || 0;
+    const sample = samplePolyline(meta.spine, u, meta.spineArcs);
+    return {
+      s_m: clamp(u * totalM, 0, totalM),
+      p: clamp(u, 0, 1),
+      x: sample?.x ?? point[0],
+      y: sample?.y ?? point[1],
+      tx: sample?.tx ?? 1,
+      ty: sample?.ty ?? 0,
+    };
+  }
+
+  sampleCorridor(corridor, sM, dir = 'forward') {
+    const meta = corridor ? this.corridorMeta.get(corridor.corridor_id) : null;
+    if (!meta || !meta.spine || meta.spine.length < 2) return null;
+    const totalM = meta.totalM || meta.spineArcs.totalLen || 0;
+    const u = totalM > 1e-6 ? clamp(sM / totalM, 0, 1) : 0;
+    const pt = samplePolyline(meta.spine, u, meta.spineArcs);
+    if (!pt) return null;
+    const sign = dir === 'reverse' ? -1 : 1;
+    return {
+      x: pt.x,
+      y: pt.y,
+      tx: pt.tx,
+      ty: pt.ty,
+      yaw_deg: Math.atan2(sign * pt.ty, sign * pt.tx) * 180 / Math.PI,
+    };
   }
 
   getRoadModeData(road, mode = this.timeMode) {
@@ -689,6 +790,10 @@ export class CampusMap {
 
   sortRoads() {
     this.lines.sort((a, b) => {
+      const caCorr = this.corridorForRoad(a);
+      const cbCorr = this.corridorForRoad(b);
+      const mainDiff = Number(caCorr?.kind === 'main') - Number(cbCorr?.kind === 'main');
+      if (mainDiff) return mainDiff;
       const ma = this.paths.get(a), mb = this.paths.get(b);
       const tierDiff = ROAD_TIER_RANK[ma.tier] - ROAD_TIER_RANK[mb.tier];
       if (tierDiff) return tierDiff;
@@ -718,8 +823,9 @@ export class CampusMap {
 
   fitBBox(box = this.home, animate = true) {
     const [l, b, r, t] = box, [x, y] = midpoint(box);
-    const padX = this.spotlightRoad || this.spotlightTrack ? 0.82 : 0.9;
-    const padY = this.spotlightRoad || this.spotlightTrack ? 0.72 : 0.86;
+    const hasSpot = Boolean(this.spotlightCorridor || this.spotlightRoad || this.spotlightTrack);
+    const padX = hasSpot ? 0.84 : 0.9;
+    const padY = hasSpot ? 0.74 : 0.86;
     const z = Math.min(this.w * padX / Math.max(70, r - l), this.h * padY / Math.max(70, t - b), 8);
     this.fit = box;
     if (animate && !this.reduced.matches && this.z) {
@@ -730,9 +836,11 @@ export class CampusMap {
     this.invalidate();
   }
 
-  setSpotlightRoad(road) {
-    if (!road) {
-      const had = Boolean(this.spotlightRoad || this.spotlightTrack);
+  setSpotlightCorridor(corridor, fit = true) {
+    if (!corridor) {
+      const had = Boolean(this.spotlightCorridor || this.spotlightRoad || this.spotlightTrack);
+      this.spotlightCorridor = null;
+      this.spotlightCorridorMeta = null;
       this.spotlightRoad = null;
       this.spotlightMeta = null;
       this.spotlightTrack = null;
@@ -743,8 +851,38 @@ export class CampusMap {
       else this.invalidate();
       return;
     }
+    const meta = this.corridorMeta.get(corridor.corridor_id);
+    if (!meta) return;
+    this.spotlightCorridor = corridor;
+    this.spotlightCorridorMeta = meta;
+    this.spotlightRoad = null;
+    this.spotlightMeta = null;
+    this.spotlightTrack = null;
+    this.selected = null;
+    if (fit) {
+      const [l, b, r, t] = meta.box;
+      const mx = Math.max(24, (r - l) * 0.11);
+      const my = Math.max(24, (t - b) * 0.14);
+      this.fitBBox([l - mx, b - my, r + mx, t + my], true);
+    } else {
+      this.invalidate();
+    }
+  }
+
+  setSpotlightRoad(road) {
+    if (!road) {
+      this.setSpotlightCorridor(null);
+      return;
+    }
+    const corridor = this.corridorForRoad(road);
+    if (corridor) {
+      this.setSpotlightCorridor(corridor, true);
+      return;
+    }
     const meta = this.paths.get(road);
     if (!meta) return;
+    this.spotlightCorridor = null;
+    this.spotlightCorridorMeta = null;
     this.spotlightRoad = road;
     this.spotlightMeta = meta;
     this.spotlightTrack = null;
@@ -757,9 +895,11 @@ export class CampusMap {
 
   setSpotlightTrack(track) {
     if (!track?.box) {
-      this.setSpotlightRoad(null);
+      this.setSpotlightCorridor(null);
       return;
     }
+    this.spotlightCorridor = null;
+    this.spotlightCorridorMeta = null;
     this.spotlightRoad = null;
     this.spotlightMeta = null;
     this.spotlightTrack = track;
@@ -884,7 +1024,7 @@ export class CampusMap {
     this.fit = this.flight = null;
     this.x = x;
     this.y = y;
-    if (!this.spotlightRoad && !this.spotlightTrack && (!this.z || this.z < 1.8)) this.z = 2.4;
+    if (!this.spotlightCorridor && !this.spotlightRoad && !this.spotlightTrack && (!this.z || this.z < 1.8)) this.z = 2.4;
     this.invalidate(true);
   }
 
@@ -922,8 +1062,18 @@ export class CampusMap {
     ctx.lineCap = ctx.lineJoin = 'round';
   }
 
-  roadWidth(tier) {
+  roadWidth(tier, road = null) {
     const z = this.z;
+    const corridor = road ? this.corridorForRoad(road) : null;
+    if (corridor?.kind === 'main') {
+      if (tier === 'primary') return clamp((this.primaryOnly ? 6.4 : 5.6) * z, 2.35, 9.6);
+      return clamp(4.4 * z, 1.8, 7.2);
+    }
+    if (corridor?.kind === 'branch') {
+      if (tier === 'primary') return clamp(3.2 * z, 1.3, 5.2);
+      if (tier === 'secondary') return clamp(2.4 * z, 1.0, 3.8);
+      return clamp(1.7 * z, 0.8, 2.8);
+    }
     if (tier === 'primary') return clamp((this.primaryOnly ? 5.8 : 5.2) * z, 2.1, 9.0);
     if (tier === 'secondary') return clamp(3.7 * z, 1.45, 6.2);
     return clamp(2.5 * z, 1.05, 4.3);
@@ -965,7 +1115,7 @@ export class CampusMap {
       }
     }
 
-    const spotlight = Boolean(this.spotlightRoad || this.spotlightTrack);
+    const spotlight = Boolean(this.spotlightCorridor || this.spotlightRoad || this.spotlightTrack);
     const dimAlpha = spotlight ? 0.16 : 1;
 
     for (const block of this.blocks) {
@@ -995,7 +1145,7 @@ export class CampusMap {
     const roads = this.lines.filter(road => inView(this.paths.get(road).box));
     if (this.primaryOnly) {
       for (const road of roads) {
-        if (road === this.spotlightRoad) continue;
+        if (this.isSpotlightRoad(road)) continue;
         const meta = this.paths.get(road);
         if (meta.tier === 'primary') continue;
         ctx.globalAlpha = (this.active(road) ? (isNight ? 0.17 : 0.21) : 0.07) * dimAlpha;
@@ -1006,30 +1156,35 @@ export class CampusMap {
     }
 
     const visibleRoads = this.primaryOnly
-      ? roads.filter(r => this.paths.get(r).tier === 'primary' || r === this.spotlightRoad)
+      ? roads.filter(r => this.paths.get(r).tier === 'primary' || this.isSpotlightRoad(r))
       : roads;
 
     // 2. Road casing + full-road uncovered gray baseline
     for (const casing of [true, false]) {
       for (const road of visibleRoads) {
-        if (spotlight && road === this.spotlightRoad) continue;
+        if (spotlight && this.isSpotlightRoad(road)) continue;
         const meta = this.paths.get(road);
+        const corr = this.corridorForRoad(road);
+        const isBranch = corr?.kind === 'branch';
         const extension = road.scope === 'context_extension' || !road.primary_in_csv;
-        const w = this.roadWidth(meta.tier) * (extension ? 0.72 : 1);
-        ctx.globalAlpha = (this.active(road) ? 1 : 0.23) * (extension ? 0.64 : 1) * dimAlpha;
+        const w = this.roadWidth(meta.tier, road) * (extension ? 0.78 : 1);
+        const branchFade = isBranch && !spotlight ? (isNight ? 0.72 : 0.80) : 1;
+        ctx.globalAlpha = (this.active(road) ? 1 : 0.23) * (extension ? 0.72 : 1) * branchFade * dimAlpha;
         ctx.strokeStyle = casing ? theme.casing : rColors.uncovered;
-        ctx.lineWidth = (w + (casing ? 1.8 : 0)) / z;
+        ctx.lineWidth = (w + (casing ? (isBranch ? 1.1 : 1.9) : 0)) / z;
         ctx.stroke(meta.path);
       }
     }
 
     // 3. Per-span 5-tier rating sub-polylines (+ subtle luminous halo in night mode)
+    const spotlightRoads = [];
     const spotlightLanes = [];
     const spotlightBadges = [];
     for (const road of visibleRoads) {
       const meta = this.paths.get(road);
       const record = this.getRoadModeData(road);
-      const isSpot = spotlight && road === this.spotlightRoad;
+      const isSpot = spotlight && this.isSpotlightRoad(road);
+      if (isSpot) spotlightRoads.push({ road, meta, record });
       if (this.viewMode === 'passes' && record.passes.length) {
         const { lanes, badges } = laneGeometry(road, meta, record, this.zoomBucket);
         for (const lane of lanes) this.visibleLanes.set(lane.pass.pass_id, lane);
@@ -1044,9 +1199,11 @@ export class CampusMap {
       if (isSpot) continue;
       const { drawSpans } = record;
       if (!drawSpans.length) continue;
+      const corr = this.corridorForRoad(road);
+      const isBranch = corr?.kind === 'branch';
       const extension = road.scope === 'context_extension' || !road.primary_in_csv;
-      const spanW = (this.roadWidth(meta.tier) + 1.8) * (extension ? 0.74 : 1);
-      const alpha = (this.active(road) ? 1 : 0.24) * (extension ? 0.68 : 1) * dimAlpha;
+      const spanW = (this.roadWidth(meta.tier, road) + (isBranch ? 0.9 : 1.9)) * (extension ? 0.76 : 1);
+      const alpha = (this.active(road) ? 1 : 0.24) * (extension ? 0.72 : 1) * dimAlpha;
 
       if (isNight) {
         for (const span of drawSpans) {
@@ -1059,7 +1216,7 @@ export class CampusMap {
       for (const span of drawSpans) {
         ctx.globalAlpha = alpha;
         ctx.strokeStyle = theme.casing;
-        ctx.lineWidth = (spanW + 1.8) / z;
+        ctx.lineWidth = (spanW + (isBranch ? 1.1 : 1.8)) / z;
         ctx.stroke(span.path);
       }
       for (const span of drawSpans) {
@@ -1104,31 +1261,76 @@ export class CampusMap {
     }
 
     for (const lane of this.visibleLanes.values()) {
-      if (spotlight && lane.road === this.spotlightRoad) continue;
+      if (spotlight && this.isSpotlightRoad(lane.road)) continue;
       ctx.globalAlpha = (this.active(lane.road) ? 1 : 0.24) * dimAlpha;
       drawLane(ctx, lane, z, theme, rColors);
     }
 
-    // Spotlight veil dims the rest of the campus so the focused road pops cleanly.
+    // Spotlight veil dims the rest of the campus so the focused corridor pops cleanly.
     if (spotlight) {
       ctx.save();
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       ctx.globalAlpha = 1;
-      ctx.fillStyle = isNight ? 'rgba(3, 8, 16, 0.54)' : 'rgba(18, 28, 34, 0.34)';
+      ctx.fillStyle = isNight ? 'rgba(3, 8, 16, 0.56)' : 'rgba(18, 28, 34, 0.36)';
       ctx.fillRect(0, 0, this.w, this.h);
       ctx.restore();
       ctx.globalAlpha = 1;
 
-      if (this.spotlightRoad && this.spotlightMeta) {
+      if (this.spotlightCorridor && this.spotlightCorridorMeta) {
+        const list = spotlightRoads.length
+          ? spotlightRoads
+          : this.spotlightCorridorMeta.memberRoads.map(road => ({
+              road, meta: this.paths.get(road), record: this.getRoadModeData(road),
+            }));
+        const memberW = entry => Math.max(this.roadWidth(entry.meta.tier, entry.road), clamp(5.8 * z, 4.2, 10.5));
+        // 1. Soft spotlight halo across all member segments together
+        ctx.strokeStyle = isNight ? 'rgba(96, 165, 250, 0.34)' : 'rgba(255, 255, 255, 0.72)';
+        for (const entry of list) {
+          ctx.lineWidth = (memberW(entry) + 9) / z;
+          ctx.stroke(entry.meta.path);
+        }
+        // 2. Crisp casing across all members
+        ctx.strokeStyle = theme.casing;
+        for (const entry of list) {
+          ctx.lineWidth = (memberW(entry) + 2.4) / z;
+          ctx.stroke(entry.meta.path);
+        }
+        // 3. Base stroke across all members
+        for (const entry of list) {
+          const hasRec = entry.record.passes.length || entry.record.drawSpans.length;
+          ctx.strokeStyle = hasRec
+            ? (isNight ? '#334155' : '#cbd5e1')
+            : (isNight ? '#64748b' : '#94a3b8');
+          ctx.lineWidth = memberW(entry) / z;
+          ctx.stroke(entry.meta.path);
+        }
+        // 4. Recorded lanes or summary spans across all members
+        if (this.viewMode === 'passes' && spotlightLanes.length) {
+          for (const lane of spotlightLanes) drawLane(ctx, lane, z, theme, rColors);
+        } else {
+          for (const entry of list) {
+            if (!entry.record.drawSpans.length) continue;
+            const spanW = memberW(entry) + 1.4;
+            for (const span of entry.record.drawSpans) {
+              ctx.strokeStyle = theme.casing;
+              ctx.lineWidth = (spanW + 2.0) / z;
+              ctx.stroke(span.path);
+            }
+            for (const span of entry.record.drawSpans) {
+              ctx.strokeStyle = rColors[span.rating] || rColors.uncovered;
+              ctx.lineWidth = spanW / z;
+              ctx.stroke(span.path);
+            }
+          }
+        }
+      } else if (this.spotlightRoad && this.spotlightMeta) {
         const road = this.spotlightRoad;
         const meta = this.spotlightMeta;
         const record = this.getRoadModeData(road);
-        const w = Math.max(this.roadWidth(meta.tier), clamp(5.8 * z, 4.2, 10.5));
-        // Soft spotlight halo
+        const w = Math.max(this.roadWidth(meta.tier, road), clamp(5.8 * z, 4.2, 10.5));
         ctx.strokeStyle = isNight ? 'rgba(96, 165, 250, 0.35)' : 'rgba(255, 255, 255, 0.72)';
         ctx.lineWidth = (w + 9) / z;
         ctx.stroke(meta.path);
-        // Crisp casing and base road line
         ctx.strokeStyle = theme.casing;
         ctx.lineWidth = (w + 2.4) / z;
         ctx.stroke(meta.path);
@@ -1197,7 +1399,15 @@ export class CampusMap {
 
   drawSpotlightLabel(ctx, theme, isNight) {
     let label = '', center = null;
-    if (this.spotlightRoad) {
+    if (this.spotlightCorridor && this.spotlightCorridorMeta) {
+      const c = this.spotlightCorridor;
+      label = `${c.name} · ${corridorKindText(c)} ${formatCorridorLen(c.total_m)}`;
+      const spine = this.spotlightCorridorMeta.spine;
+      if (spine?.length) {
+        const pt = samplePolyline(spine, 0.5, this.spotlightCorridorMeta.spineArcs);
+        center = pt ? [pt.x, pt.y] : spine[Math.floor(spine.length / 2)];
+      }
+    } else if (this.spotlightRoad) {
       label = this.spotlightRoad.name || '未命名道路';
       const xy = this.spotlightRoad.xy;
       center = xy[Math.floor(xy.length / 2)];
@@ -1208,13 +1418,14 @@ export class CampusMap {
     }
     if (!label || !center) return;
     const [sx, sy] = this.screen(center);
-    const x = clamp(sx, 70, Math.max(70, this.w - 70));
-    const y = clamp(sy - 26, 22, Math.max(22, this.h - 24));
     ctx.font = '600 13px "Aptos", "Segoe UI", "Microsoft YaHei", sans-serif';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'center';
-    const w = Math.ceil(ctx.measureText(label).width) + 20;
+    const w = Math.ceil(ctx.measureText(label).width) + 22;
     const h = 26;
+    const halfW = w / 2;
+    const x = clamp(sx, halfW + 10, Math.max(halfW + 10, this.w - halfW - 10));
+    const y = clamp(sy - 26, 22, Math.max(22, this.h - 24));
     ctx.beginPath();
     ctx.roundRect(x - w / 2, y - h / 2, w, h, 13);
     ctx.fillStyle = isNight ? 'rgba(15, 23, 42, 0.94)' : 'rgba(255, 255, 255, 0.96)';
@@ -1274,8 +1485,18 @@ export class CampusMap {
         if (district.bbox) text(district.name, midpoint(district.bbox), theme.labelDistrict);
       }
     } else {
+      for (const corr of this.corridors) {
+        if (corr.kind !== 'main') continue;
+        if (this.district && !corr.districts?.includes(this.district)) continue;
+        const meta = this.corridorMeta.get(corr.corridor_id);
+        if (!meta?.spine?.length) continue;
+        const mid = samplePolyline(meta.spine, 0.5, meta.spineArcs);
+        if (mid) text(corr.name, [mid.x, mid.y], theme.labelRoad);
+      }
       for (let i = roads.length - 1; i >= 0; i--) {
         const road = roads[i];
+        const corr = this.corridorForRoad(road);
+        if (corr?.kind === 'main') continue;
         if (this.active(road) && road.name !== '未命名') {
           text(road.name, road.xy[Math.floor(road.xy.length / 2)], theme.labelRoad);
         }
@@ -1306,7 +1527,7 @@ export class CampusMap {
       ctx.lineWidth = width / z;
       ctx.stroke(path);
     };
-    const spotlight = Boolean(this.spotlightRoad || this.spotlightTrack);
+    const spotlight = Boolean(this.spotlightCorridor || this.spotlightRoad || this.spotlightTrack);
     if (this.priority && !spotlight) {
       stroke(this.highlight, isNight ? 'rgba(248,113,113,.36)' : 'rgba(255,90,77,.3)', 4 + 4 * pulse);
       stroke(this.highlight, isNight ? '#f87171' : '#eb4238', 1.8 + pulse);
@@ -1339,7 +1560,7 @@ export class CampusMap {
     const focus = spotlight ? this.selectedPass : (this.hoverPass || this.selectedPass);
     if (focus && spotlight) {
       const lane = this.visibleLanes.get(focus.pass_id);
-      if (lane && lane.road === this.spotlightRoad) {
+      if (lane && this.isSpotlightRoad(lane.road)) {
         const colors = RATING_COLORS[isNight ? 'night' : 'day'];
         stroke(lane.path, isNight ? '#fbbf24' : '#ea580c', lane.width + 5);
         drawLane(ctx, lane, z, theme, colors);
@@ -1434,7 +1655,7 @@ export class CampusMap {
         worldPoint: null,
       };
     }
-    let best = (touch ? 12 : (this.spotlightRoad ? 6.5 : 4)) / this.z, hit = null;
+    let best = (touch ? 12 : (this.spotlightCorridor || this.spotlightRoad ? 6.5 : 4)) / this.z, hit = null;
     for (const lane of this.visibleLanes.values()) {
       if (!inside(point, lane.box, best)) continue;
       for (const part of lane.parts) {
@@ -1461,7 +1682,7 @@ export class CampusMap {
   pickDetail(position, touch) {
     const point = this.world(position);
     const lane = this.viewMode === 'passes' && this.pickPass(position, point, touch);
-    if (lane && (!this.pickNearest || lane.hitInfo.overflow || lane.item === this.spotlightRoad)) return lane;
+    if (lane && (!this.pickNearest || lane.hitInfo.overflow || this.isSpotlightRoad(lane.item))) return lane;
     let building = null;
     for (let i = this.blocks.length - 1; i >= 0; i--) {
       const block = this.blocks[i], { path, box } = this.paths.get(block);
@@ -1529,8 +1750,8 @@ export class CampusMap {
   }
 
   hover(point) {
-    const { item: hit, hitInfo } = this.pickDetail(point, false);
-    const spotlight = Boolean(this.spotlightRoad || this.spotlightTrack);
+    const { item: hit, hitInfo, worldPoint } = this.pickDetail(point, false);
+    const spotlight = Boolean(this.spotlightCorridor || this.spotlightRoad || this.spotlightTrack);
     this.setHoverPass(spotlight ? null : hitInfo?.pass);
     const tip = this.tooltip;
     tip.hidden = !hit;
@@ -1540,32 +1761,55 @@ export class CampusMap {
       if (hit.kind === 'route_track') {
         tip.textContent = `${hit.shortLabel || '实拍路段'} · 点击跳转`;
       } else if (hit.segment_key) {
-        const dirText = hitInfo?.pass ? (hitInfo.pass.direction === 'reverse' ? '反向' : hitInfo.pass.direction === 'forward' ? '正向' : '原地') : '';
-        const action = hit === this.spotlightRoad ? (dirText ? `${dirText} · 点击跳转` : '点击跳转') : '点击切换到此路';
-        tip.textContent = `${hit.name} · ${action}`;
+        const corr = this.corridorForRoad(hit);
+        const sameCorr = this.isSpotlightRoad(hit);
+        if (sameCorr) {
+          const dirText = hitInfo?.pass ? (hitInfo.pass.direction === 'reverse' ? '反向' : hitInfo.pass.direction === 'forward' ? '正向' : '原地') : '';
+          const corrLabel = corr ? corr.name : (hit.name || '当前道路');
+          let distText = '';
+          if (corr && worldPoint) {
+            const proj = this.projectPointToCorridor(worldPoint, corr);
+            distText = ` · 第 ${Math.round(proj.s_m)} m`;
+          }
+          tip.textContent = `${corrLabel}${dirText ? ` · ${dirText}` : ''}${distText} · 点击跳转`;
+        } else {
+          const label = corr
+            ? `${corr.name} · ${corridorKindText(corr)} ${formatCorridorLen(corr.total_m)}`
+            : (hit.name || '未命名道路');
+          tip.textContent = `${label} · 点击切换到此路`;
+        }
       } else {
         tip.hidden = true;
         return;
       }
     } else if (hitInfo?.pass || hitInfo?.overflow) {
       const { pass, passes, span, overflow, direction } = hitInfo;
+      const corr = this.corridorForRoad(hit);
+      const corrHead = corr
+        ? `${corr.name} · ${corridorKindText(corr)} ${formatCorridorLen(corr.total_m)}`
+        : (hit.name || '道路');
       const describe = p => `${DIRECTION_LABEL[p.direction]} · ${clock(p.t_start)}–${clock(p.t_end)} · 画质${RATING_LABEL[p.rating]}`;
       const total = `本段共 ${passes.length} 趟`;
       if (pass) {
         const detail = pass.spans.length > 1 || span.rating !== pass.rating
           ? `\n此处${RATING_LABEL[span.rating]} · ${clock(span.t_start)}–${clock(span.t_end)} · ${span.label}` : '';
-        tip.textContent = `${pass.route_title}\n${describe(pass)} · ${total}${detail}`;
+        tip.textContent = `${corrHead}\n${pass.route_title}\n${describe(pass)} · ${total}${detail}`;
       } else {
         const rows = passes.map(p => `${describe(p)} · ${p.route_title}`);
-        tip.textContent = [`${hit.name} · ${DIRECTION_LABEL[direction]} +${overflow} · ${total}，点开查看全部`, ...rows].join('\n');
+        tip.textContent = [`${corrHead} · ${DIRECTION_LABEL[direction]} +${overflow} · ${total}，点开查看全部`, ...rows].join('\n');
       }
     } else if (hit.kind === 'route_track') {
       const rateText = RATING_LABEL[hitInfo?.rating || 'uncovered'];
       tip.textContent = `${hit.shortLabel || hit.route.title} · 非登记实拍轨迹 · 此处：${rateText}`;
     } else if (hit.segment_key) {
-      const tierText = ROAD_TIER_LABEL[inferRoadTier(hit)];
+      const corr = this.corridorForRoad(hit);
       const rateText = RATING_LABEL[hitInfo?.rating || 'uncovered'];
-      tip.textContent = `${hit.name} · ${tierText} · 此处：${rateText}`;
+      if (corr) {
+        tip.textContent = `${corr.name} · ${corridorKindText(corr)} ${formatCorridorLen(corr.total_m)} · 此处：${rateText}`;
+      } else {
+        const tierText = ROAD_TIER_LABEL[inferRoadTier(hit)];
+        tip.textContent = `${hit.name} · ${tierText} · 此处：${rateText}`;
+      }
     } else {
       tip.textContent = hit.building_ids.map(id => {
         const r = getCoverageForTime(this.bundle.building_coverage?.[id], this.timeMode).best_rating;

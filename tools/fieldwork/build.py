@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import common
+import corridors
 import render_daemon
 import validate
 
@@ -108,6 +109,7 @@ def _district_bboxes(catalog: dict) -> dict[str, list[float]]:
 
 
 def build_campus_map(catalog: dict) -> dict:
+    corridors_list, seg_to_corridor_id = corridors.build_corridors(catalog)
     bboxes = _district_bboxes(catalog)
     districts = []
     for district in catalog["districts"]:
@@ -130,9 +132,17 @@ def build_campus_map(catalog: dict) -> dict:
             "length_m": road["length_m"],
             "width_m": road["width_m"],
             "road_tier": road["road_tier"],
+            "corridor_id": seg_to_corridor_id[road["segment_key"]],
             "todo": road["todo"],
             "xy": common.quantize_xy_list(road["xy"], 1),
         })
+    counts = dict(catalog["counts"])
+    corridors_main = sum(1 for c in corridors_list if c["kind"] == "main")
+    counts.update({
+        "corridors_total": len(corridors_list),
+        "corridors_main": corridors_main,
+        "corridors_branch": len(corridors_list) - corridors_main,
+    })
     buildings_geo = []
     for polygon in catalog["buildings_geo"]:
         buildings_geo.append({
@@ -172,10 +182,11 @@ def build_campus_map(catalog: dict) -> dict:
             "origin": catalog["meta"]["origin"],
             "copyright": COPYRIGHT,
             "generated_from": GENERATED_FROM,
-            "counts": catalog["counts"],
+            "counts": counts,
         },
         "districts": districts,
         "roads": roads,
+        "corridors": corridors_list,
         "buildings_geo": buildings_geo,
         "buildings_index": {
             building_id: dict(building)

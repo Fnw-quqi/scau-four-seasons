@@ -78,6 +78,45 @@ export type StreetviewPose={
 
 export type StreetviewControl='pause'|'resume'
 
+export type StreetviewProgress={
+  type:'wushan.streetview.progress'
+  pct:number
+  text:string
+}
+
+export type StreetviewBootOptions={
+  warmCast:boolean
+  warmApproach:boolean
+  settleCast:boolean
+  yieldBeforeCompile:boolean
+}
+
+export function isStreetviewEmbedParams(params:URLSearchParams):boolean{
+  return params.get('embed')==='streetview'
+}
+
+export function isStreetviewEmbedActive(params:URLSearchParams,win?:{parent?:unknown}):boolean{
+  const target=win??(typeof window==='undefined'?undefined:window)
+  return isStreetviewEmbedParams(params)&&!!target?.parent&&target.parent!==target
+}
+
+/** Build a normalized wushan.streetview.progress message with pct clamped to 0..100. */
+export function buildStreetviewProgress(pct:number,text:string):StreetviewProgress{
+  const clamped=isFiniteNumber(pct)?clamp(Math.floor(pct),0,100):0
+  return {
+    type:'wushan.streetview.progress',
+    pct:clamped,
+    text:typeof text==='string'?text:'',
+  }
+}
+
+/** Return startup warmup options for streetview embed vs normal launch. */
+export function streetviewBootOptions(active:boolean):StreetviewBootOptions{
+  return active
+    ?{warmCast:false,warmApproach:false,settleCast:false,yieldBeforeCompile:true}
+    :{warmCast:true,warmApproach:true,settleCast:true,yieldBeforeCompile:false}
+}
+
 export type StreetviewCameraView={
   first:boolean
   orbit?:View['orbit']
@@ -297,7 +336,7 @@ export function attachStreetviewBridge(ctx:{
   onResume?:()=>void
 }):StreetviewBridge{
   const {w,view,hud,params,onPause,onResume}=ctx
-  if(params.get('embed')!=='streetview'||!window.parent||window.parent===window)return noop
+  if(!isStreetviewEmbedActive(params))return noop
   installEmbedStyles()
   hud.dismissForApp()
   const defaultFirstPerson=params.get('first_person')!=='false'

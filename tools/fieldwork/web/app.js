@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: MIT */
 import {
-  CampusMap, clock, positionAt, RATING_LABEL, RATING_COLORS, ROAD_TIER_LABEL,
+  CampusMap, clock, positionAt, RATING_LABEL, RATING_RANK, RATING_COLORS, ROAD_TIER_LABEL,
   inferRoadTier, segRating, routeTimeOfDay, routeMatchesTime, getCoverageForTime,
+  corridorKindText, formatCorridorLen,
 } from './map.js';
 import { Inspector } from './sidebar.js';
 import { LocalMount } from './local_mount.js';
@@ -361,6 +362,77 @@ function createApp(data, bundle) {
     results.hidden = !query;
     if (!query) return;
     const todText = { day: '白天', night: '夜晚', mixed: '日夜混合' };
+    let totalShown = 0;
+
+    // 1. Prioritize merged main corridors and auto-named branch corridors.
+    const corridors = (data.corridors || []).filter(
+      c => !state.district || (c.districts || []).includes(state.district)
+    );
+    const matchCorridor = c => {
+      if (c.name?.toLowerCase().includes(query) || c.corridor_id?.toLowerCase().includes(query)) return true;
+      return (c.members || []).some(m =>
+        (m.name && m.name.toLowerCase().includes(query)) ||
+        (m.osm_id != null && String(m.osm_id).includes(query)) ||
+        (m.segment_key && m.segment_key.toLowerCase().includes(query))
+      );
+    };
+    const scoreCorridor = c => {
+      const name = (c.name || '').toLowerCase();
+      if (name === query) return 0;
+      if (name.startsWith(query)) return 1;
+      if (name.includes(query)) return 2;
+      return 3;
+    };
+    const mainMatches = corridors
+      .filter(c => c.kind === 'main' && matchCorridor(c))
+      .sort((a, b) => scoreCorridor(a) - scoreCorridor(b) || (b.total_m || 0) - (a.total_m || 0));
+    const branchMatches = corridors
+      .filter(c => c.kind === 'branch' && matchCorridor(c))
+      .sort((a, b) => scoreCorridor(a) - scoreCorridor(b) || (b.total_m || 0) - (a.total_m || 0));
+
+    const corridorRating = c => {
+      let best = 'uncovered';
+      for (const m of c.members || []) {
+        const r = map.byKey.get(m.segment_key);
+        if (!r) continue;
+        const rr = map.getRoadModeData(r, state.timeMode).bestRating;
+        if ((RATING_RANK[rr] ?? 4) < (RATING_RANK[best] ?? 4)) best = rr;
+      }
+      return best;
+    };
+    const matchedCorridorIds = new Set();
+    const renderCorridorRows = (list, limit) => {
+      for (const c of list.slice(0, limit)) {
+        matchedCorridorIds.add(c.corridor_id);
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'corridor-row';
+        const titleLine = document.createElement('strong');
+        titleLine.textContent = c.name;
+        const badge = document.createElement('span');
+        badge.className = c.kind === 'main' ? 'corridor-badge' : 'corridor-badge is-branch';
+        badge.textContent = corridorKindText(c);
+        titleLine.append(badge);
+        const description = document.createElement('small');
+        const area = (c.districts || []).map(id => districts.get(id)?.name || id).join('、');
+        const bestRating = corridorRating(c);
+        description.textContent = `${formatCorridorLen(c.total_m)} · ${RATING_LABEL[bestRating]}${area ? ` · ${area}` : ''}`;
+        row.append(titleLine, description);
+        row.onclick = () => {
+          results.hidden = true;
+          input.value = c.name;
+          hideGuide();
+          setInspectorOpen(false);
+          streetview.openCorridor(c);
+        };
+        results.append(row);
+        totalShown += 1;
+      }
+    };
+    renderCorridorRows(mainMatches, 15);
+    renderCorridorRows(branchMatches, 15);
+
+    // 2. Real footage routes
     const routeMatches = bundle.routes.filter(route => {
       if (route.title?.toLowerCase().includes(query) || route.video_id?.toLowerCase().includes(query)) {
         return true;
@@ -370,7 +442,6 @@ function createApp(data, bundle) {
         (seg.anchors || []).some(a => a.label?.toLowerCase().includes(query))
       );
     });
-    let totalShown = 0;
     for (const route of routeMatches.slice(0, 10)) {
       const row = document.createElement('button');
       row.type = 'button';
@@ -389,9 +460,16 @@ function createApp(data, bundle) {
       results.append(row);
       totalShown += 1;
     }
+
+    // 3. Buildings & unmatched raw road segments (e.g. direct OSM / segment_key lookup)
+    const explicitKeyQuery = /^(?:roads:|context_roads:|\d{6,})/.test(query);
     const items = [
       ...state.filtered.buildings,
-      ...data.roads.filter(r => !state.district || r.district_id === state.district),
+      ...data.roads.filter(r => {
+        if (state.district && r.district_id !== state.district) return false;
+        if (!explicitKeyQuery && r.corridor_id && matchedCorridorIds.has(r.corridor_id)) return false;
+        return true;
+      }),
     ];
     const matches = items.filter(item => [item.name, item.id, item.osm_id, item.segment_key, item.poly_id]
       .some(value => value != null && String(value).toLowerCase().includes(query)));

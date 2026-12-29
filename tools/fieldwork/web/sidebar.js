@@ -474,6 +474,12 @@ export class Inspector {
         ? `（协同：${r.co_districts.map(d => this.districts.get(d)).join('、')}）`
         : '';
       const tier = inferRoadTier(r);
+      const corridor = (this.data.corridors || []).find(
+        c => c.corridor_id === r.corridor_id || c.members?.some(m => m.segment_key === r.segment_key)
+      );
+      const corridorHint = corridor
+        ? `${corridor.name}（${corridor.kind === 'main' ? '主干' : '支路'} ${corridor.total_m >= 1000 ? `${(corridor.total_m / 1000).toFixed(2)} km` : `${Math.round(corridor.total_m)} m`}）`
+        : '';
       const spans = this.getRoadSpans(r, timeMode);
       let roadBest = 'uncovered';
       for (const s of spans) {
@@ -496,10 +502,11 @@ export class Inspector {
             badge(r.primary_in_csv ? '登记主段' : '跨界延伸')
           ),
           hint(`${area}${coAreas} · ${widthText} · 线长 ${r.length_m.toFixed(1)} m`),
+          corridorHint ? hint(`所属走廊：${corridorHint}`) : null,
           el('code', '', `OSM ${r.osm_id} · ${r.segment_key} · ${r.highway}`)
         ),
         button('primary streetview-open', () => this.actions.streetview(r, this.state.hitInfo),
-          '🧭 打开道路街景')
+          '🧭 打开整条走廊街景')
       );
       if (this.state.viewMode === 'passes') {
         const passCard = this.renderRoadPasses(r);

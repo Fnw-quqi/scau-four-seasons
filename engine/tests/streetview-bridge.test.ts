@@ -9,12 +9,16 @@ import {
   applyStreetviewCamera,
   attachStreetviewBridge,
   buildHereFragment,
+  buildStreetviewProgress,
+  isStreetviewEmbedActive,
+  isStreetviewEmbedParams,
   mapYawToCompassDeg,
   mapYawToEngineYaw,
   parseStreetviewControl,
   parseTeleportPayload,
   poseChanged,
   prepareActorForTeleport,
+  streetviewBootOptions,
   verticalToHorizontalFovDeg,
   worldDirToMapYawPitch,
   type StreetviewPose,
@@ -524,4 +528,49 @@ test('attachStreetviewBridge forces -4 deg first-person before ready, handles pa
     if(prevPerf===undefined)delete (globalThis as Record<string,unknown>).performance
     else (globalThis as Record<string,unknown>).performance=prevPerf
   }
+})
+
+test('buildStreetviewProgress formats message and clamps pct to 0..100',()=>{
+  assert.deepEqual(buildStreetviewProgress(12,'正在载入校园地形与模型'),{
+    type:'wushan.streetview.progress',
+    pct:12,
+    text:'正在载入校园地形与模型',
+  })
+  assert.deepEqual(buildStreetviewProgress(86.9,'绘制街景'),{
+    type:'wushan.streetview.progress',
+    pct:86,
+    text:'绘制街景',
+  })
+  assert.equal(buildStreetviewProgress(-15,'x').pct,0)
+  assert.equal(buildStreetviewProgress(142,'x').pct,100)
+  assert.equal(buildStreetviewProgress(NaN,'x').pct,0)
+  assert.equal(buildStreetviewProgress(Infinity,'x').pct,0)
+  assert.equal(buildStreetviewProgress(50,undefined as never).text,'')
+})
+
+test('isStreetviewEmbed helpers and streetviewBootOptions gate optimizations strictly to embedded streetview',()=>{
+  const selfWin={} as {parent?:unknown}
+  selfWin.parent=selfWin
+  const framedWin={parent:{}}
+
+  const embed=new URLSearchParams('embed=streetview')
+  const plain=new URLSearchParams('map=campus')
+  assert.equal(isStreetviewEmbedParams(embed),true)
+  assert.equal(isStreetviewEmbedParams(plain),false)
+  assert.equal(isStreetviewEmbedActive(embed,selfWin),false)
+  assert.equal(isStreetviewEmbedActive(embed,framedWin),true)
+  assert.equal(isStreetviewEmbedActive(plain,framedWin),false)
+
+  assert.deepEqual(streetviewBootOptions(true),{
+    warmCast:false,
+    warmApproach:false,
+    settleCast:false,
+    yieldBeforeCompile:true,
+  })
+  assert.deepEqual(streetviewBootOptions(false),{
+    warmCast:true,
+    warmApproach:true,
+    settleCast:true,
+    yieldBeforeCompile:false,
+  })
 })
