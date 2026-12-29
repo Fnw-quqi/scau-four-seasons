@@ -28,6 +28,7 @@ import build
 import common
 import extract_l1
 import extract_l2
+import render_daemon
 import sync_catalog
 import validate
 
@@ -37,6 +38,7 @@ FFPROBE = shutil.which("ffprobe")
 SPDX_LINE = b"# SPDX-License-Identifier: MIT\n"
 SOURCE_FILES = (
     "common.py", "extract_l1.py", "extract_l2.py", "validate.py", "build.py",
+    "render_daemon.py", "blender_streetview_worker.py",
     "sync_catalog.py", "test_fieldwork.py",
 )
 TEXT_HYGIENE_FILES = (
@@ -1892,11 +1894,525 @@ class SourceHygieneTest(unittest.TestCase):
             self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), rel)
             self.assertNotIn(b"\r\n", raw, rel)
         web_dir = root / "web"
-        for name in ("index.html", "app.css", "app.js", "map.js", "sidebar.js", "compare.js"):
+        for name in (
+            "index.html", "app.css", "app.js", "map.js", "sidebar.js",
+            "local_mount.js", "compare.js", "streetview.js",
+        ):
             raw = (web_dir / name).read_bytes()
             self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"web/{name}")
             self.assertNotIn(b"\r\n", raw, f"web/{name}")
             self.assertIn(b"SPDX-License-Identifier: MIT", raw[:100], f"web/{name}")
+
+
+class StreetviewServeTest(unittest.TestCase):
+    @staticmethod
+    def _request(port: int, method: str, path: str, body: bytes | None = None,
+                 headers: dict[str, str] | None = None):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        try:
+            conn.request(method, path, body=body, headers=headers or {})
+            resp = conn.getresponse()
+            raw = resp.read()
+            hdrs = {k.lower(): v for k, v in resp.getheaders()}
+            return resp.status, hdrs, raw
+        finally:
+            conn.close()
+
+    def test_validate_render_params_and_cache_key_determinism(self):
+        base = {"x": 120.2, "y": -85.1, "yaw_deg": 45.0}
+        validated = render_daemon.validate_render_params(base)
+        self.assertEqual(validated["pitch_deg"], -4.0)
+        self.assertEqual(validated["fov_deg"], 68.0)
+        self.assertEqual(validated["eye_height"], 1.6)
+        self.assertEqual(validated["width"], 960)
+        self.assertEqual(validated["height"], 540)
+        self.assertEqual(validated["samples"], 24)
+        self.assertEqual(validated["time_of_day"], "day")
+        self.assertFalse(validated["force"])
+
+        key1 = render_daemon.render_cache_key(base)
+        key2 = render_daemon.render_cache_key({**base, "force": True})
+        key_quant = render_daemon.render_cache_key({"x": 120.24, "y": -85.12, "yaw_deg": 45.4})
+        key_night = render_daemon.render_cache_key({**base, "time_of_day": "night"})
+        key_west_pos = render_daemon.render_cache_key({"x": 0.0, "y": 0.0, "yaw_deg": 180.0})
+        key_west_neg = render_daemon.render_cache_key({"x": 0.0, "y": 0.0, "yaw_deg": -180.0})
+        self.assertRegex(key1, r"^[0-9a-f]{24}$")
+        self.assertEqual(key1, key2)
+        self.assertEqual(key1, key_quant)
+        self.assertNotEqual(key1, key_night)
+        self.assertEqual(key_west_pos, key_west_neg)
+
+        invalid_cases = [
+            "not-a-dict",
+            {"x": 113.35, "y": 23.16, "yaw_deg": 0},
+            {"x": float("nan"), "y": 0.0, "yaw_deg": 0},
+            {"x": True, "y": 0.0, "yaw_deg": 0},
+            {"x": 0.0, "y": 0.0, "yaw_deg": 0, "pitch_deg": 95},
+            {"x": 0.0, "y": 0.0, "yaw_deg": 0, "fov_deg": 15},
+            {"x": 0.0, "y": 0.0, "yaw_deg": 0, "eye_height": 0.05},
+            {"x": 0.0, "y": 0.0, "yaw_deg": 0, "width": 100},
+            {"x": 0.0, "y": 0.0, "yaw_deg": 0, "width": True},
+            {"x": 0.0, "y": 0.0, "yaw_deg": 0, "samples": 256},
+            {"x": 0.0, "y": 0.0, "yaw_deg": 0, "time_of_day": "noon"},
+            {"x": 0.0, "y": 0.0, "yaw_deg": 0, "force": "yes"},
+        ]
+        for bad in invalid_cases:
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    render_daemon.validate_render_params(bad)
+
+    def test_engine_static_serving_gzip_rules_and_traversal_blocking(self):
+        class QuietHandler(build._LocalHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            site = base / "site"
+            engine = base / "engine_dist"
+            outside = base / "outside"
+            site.mkdir()
+            (engine / "worlds/campus").mkdir(parents=True)
+            outside.mkdir()
+            common.write_text_lf(site / "index.html", "<!doctype html>map")
+            html_bytes = b"<!doctype html><title>3D</title>"
+            gz_html_bytes = b"\x1f\x8b\x08\x00FAKE_PRECOMPRESSED_HTML"
+            raw_chunk_gz = b"\x1f\x8b\x08\x00ENGINE_SELF_DECOMPRESS"
+            (engine / "index.html").write_bytes(html_bytes)
+            (engine / "index.html.gz").write_bytes(gz_html_bytes)
+            (engine / "app.js").write_bytes(b"console.log(1);\n")
+            (engine / "core.wasm").write_bytes(b"\x00asm\x01\x00\x00\x00")
+            (engine / "meta.json").write_bytes(b'{"v":1}')
+            (engine / "worlds/campus/chunk.gz").write_bytes(raw_chunk_gz)
+            (engine / "worlds/campus/mesh.bin").write_bytes(b"\x01\x02\x03")
+            (engine / "wip.part").write_bytes(b"TEMP")
+            (engine / "wip.tmp").write_bytes(b"TEMP")
+            secret = outside / "secret.txt"
+            secret.write_bytes(b"ENGINE_SECRET")
+
+            symlink_created = False
+            try:
+                os.symlink(secret, engine / "link.txt")
+                symlink_created = True
+            except (OSError, NotImplementedError):
+                pass
+
+            server = build._LocalHTTPServer(
+                ("127.0.0.1", 0),
+                functools.partial(
+                    QuietHandler, directory=str(site.resolve()), engine_dir=engine),
+            )
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                # Default index without gzip -> raw HTML, no Content-Encoding, no X-Frame-Options: DENY
+                st, hdrs, raw = self._request(port, "GET", "/_local/engine/")
+                self.assertEqual(st, 200)
+                self.assertEqual(hdrs.get("content-type"), "text/html; charset=utf-8")
+                self.assertEqual(hdrs.get("cache-control"), "no-store")
+                self.assertNotIn("content-encoding", hdrs)
+                self.assertNotEqual(hdrs.get("x-frame-options", "").upper(), "DENY")
+                self.assertEqual(raw, html_bytes)
+
+                # Precompressed sibling .gz served when Accept-Encoding includes gzip
+                st, hdrs, raw = self._request(
+                    port, "GET", "/_local/engine/index.html",
+                    headers={"Accept-Encoding": "gzip, deflate"},
+                )
+                self.assertEqual(st, 200)
+                self.assertEqual(hdrs.get("content-type"), "text/html; charset=utf-8")
+                self.assertEqual(hdrs.get("content-encoding"), "gzip")
+                self.assertEqual(hdrs.get("vary"), "Accept-Encoding")
+                self.assertEqual(raw, gz_html_bytes)
+
+                # Range request bypasses precompressed .gz
+                st, hdrs, raw = self._request(
+                    port, "GET", "/_local/engine/index.html",
+                    headers={"Accept-Encoding": "gzip", "Range": "bytes=0-8"},
+                )
+                self.assertEqual(st, 206)
+                self.assertNotIn("content-encoding", hdrs)
+                self.assertEqual(raw, html_bytes[:9])
+
+                # Engine's own .gz asset MUST NOT get Content-Encoding: gzip
+                st, hdrs, raw = self._request(
+                    port, "GET", "/_local/engine/worlds/campus/chunk.gz",
+                    headers={"Accept-Encoding": "gzip, br"},
+                )
+                self.assertEqual(st, 200)
+                self.assertEqual(hdrs.get("content-type"), "application/octet-stream")
+                self.assertNotIn("content-encoding", hdrs)
+                self.assertEqual(raw, raw_chunk_gz)
+
+                # Other engine asset MIME types
+                for path, expected_mime in (
+                    ("/_local/engine/app.js", "text/javascript; charset=utf-8"),
+                    ("/_local/engine/core.wasm", "application/wasm"),
+                    ("/_local/engine/meta.json", "application/json"),
+                    ("/_local/engine/worlds/campus/mesh.bin", "application/octet-stream"),
+                ):
+                    st, hdrs, _ = self._request(port, "HEAD", path)
+                    self.assertEqual(st, 200, path)
+                    self.assertEqual(hdrs.get("content-type"), expected_mime, path)
+
+                # POST to engine static route returns 405
+                st, hdrs, _ = self._request(port, "POST", "/_local/engine/index.html", b"")
+                self.assertEqual(st, 405)
+                self.assertIn("GET", hdrs.get("allow", ""))
+
+                # Traversal, forbidden extensions, symlink blocked
+                blocked = [
+                    "/_local/engine/wip.part",
+                    "/_local/engine/wip.tmp",
+                    "/_local/engine/../outside/secret.txt",
+                    "/_local/engine/..%2foutside%2fsecret.txt",
+                    "/_local/engine/worlds%5ccampus%5cchunk.gz",
+                    "/_local/engine/index.html%00.txt",
+                ]
+                if symlink_created:
+                    blocked.append("/_local/engine/link.txt")
+                for bad in blocked:
+                    st, _, body = self._request(port, "GET", bad)
+                    self.assertEqual(st, 404, bad)
+                    self.assertNotIn(b"ENGINE_SECRET", body)
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=5)
+
+    def test_streetview_api_disabled_enabled_cache_and_nonblocking(self):
+        class QuietHandler(build._LocalHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+        render_entered = threading.Event()
+        release_render = threading.Event()
+
+        class MockDaemon:
+            def __init__(self, cache_dir: Path):
+                self.cache_dir = cache_dir
+                self.state = "idle"
+                self.device = None
+                self.closed = False
+                self.warmup_calls = 0
+
+            def status(self):
+                count = build._count_streetview_cache(self.cache_dir)
+                return {
+                    "available": True,
+                    "state": self.state,
+                    "device": self.device,
+                    "error": None,
+                    "cache_count": count,
+                }
+
+            def warmup(self):
+                self.warmup_calls += 1
+                self.state = "loading"
+                return self.status()
+
+            def render(self, params, force=False):
+                key = render_daemon.render_cache_key(params)
+                if params["x"] == 77.0:
+                    return {"ok": False, "superseded": True}
+                if params["x"] == 88.0:
+                    render_entered.set()
+                    release_render.wait(timeout=5)
+                target = self.cache_dir / f"{key}.jpg"
+                if not force and target.is_file():
+                    return {
+                        "ok": True,
+                        "key": key,
+                        "path": str(target),
+                        "cached": True,
+                        "elapsed_ms": 0,
+                        "device": "OPTIX",
+                    }
+                target.write_bytes(b"\xff\xd8\xff\xe0MOCK_RENDER")
+                self.state = "ready"
+                self.device = "OPTIX"
+                return {
+                    "ok": True,
+                    "key": key,
+                    "path": str(target),
+                    "cached": False,
+                    "elapsed_ms": 1234,
+                    "device": "OPTIX",
+                    "z": 14.6,
+                    "ground_z": 13.0,
+                    "ground_object": "车行道_01",
+                }
+
+            def close(self):
+                self.closed = True
+
+        with tempfile.TemporaryDirectory() as temp:
+            base = Path(temp)
+            site = base / "site"
+            engine = base / "engine_dist"
+            cache = base / "sv_cache"
+            outside = base / "outside"
+            for d in (site, engine, cache, outside):
+                d.mkdir()
+            common.write_text_lf(site / "index.html", "<!doctype html>ok")
+            common.write_text_lf(engine / "index.html", "<!doctype html>3d")
+            existing_key = "a1b2c3d4e5f60718293a4b5c"
+            (cache / f"{existing_key}.jpg").write_bytes(b"\xff\xd8\xff\xe0EXISTING")
+            secret_jpg = outside / "0123456789abcdef01234567.jpg"
+            secret_jpg.write_bytes(b"SECRET_JPG")
+            symlink_created = False
+            try:
+                os.symlink(secret_jpg, cache / "0123456789abcdef01234567.jpg")
+                symlink_created = True
+            except (OSError, NotImplementedError):
+                pass
+
+            # 1. Disabled mode (no engine, no daemon)
+            s_off = build._LocalHTTPServer(
+                ("127.0.0.1", 0),
+                functools.partial(QuietHandler, directory=str(site.resolve())),
+            )
+            t_off = threading.Thread(target=s_off.serve_forever, daemon=True)
+            t_off.start()
+            try:
+                port = s_off.server_address[1]
+                st, _, raw = self._request(port, "GET", "/_local/streetview/status")
+                self.assertEqual(st, 200)
+                data = json.loads(raw.decode("utf-8"))
+                self.assertFalse(data["engine_available"])
+                self.assertIsNone(data["engine_url"])
+                self.assertFalse(data["blender_available"])
+                self.assertEqual(data["blender_state"], "disabled")
+                self.assertFalse(data["available"])
+                self.assertEqual(data["state"], "disabled")
+                self.assertEqual(data["cache_count"], 0)
+
+                st, _, raw = self._request(
+                    port, "POST", "/_local/streetview/warmup", b"{}",
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 200)
+                warm = json.loads(raw.decode("utf-8"))
+                self.assertFalse(warm["ok"])
+                self.assertFalse(warm["available"])
+                self.assertEqual(warm["state"], "disabled")
+
+                st, _, raw = self._request(
+                    port, "POST", "/_local/streetview/render",
+                    json.dumps({"x": 10, "y": 20, "yaw_deg": 90}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 200)
+                res = json.loads(raw.decode("utf-8"))
+                self.assertFalse(res["ok"])
+                self.assertIsNone(res["image_url"])
+                self.assertTrue(res["error"])
+            finally:
+                s_off.shutdown()
+                s_off.server_close()
+                t_off.join(timeout=5)
+
+            # 2. Enabled mode with MockDaemon + concurrency + cleanup
+            mock_daemon = MockDaemon(cache)
+            s_on = build._LocalHTTPServer(
+                ("127.0.0.1", 0),
+                functools.partial(
+                    QuietHandler,
+                    directory=str(site.resolve()),
+                    engine_dir=engine,
+                    streetview_daemon=mock_daemon,
+                    streetview_cache=cache,
+                ),
+                streetview_daemon=mock_daemon,
+            )
+            t_on = threading.Thread(target=s_on.serve_forever, daemon=True)
+            t_on.start()
+            try:
+                port = s_on.server_address[1]
+                st, _, raw = self._request(port, "GET", "/_local/streetview/status")
+                self.assertEqual(st, 200)
+                data = json.loads(raw.decode("utf-8"))
+                self.assertTrue(data["engine_available"])
+                self.assertEqual(data["engine_url"], "/_local/engine/index.html")
+                self.assertTrue(data["blender_available"])
+                self.assertEqual(data["blender_state"], "idle")
+                self.assertEqual(data["cache_count"], 1)
+
+                # Warmup
+                st, _, raw = self._request(
+                    port, "POST", "/_local/streetview/warmup", b"{}",
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 200)
+                warm = json.loads(raw.decode("utf-8"))
+                self.assertTrue(warm["ok"])
+                self.assertTrue(warm["available"])
+                self.assertEqual(warm["state"], "loading")
+                self.assertEqual(warm["blender_state"], "loading")
+                self.assertEqual(mock_daemon.warmup_calls, 1)
+
+                # Normal render -> fresh + no local path leaked
+                pose_req = {"x": 50.0, "y": -20.0, "yaw_deg": 120.0, "time_of_day": "day"}
+                st, _, raw = self._request(
+                    port, "POST", "/_local/streetview/render",
+                    json.dumps(pose_req).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 200)
+                res = json.loads(raw.decode("utf-8"))
+                self.assertTrue(res["ok"])
+                self.assertFalse(res["cached"])
+                self.assertFalse(res["superseded"])
+                self.assertEqual(res["elapsed_ms"], 1234)
+                self.assertEqual(res["device"], "OPTIX")
+                self.assertRegex(res["key"], r"^[0-9a-f]{24}$")
+                self.assertEqual(res["image_url"], f"/_local/streetview/cache/{res['key']}.jpg")
+                self.assertEqual(res["pose"]["z"], 14.6)
+                self.assertEqual(res["pose"]["ground_object"], "车行道_01")
+                self.assertNotIn("path", res)
+                self.assertNotIn(str(cache), raw.decode("utf-8"))
+
+                # Cache hit on same pose
+                st, _, raw = self._request(
+                    port, "POST", "/_local/streetview/render",
+                    json.dumps(pose_req).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 200)
+                hit = json.loads(raw.decode("utf-8"))
+                self.assertTrue(hit["ok"])
+                self.assertTrue(hit["cached"])
+                self.assertEqual(hit["elapsed_ms"], 0)
+                self.assertEqual(hit["key"], res["key"])
+
+                # Fetch rendered JPEG from cache
+                st, hdrs, raw = self._request(port, "GET", hit["image_url"])
+                self.assertEqual(st, 200)
+                self.assertEqual(hdrs.get("content-type"), "image/jpeg")
+                self.assertTrue(raw.startswith(b"\xff\xd8"))
+
+                # Superseded request
+                st, _, raw = self._request(
+                    port, "POST", "/_local/streetview/render",
+                    json.dumps({"x": 77.0, "y": 0.0, "yaw_deg": 0.0}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 200)
+                sup = json.loads(raw.decode("utf-8"))
+                self.assertFalse(sup["ok"])
+                self.assertTrue(sup["superseded"])
+                self.assertIsNone(sup["image_url"])
+
+                # Bad params -> 400; invalid JSON -> 400; oversized body -> 413
+                st, _, raw = self._request(
+                    port, "POST", "/_local/streetview/render",
+                    json.dumps({"x": 99999.0, "y": 0.0, "yaw_deg": 0.0}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 400)
+                self.assertFalse(json.loads(raw.decode("utf-8"))["ok"])
+
+                st, _, _ = self._request(
+                    port, "POST", "/_local/streetview/render", b"{bad json",
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 400)
+
+                st, _, _ = self._request(
+                    port, "POST", "/_local/streetview/warmup",
+                    b" " * (build.STREETVIEW_MAX_BODY_BYTES + 1),
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 413)
+
+                # Invalid cache filenames & symlink blocked
+                bad_cache_urls = [
+                    "/_local/streetview/cache/short.jpg",
+                    "/_local/streetview/cache/A1B2C3D4E5F60718293A4B5C.jpg",
+                    f"/_local/streetview/cache/{existing_key}.png",
+                    "/_local/streetview/cache/../outside/0123456789abcdef01234567.jpg",
+                    "/_local/streetview/cache/..%2foutside%2f0123456789abcdef01234567.jpg",
+                ]
+                if symlink_created:
+                    bad_cache_urls.append(
+                        "/_local/streetview/cache/0123456789abcdef01234567.jpg"
+                    )
+                for bad in bad_cache_urls:
+                    st, _, body = self._request(port, "GET", bad)
+                    self.assertEqual(st, 404, bad)
+                    self.assertNotIn(b"SECRET_JPG", body)
+
+                # Method guards
+                st, _, _ = self._request(port, "GET", "/_local/streetview/warmup")
+                self.assertEqual(st, 405)
+                st, _, _ = self._request(port, "POST", "/_local/streetview/status", b"")
+                self.assertEqual(st, 405)
+
+                # Non-blocking threading check: static & status respond while render waits
+                slow_result = {}
+
+                def do_slow_render():
+                    slow_result["resp"] = self._request(
+                        port, "POST", "/_local/streetview/render",
+                        json.dumps({"x": 88.0, "y": 0.0, "yaw_deg": 0.0}).encode("utf-8"),
+                        headers={"Content-Type": "application/json"},
+                    )
+
+                worker_t = threading.Thread(target=do_slow_render)
+                worker_t.start()
+                self.assertTrue(render_entered.wait(timeout=3))
+                try:
+                    st_root, _, _ = self._request(port, "GET", "/")
+                    st_eng, _, _ = self._request(port, "GET", "/_local/engine/index.html")
+                    st_stat, _, _ = self._request(port, "GET", "/_local/streetview/status")
+                    self.assertEqual((st_root, st_eng, st_stat), (200, 200, 200))
+                finally:
+                    release_render.set()
+                    worker_t.join(timeout=5)
+                self.assertEqual(slow_result["resp"][0], 200)
+            finally:
+                s_on.shutdown()
+                s_on.server_close()
+                t_on.join(timeout=5)
+            self.assertTrue(mock_daemon.closed)
+
+    def test_cli_streetview_flags_and_clean_static_output(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            out = root / "out"
+            engine = root / "engine_dist"
+            engine.mkdir()
+            common.write_text_lf(engine / "index.html", "<!doctype html>3d")
+            blend = root / "campus.blend"
+            blend.write_bytes(b"BLENDER")
+            cache = root / "cache"
+
+            stdout = io.StringIO()
+            with mock.patch.object(build, "_LocalHTTPServer") as server, redirect_stdout(stdout):
+                code = build.main([
+                    "--out", str(out), "--serve", "4387",
+                    "--engine-dir", "",
+                ])
+            self.assertEqual(code, 0)
+            self.assertIsNone(server.call_args.args[1].keywords["engine_dir"])
+
+            stdout = io.StringIO()
+            with mock.patch.object(build, "_LocalHTTPServer") as server, redirect_stdout(stdout):
+                code = build.main([
+                    "--out", str(out), "--serve", "4387",
+                    "--engine-dir", str(engine),
+                    "--blend-file", str(blend),
+                    "--streetview-cache", str(cache),
+                ])
+            self.assertEqual(code, 0)
+            handler = server.call_args.args[1]
+            self.assertEqual(handler.keywords["engine_dir"], engine)
+            self.assertEqual(handler.keywords["streetview_cache"], cache)
+            self.assertIsNotNone(handler.keywords["streetview_daemon"])
+            # Static output stays 100% clean (no engine or cache copied)
+            self.assertFalse((out / "engine_dist").exists())
+            self.assertFalse((out / "streetview_renders").exists())
 
 
 class HelperTest(unittest.TestCase):

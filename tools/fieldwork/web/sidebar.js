@@ -497,7 +497,9 @@ export class Inspector {
           ),
           hint(`${area}${coAreas} · ${widthText} · 线长 ${r.length_m.toFixed(1)} m`),
           el('code', '', `OSM ${r.osm_id} · ${r.segment_key} · ${r.highway}`)
-        )
+        ),
+        button('primary streetview-open', () => this.actions.streetview(r, this.state.hitInfo),
+          '🧭 在此处打开实景对比')
       );
       if (this.state.viewMode === 'passes') {
         const passCard = this.renderRoadPasses(r);
@@ -537,7 +539,8 @@ export class Inspector {
   }
 
   routeList() {
-    const { filtered, route, timeMode } = this.state;
+    const { filtered, timeMode } = this.state;
+    const route = this.actions.activeRoute();
     const list = filtered.routes;
     this.panel.append(title(`${filtered.label} · ${list.length} 条${modeTitle[timeMode]}路线`));
     if (!list.length) this.panel.append(hint(`当前${modeTitle[timeMode]}范围尚未收录 L1 路书。`));

@@ -266,7 +266,7 @@ function pathOf({ xy, holes = [] }, closed = true) {
   return path;
 }
 
-function polylineArcs(xy) {
+export function polylineArcs(xy) {
   const cum = [0];
   for (let i = 1; i < xy.length; i++) {
     cum.push(cum[i - 1] + Math.hypot(xy[i][0] - xy[i - 1][0], xy[i][1] - xy[i - 1][1]));
@@ -285,8 +285,20 @@ function locate(xy, cum, s) {
   const t = segLen > 1e-9 ? clamp((s - cum[lo]) / segLen, 0, 1) : 0;
   return {
     idx: lo,
+    fraction: t,
     pt: [mix(xy[lo][0], xy[lo + 1][0], t), mix(xy[lo][1], xy[lo + 1][1], t)],
   };
+}
+
+// Sample the unshifted road, even when the click was on an offset lane.
+export function samplePolyline(xy, u, { cum, totalLen } = polylineArcs(xy)) {
+  if (xy.length < 2 || totalLen <= 1e-9) return null;
+  const { pt: [x, y], idx, fraction } = locate(xy, cum, clamp(u, 0, 1) * totalLen);
+  // A repeated last vertex has no tangent. Use the last non-empty edge.
+  let i = idx;
+  while (i > 0 && cum[i + 1] === cum[i]) i--;
+  const len = cum[i + 1] - cum[i];
+  return { x, y, tx: (xy[i + 1][0] - xy[i][0]) / len, ty: (xy[i + 1][1] - xy[i][1]) / len, idx, fraction };
 }
 
 export function slicePolyline(xy, u0, u1, cumArg, totalArg) {
@@ -360,24 +372,30 @@ function buildOffroadTracks(bundle) {
     for (let i = 0; i < segs.length; i++) {
       const segment = segs[i];
       if (segment.road != null) continue;
-      const anchors = segment.anchors || [];
+      const anchors = (segment.anchors || []).filter(a => Array.isArray(a.xy) && a.xy.length === 2);
       if (anchors.length < 2) continue;
-      const rawPts = anchors.map(a => a.xy).filter(p => Array.isArray(p) && p.length === 2);
-      if (rawPts.length < 2) continue;
+      const rawPts = anchors.map(a => a.xy);
       const rawLength = polylineArcs(rawPts).totalLen;
       if (rawLength < 15) continue;
 
       const pts = [...rawPts];
+      const times = anchors.map(a => a.t_sec);
       const prevEnd = segs[i - 1]?.anchors?.at(-1)?.xy;
       if (Array.isArray(prevEnd) && prevEnd.length === 2) {
         const dPrev = Math.hypot(pts[0][0] - prevEnd[0], pts[0][1] - prevEnd[1]);
-        if (dPrev > 0.5 && dPrev < 35) pts.unshift(prevEnd);
+        if (dPrev > 0.5 && dPrev < 35) {
+          pts.unshift(prevEnd);
+          times.unshift(segment.t_start);
+        }
       }
       const nextStart = segs[i + 1]?.anchors?.[0]?.xy;
       if (Array.isArray(nextStart) && nextStart.length === 2) {
         const last = pts[pts.length - 1];
         const dNext = Math.hypot(last[0] - nextStart[0], last[1] - nextStart[1]);
-        if (dNext > 0.5 && dNext < 35) pts.push(nextStart);
+        if (dNext > 0.5 && dNext < 35) {
+          pts.push(nextStart);
+          times.push(segment.t_end);
+        }
       }
 
       const { cum, totalLen } = polylineArcs(pts);
@@ -385,7 +403,7 @@ function buildOffroadTracks(bundle) {
         kind: 'route_track',
         route,
         segment,
-        t: segment.t_start,
+        times,
         points: pts,
         cum,
         totalLen,
@@ -558,6 +576,7 @@ export class CampusMap {
     this.priority = false;
     this.paths = new Map();
     this.visibleLanes = new Map();
+    this.pickNearest = false;
     this.passBadges = [];
     this.videoPaths = new Map();
 
@@ -1257,21 +1276,23 @@ export class CampusMap {
       item: road,
       hitInfo: { pass, passes, u, span, rating: span.rating, timeMode: this.timeMode },
       worldPoint: locate(axis, cum, u * totalLen).pt,
+      distance: best,
     };
   }
 
   pickDetail(position, touch) {
     const point = this.world(position);
-    if (this.viewMode === 'passes') {
-      const lane = this.pickPass(position, point, touch);
-      if (lane) return lane;
-    }
+    const lane = this.viewMode === 'passes' && this.pickPass(position, point, touch);
+    if (lane && (!this.pickNearest || lane.hitInfo.overflow)) return lane;
+    let building = null;
     for (let i = this.blocks.length - 1; i >= 0; i--) {
       const block = this.blocks[i], { path, box } = this.paths.get(block);
       if (block.registered && inside(point, box) && this.base.isPointInPath(path, ...point, 'evenodd')) {
-        return { item: block, hitInfo: null, worldPoint: null };
+        building = block;
+        break;
       }
     }
+    if (building && !this.pickNearest) return { item: building, hitInfo: null, worldPoint: null };
     const radius = (touch ? 13 : 6.5) / this.z;
     const findRoad = filterFn => {
       let best = radius, hit = null;
@@ -1284,46 +1305,42 @@ export class CampusMap {
       }
       return hit;
     };
-    let hit = this.primaryOnly
+    const hit = this.primaryOnly && !this.pickNearest
       ? (findRoad(m => m.tier === 'primary') || findRoad(m => m.tier !== 'primary'))
       : findRoad(null);
-    if (!hit) {
-      let best = radius, bestTrack = null;
+    // In the comparison map the wide touch radius of a neighbouring road or
+    // lane must not swallow a tap directly on a dashed, unregistered track.
+    if (!hit || this.pickNearest) {
+      let best = hit ? distance(point, hit.xy) : radius, bestTrack = null;
       for (const track of this.offroadTracks) {
         if (this.timeMode !== 'all' && track.time_of_day !== this.timeMode) continue;
         if (!inside(point, track.box, best)) continue;
         const d = distance(point, track.points);
         if (d <= best) { best = d; bestTrack = track; }
       }
-      if (!bestTrack) return { item: null, hitInfo: null, worldPoint: null };
-      const u = projectToPolyline(point, bestTrack.points, bestTrack.cum, bestTrack.totalLen);
-      const ptSlice = slicePolyline(
-        bestTrack.points, Math.max(0, u - 1e-4), Math.min(1, u + 1e-4),
-        bestTrack.cum, bestTrack.totalLen
-      );
-      return {
-        item: {
-          kind: 'route_track',
-          route: bestTrack.route,
-          segment: bestTrack.segment,
-          t: bestTrack.t,
-          shortLabel: bestTrack.shortLabel,
-        },
-        hitInfo: { rating: bestTrack.rating, timeMode: this.timeMode, isTrack: true },
-        worldPoint: ptSlice[0] || point,
-      };
+      if (lane && lane.distance <= best) return lane;
+      if (bestTrack) {
+        const { points, times, cum, totalLen, route, segment, shortLabel, rating } = bestTrack;
+        const u = projectToPolyline(point, points, cum, totalLen);
+        const { x, y, tx, ty, idx, fraction } = samplePolyline(points, u, bestTrack);
+        const t = mix(times[idx], times[idx + 1], fraction);
+        return {
+          item: { kind: 'route_track', route, segment, t, shortLabel },
+          hitInfo: { u, rating, timeMode: this.timeMode, isTrack: true, yaw_deg: Math.atan2(ty, tx) * 180 / Math.PI },
+          worldPoint: [x, y],
+        };
+      }
+      if (!hit) return { item: building, hitInfo: null, worldPoint: null };
     }
 
     const meta = this.paths.get(hit);
     const u = projectToPolyline(point, hit.xy, meta.cum, meta.totalLen);
     const { spans } = this.getRoadModeData(hit, this.timeMode);
     const span = spans.find(s => u >= s.u0 - 1e-3 && u <= s.u1 + 1e-3) || null;
-    const ptSlice = slicePolyline(hit.xy, Math.max(0, u - 1e-4), Math.min(1, u + 1e-4), meta.cum, meta.totalLen);
-    const projPoint = ptSlice[0] || point;
     return {
       item: hit,
       hitInfo: { u, span, rating: span ? span.rating : 'uncovered', timeMode: this.timeMode },
-      worldPoint: projPoint,
+      worldPoint: locate(hit.xy, meta.cum, u * meta.totalLen).pt,
     };
   }
 

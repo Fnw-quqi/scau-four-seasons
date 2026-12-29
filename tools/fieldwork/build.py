@@ -21,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import common
+import render_daemon
 import validate
 
 
@@ -38,6 +39,31 @@ BASELINE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 BASELINE_ALLOWED_EXTS = frozenset({".json", ".jpg", ".jpeg", ".png", ".webp", ".mp4"})
 BASELINE_IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
 BASELINE_SCAN_SKIP = frozenset({".git", "__pycache__", "pose_venv", ".venv", "venv"})
+STREETVIEW_CACHE_NAME_RE = re.compile(r"^[a-f0-9]{16,64}\.jpg$")
+STREETVIEW_MAX_BODY_BYTES = 16384
+GZIP_ENCODING_RE = re.compile(r"\bgzip\b(?!\s*;\s*q=0(?:\.0+)?\b)", re.IGNORECASE)
+ENGINE_FORBIDDEN_EXTS = frozenset({".part", ".tmp"})
+ENGINE_MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json",
+    ".txt": "text/plain; charset=utf-8",
+    ".gz": "application/octet-stream",
+    ".wasm": "application/wasm",
+    ".glb": "model/gltf-binary",
+    ".webm": "video/webm",
+    ".mp4": "video/mp4",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+    ".svg": "image/svg+xml",
+    ".zip": "application/zip",
+    ".csv": "text/csv; charset=utf-8",
+    ".md": "text/plain; charset=utf-8",
+}
 BaselineDirs = str | Path | Sequence[str | Path] | None
 
 
@@ -997,6 +1023,33 @@ def discover_baseline_packs(baseline_dir: BaselineDirs) -> dict[str, dict]:
     return packs
 
 
+def _is_engine_dir_available(engine_dir: Path | None) -> bool:
+    if engine_dir is None or not engine_dir.is_dir():
+        return False
+    index_path = engine_dir / "index.html"
+    return _is_safe_path(index_path, root=engine_dir) and index_path.is_file()
+
+
+def _count_streetview_cache(cache_dir: Path | None) -> int:
+    if cache_dir is None or not cache_dir.is_dir():
+        return 0
+    if not _is_safe_path(cache_dir, root=cache_dir):
+        return 0
+    try:
+        return sum(
+            1 for item in cache_dir.iterdir()
+            if STREETVIEW_CACHE_NAME_RE.fullmatch(item.name)
+            and _is_safe_path(item, root=cache_dir)
+            and item.is_file()
+        )
+    except OSError:
+        return 0
+
+
+def _reject_json_constant(token: str):
+    raise ValueError(f"JSON 不允许非常规数值：{token}")
+
+
 class _LocalHandler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {
         **http.server.SimpleHTTPRequestHandler.extensions_map,
@@ -1015,9 +1068,18 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
         ".webp": "image/webp",
     }
 
-    def __init__(self, *args, local_dir=None, baseline_dir: BaselineDirs = None, **kwargs):
+    def __init__(self, *args, local_dir=None, baseline_dir: BaselineDirs = None,
+                 engine_dir=None, streetview_daemon=None, streetview_cache=None, **kwargs):
         self.local_dir = Path(local_dir) if local_dir else None
         self.baseline_dir = baseline_dir
+        self.engine_dir = Path(engine_dir) if engine_dir else None
+        self.streetview_daemon = streetview_daemon
+        if streetview_cache:
+            self.streetview_cache = Path(streetview_cache)
+        elif streetview_daemon is not None and getattr(streetview_daemon, "cache_dir", None):
+            self.streetview_cache = Path(streetview_daemon.cache_dir)
+        else:
+            self.streetview_cache = None
         super().__init__(*args, **kwargs)
 
     def _raw_url_path(self) -> str:
@@ -1027,15 +1089,23 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
         raw_path = self._raw_url_path()
         return raw_path == "/__local__" or raw_path.startswith("/__local__/")
 
+    def _is_engine_route(self) -> bool:
+        raw_path = self._raw_url_path()
+        return raw_path == "/_local/engine" or raw_path.startswith("/_local/engine/")
+
+    def _is_streetview_route(self) -> bool:
+        raw_path = self._raw_url_path()
+        return raw_path == "/_local/streetview" or raw_path.startswith("/_local/streetview/")
+
     def _is_baseline_route(self) -> bool:
         raw_path = self._raw_url_path()
         return raw_path == "/_local" or raw_path.startswith("/_local/")
 
-    def _send_json_bytes(self, payload: dict, send_body: bool) -> None:
+    def _send_json_bytes(self, payload: dict, send_body: bool, status: int = 200) -> None:
         body = json.dumps(
             payload, ensure_ascii=False, allow_nan=False, separators=(",", ":")
         ).encode("utf-8")
-        self.send_response(200)
+        self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
@@ -1043,8 +1113,54 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
         if send_body:
             self.wfile.write(body)
 
-    def _serve_file_with_range(self, target: Path, send_body: bool) -> None:
-        ctype = self.guess_type(str(target))
+    def _send_method_not_allowed(self, allow: str, send_body: bool) -> None:
+        body = b"Method Not Allowed"
+        self.send_response(405, "Method Not Allowed")
+        self.send_header("Allow", allow)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if send_body:
+            self.wfile.write(body)
+
+    def _read_json_body(self, max_bytes: int = STREETVIEW_MAX_BODY_BYTES) -> tuple[dict | None, int | None, str | None]:
+        if self.headers.get("Transfer-Encoding"):
+            return None, 411, "不支持分块请求体"
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None:
+            return {}, None, None
+        try:
+            length = int(raw_len.strip())
+        except ValueError:
+            return None, 400, "无效的 Content-Length"
+        if length < 0:
+            return None, 400, "无效的 Content-Length"
+        if length > max_bytes:
+            return None, 413, "请求体过大"
+        if length == 0:
+            return {}, None, None
+        raw = self.rfile.read(length)
+        if not raw:
+            return {}, None, None
+        try:
+            parsed = json.loads(
+                raw.decode("utf-8"), parse_constant=_reject_json_constant
+            )
+        except (UnicodeDecodeError, ValueError):
+            return None, 400, "请求体须为合法 UTF-8 JSON"
+        if not isinstance(parsed, dict):
+            return None, 400, "请求体须为 JSON 对象"
+        return parsed, None, None
+
+    def _serve_file_with_range(
+        self,
+        target: Path,
+        send_body: bool,
+        content_type: str | None = None,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
+        ctype = content_type or self.guess_type(str(target))
         try:
             stream = target.open("rb")
         except OSError:
@@ -1075,6 +1191,9 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(length))
             self.send_header("Cache-Control", "no-store")
+            if extra_headers:
+                for key, value in extra_headers.items():
+                    self.send_header(key, value)
             self.end_headers()
             if not send_body or length <= 0:
                 return
@@ -1087,6 +1206,219 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
                     break
                 self.wfile.write(chunk)
                 remaining -= len(chunk)
+
+    def _serve_engine(self, send_body: bool) -> None:
+        raw_path = self._raw_url_path()
+        if (self.engine_dir is None or not self.engine_dir.is_dir()
+                or "\\" in raw_path or "\x00" in raw_path):
+            self.send_error(404, "Not Found")
+            return
+        prefix = "/_local/engine/"
+        if not raw_path.startswith(prefix):
+            self.send_error(404, "Not Found")
+            return
+        rel = raw_path[len(prefix):]
+        if not rel or rel.endswith("/"):
+            rel = rel + "index.html"
+        relpath = _normalize_relpath(rel)
+        if relpath is None:
+            self.send_error(404, "Not Found")
+            return
+        target = self.engine_dir.joinpath(*relpath.split("/"))
+        suffix = target.suffix.lower()
+        if (suffix in ENGINE_FORBIDDEN_EXTS
+                or not _is_safe_path(target, root=self.engine_dir)
+                or not target.is_file()):
+            self.send_error(404, "Not Found")
+            return
+        ctype = ENGINE_MIME.get(suffix, "application/octet-stream")
+        accept_encoding = self.headers.get("Accept-Encoding", "")
+        gz_target = target.with_name(target.name + ".gz")
+        zipped = (
+            self.headers.get("Range") is None
+            and suffix != ".gz"
+            and bool(GZIP_ENCODING_RE.search(accept_encoding))
+            and _is_safe_path(gz_target, root=self.engine_dir)
+            and gz_target.is_file()
+        )
+        if zipped:
+            try:
+                stream = gz_target.open("rb")
+            except OSError:
+                self.send_error(404, "Not Found")
+                return
+            with stream:
+                total = os.fstat(stream.fileno()).st_size
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Vary", "Accept-Encoding")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(total))
+                self.end_headers()
+                if send_body and total > 0:
+                    while True:
+                        chunk = stream.read(65536)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+            return
+        self._serve_file_with_range(
+            target,
+            send_body,
+            content_type=ctype,
+            extra_headers={
+                "X-Content-Type-Options": "nosniff",
+                "Vary": "Accept-Encoding",
+            },
+        )
+
+    def _streetview_status_payload(self, daemon_status: dict | None = None) -> dict:
+        engine_ok = _is_engine_dir_available(self.engine_dir)
+        if self.streetview_daemon is not None:
+            st = daemon_status if daemon_status is not None else self.streetview_daemon.status()
+            available = bool(st.get("available"))
+            state = st.get("state", "disabled")
+            device = st.get("device")
+            error = st.get("error")
+            cache_count = int(st.get("cache_count", 0))
+        else:
+            available = False
+            state = "disabled"
+            device = None
+            error = "未配置校园 Blender 底本"
+            cache_count = _count_streetview_cache(self.streetview_cache)
+        return {
+            "engine_available": engine_ok,
+            "engine_url": "/_local/engine/index.html" if engine_ok else None,
+            "blender_available": available,
+            "blender_state": state,
+            "blender_device": device,
+            "blender_error": error,
+            "available": available,
+            "state": state,
+            "device": device,
+            "error": error,
+            "cache_count": cache_count,
+        }
+
+    def _serve_streetview_get(self, send_body: bool) -> None:
+        raw_path = self._raw_url_path()
+        if "\\" in raw_path or "\x00" in raw_path:
+            self.send_error(404, "Not Found")
+            return
+        if raw_path == "/_local/streetview/status":
+            self._send_json_bytes(self._streetview_status_payload(), send_body)
+            return
+        if raw_path in {"/_local/streetview/warmup", "/_local/streetview/render"}:
+            self._send_method_not_allowed("POST", send_body)
+            return
+        cache_prefix = "/_local/streetview/cache/"
+        if raw_path.startswith(cache_prefix):
+            filename = raw_path[len(cache_prefix):]
+            if (self.streetview_cache is None
+                    or "/" in filename
+                    or not STREETVIEW_CACHE_NAME_RE.fullmatch(filename)):
+                self.send_error(404, "Not Found")
+                return
+            target = self.streetview_cache / filename
+            if (not _is_safe_path(target, root=self.streetview_cache)
+                    or not target.is_file()):
+                self.send_error(404, "Not Found")
+                return
+            self._serve_file_with_range(
+                target,
+                send_body,
+                content_type="image/jpeg",
+                extra_headers={"X-Content-Type-Options": "nosniff"},
+            )
+            return
+        self.send_error(404, "Not Found")
+
+    def _serve_streetview_post(self) -> None:
+        raw_path = self._raw_url_path()
+        if "\\" in raw_path or "\x00" in raw_path:
+            self.send_error(404, "Not Found")
+            return
+        if (raw_path == "/_local/streetview/status"
+                or raw_path.startswith("/_local/streetview/cache/")):
+            self._send_method_not_allowed("GET, HEAD", send_body=True)
+            return
+        if raw_path not in {"/_local/streetview/warmup", "/_local/streetview/render"}:
+            self.send_error(404, "Not Found")
+            return
+        body, err_status, err_msg = self._read_json_body(STREETVIEW_MAX_BODY_BYTES)
+        if err_status is not None:
+            self._send_json_bytes(
+                {"ok": False, "error": err_msg}, send_body=True, status=err_status
+            )
+            return
+        if raw_path == "/_local/streetview/warmup":
+            if self.streetview_daemon is None:
+                payload = self._streetview_status_payload()
+                payload["ok"] = False
+                self._send_json_bytes(payload, send_body=True)
+                return
+            st = self.streetview_daemon.warmup()
+            payload = self._streetview_status_payload(st)
+            payload["ok"] = bool(st.get("available"))
+            self._send_json_bytes(payload, send_body=True)
+            return
+        try:
+            validated = render_daemon.validate_render_params(body)
+        except ValueError as exc:
+            self._send_json_bytes(
+                {"ok": False, "error": str(exc)}, send_body=True, status=400
+            )
+            return
+        pose = {
+            "x": validated["x"],
+            "y": validated["y"],
+            "yaw_deg": validated["yaw_deg"],
+            "pitch_deg": validated["pitch_deg"],
+            "fov_deg": validated["fov_deg"],
+            "eye_height": validated["eye_height"],
+            "time_of_day": validated["time_of_day"],
+        }
+        force = bool(validated["force"])
+        if self.streetview_daemon is None:
+            self._send_json_bytes({
+                "ok": False,
+                "key": None,
+                "image_url": None,
+                "cached": False,
+                "superseded": False,
+                "elapsed_ms": 0,
+                "device": None,
+                "pose": pose,
+                "error": "未配置校园 Blender 底本",
+            }, send_body=True)
+            return
+        result = self.streetview_daemon.render(validated, force=force)
+        ok = bool(result.get("ok"))
+        key = result.get("key")
+        image_url = (
+            f"/_local/streetview/cache/{key}.jpg"
+            if ok and isinstance(key, str) and STREETVIEW_CACHE_NAME_RE.fullmatch(f"{key}.jpg")
+            else None
+        )
+        out_pose = dict(pose)
+        for extra_key in ("z", "ground_z", "ground_object"):
+            if result.get(extra_key) is not None:
+                out_pose[extra_key] = result[extra_key]
+        self._send_json_bytes({
+            "ok": ok,
+            "key": key,
+            "image_url": image_url,
+            "cached": bool(result.get("cached", False)),
+            "superseded": bool(result.get("superseded", False)),
+            "elapsed_ms": result.get("elapsed_ms"),
+            "device": result.get("device"),
+            "pose": out_pose,
+            "error": result.get("error"),
+        }, send_body=True)
 
     def _serve_baseline(self, send_body: bool) -> None:
         raw_path = self._raw_url_path()
@@ -1178,6 +1510,12 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
             if self._is_local_route():
                 self._serve_local(send_body=True)
                 return
+            if self._is_engine_route():
+                self._serve_engine(send_body=True)
+                return
+            if self._is_streetview_route():
+                self._serve_streetview_get(send_body=True)
+                return
             if self._is_baseline_route():
                 self._serve_baseline(send_body=True)
                 return
@@ -1190,10 +1528,25 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
             if self._is_local_route():
                 self._serve_local(send_body=False)
                 return
+            if self._is_engine_route():
+                self._serve_engine(send_body=False)
+                return
+            if self._is_streetview_route():
+                self._serve_streetview_get(send_body=False)
+                return
             if self._is_baseline_route():
                 self._serve_baseline(send_body=False)
                 return
             super().do_HEAD()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            return
+
+    def do_POST(self):
+        try:
+            if self._is_streetview_route():
+                self._serve_streetview_post()
+                return
+            self._send_method_not_allowed("GET, HEAD", send_body=True)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return
 
@@ -1230,25 +1583,60 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
 
 class _LocalHTTPServer(http.server.ThreadingHTTPServer):
     allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+
+    def __init__(self, server_address, RequestHandlerClass, bind_and_activate=True,
+                 streetview_daemon=None):
+        self.streetview_daemon = streetview_daemon
+        super().__init__(server_address, RequestHandlerClass, bind_and_activate)
 
     def server_bind(self) -> None:
         if os.name == "nt" and hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
 
+    def server_close(self) -> None:
+        try:
+            super().server_close()
+        finally:
+            if self.streetview_daemon is not None:
+                self.streetview_daemon.close()
 
-def _serve(out_dir, port: int, local_dir=None, baseline_dir: BaselineDirs = None) -> int:
+
+def _resolve_streetview_cache(out_dir, local_dir=None, streetview_cache=None) -> Path | None:
+    if streetview_cache is not None:
+        return Path(streetview_cache) if streetview_cache != "" else None
+    if local_dir:
+        return Path(local_dir) / "streetview_renders"
+    return Path(out_dir).resolve().parent / "streetview_renders"
+
+
+def _serve(out_dir, port: int, local_dir=None, baseline_dir: BaselineDirs = None,
+           engine_dir=None, blend_file=None, blender_exe=None,
+           streetview_cache=None) -> int:
     if not 0 < port < 65536:
         print("ERROR 端口必须在 1–65535", file=sys.stderr)
         return 1
     loaded = _load_local_manifest(Path(local_dir)) if local_dir else None
     packs = discover_baseline_packs(baseline_dir)
+    engine_path = Path(engine_dir) if engine_dir else None
+    cache_path = _resolve_streetview_cache(
+        out_dir, local_dir=local_dir, streetview_cache=streetview_cache)
+    blend_path = Path(blend_file) if blend_file else None
+    blender_path = blender_exe if blender_exe else None
+    daemon = None
+    if blend_path is not None and cache_path is not None:
+        daemon = render_daemon.StreetviewRenderDaemon(
+            blend_path, cache_path, blender_exe=blender_path)
     handler = functools.partial(
         _LocalHandler, directory=str(Path(out_dir).resolve()), local_dir=local_dir,
-        baseline_dir=baseline_dir)
+        baseline_dir=baseline_dir, engine_dir=engine_path,
+        streetview_daemon=daemon, streetview_cache=cache_path)
     try:
-        server = _LocalHTTPServer(("127.0.0.1", port), handler)
+        server = _LocalHTTPServer(("127.0.0.1", port), handler, streetview_daemon=daemon)
     except OSError as exc:
+        if daemon is not None:
+            daemon.close()
         if exc.errno == errno.EADDRINUSE or getattr(exc, "winerror", None) in {10013, 10048}:
             print(f"端口 {port} 已被占用或保留。请先关闭旧预览窗口，或改用其他端口。",
                   file=sys.stderr)
@@ -1256,19 +1644,35 @@ def _serve(out_dir, port: int, local_dir=None, baseline_dir: BaselineDirs = None
             print(f"无法监听本地端口 {port}（{exc}）。请尝试改用其他端口。",
                   file=sys.stderr)
         return 1
-    with server:
-        print(f"本地预览  http://127.0.0.1:{port}/")
-        if loaded is None:
-            print("本地路线素材：未挂载")
-        else:
-            print(f"本地路线素材：已挂载 {len(loaded[0]['videos'])} 条路线的素材索引")
-        print(f"3D 同机位对比：已挂载 {len(packs)} 个包", flush=True)
-        for index, pack in enumerate(packs.values(), 1):
-            print(f"  {index}. {pack['summary']['title']}", flush=True)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
+    try:
+        with server:
+            print(f"本地预览  http://127.0.0.1:{port}/")
+            if loaded is None:
+                print("本地路线素材：未挂载")
+            else:
+                print(f"本地路线素材：已挂载 {len(loaded[0]['videos'])} 条路线的素材索引")
+            print(f"3D 同机位对比：已挂载 {len(packs)} 个包", flush=True)
+            for index, pack in enumerate(packs.values(), 1):
+                print(f"  {index}. {pack['summary']['title']}", flush=True)
+            if _is_engine_dir_available(engine_path):
+                print("实时 3D 校园引擎：已挂载 /_local/engine/", flush=True)
+            else:
+                print("实时 3D 校园引擎：未挂载", flush=True)
+            if daemon is not None:
+                st = daemon.status()
+                if st["available"]:
+                    print(f"本机 Cycles 街景渲染：就绪（已有 {st['cache_count']} 张缓存）", flush=True)
+                else:
+                    print(f"本机 Cycles 街景渲染：不可用（{st['error']}）", flush=True)
+            else:
+                print("本机 Cycles 街景渲染：未配置底本", flush=True)
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                pass
+    finally:
+        if daemon is not None:
+            daemon.close()
     return 0
 
 
@@ -1297,12 +1701,43 @@ def main(argv=None) -> int:
         "--baseline-dir", action="append", default=[],
         help="本机 3D 同机位对比包目录或其父目录，可按默认展示顺序重复传入（仅 --serve 时只读挂载）",
     )
+    parser.add_argument(
+        "--engine-dir", default=None,
+        help="已构建的 3D 校园引擎静态目录（仅 --serve 时只读挂载 /_local/engine/；传空字符串禁用自动探测）",
+    )
+    parser.add_argument(
+        "--blend-file", default=None,
+        help="整校校园 .blend 底本路径（仅 --serve 时按需启用本机 Cycles 街景渲染）",
+    )
+    parser.add_argument(
+        "--blender", default=None,
+        help="显式指定 Blender 可执行文件路径（默认自动探测 PATH 与标准安装目录）",
+    )
+    parser.add_argument(
+        "--streetview-cache", default=None,
+        help="Cycles 街景渲染缓存目录（默认 <local-dir>/streetview_renders 或构建目录同级缓存目录；传空字符串禁用）",
+    )
     args = parser.parse_args(argv)
     code = build_site(args.routes, args.web_dir, args.out)
     if code or args.serve is None:
         return code
-    return _serve(args.out, args.serve, local_dir=args.local_dir,
-                  baseline_dir=args.baseline_dir)
+    engine_dir = args.engine_dir
+    if engine_dir is None:
+        default_engine = common.REPO_ROOT / "engine/dist"
+        if _is_engine_dir_available(default_engine):
+            engine_dir = default_engine
+    elif engine_dir == "":
+        engine_dir = None
+    return _serve(
+        args.out,
+        args.serve,
+        local_dir=args.local_dir,
+        baseline_dir=args.baseline_dir,
+        engine_dir=engine_dir,
+        blend_file=args.blend_file or None,
+        blender_exe=args.blender or None,
+        streetview_cache=args.streetview_cache,
+    )
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ import {
 import { Inspector } from './sidebar.js';
 import { LocalMount } from './local_mount.js';
 import { CompareWorkbench } from './compare.js';
+import { StreetviewWorkbench } from './streetview.js';
 
 const $ = id => document.getElementById(id);
 const modePrefix = { day: '白天', night: '夜晚', all: '全部' };
@@ -44,7 +45,10 @@ function createApp(data, bundle) {
     notify,
     onPlay: pauseAnimation,
     onSeek: t => seek(t, false),
-    onChange: () => inspector.refresh(),
+    onChange: () => {
+      inspector.refresh();
+      streetview.refreshMedia();
+    },
     onJumpVideo: (videoId, t) => {
       const route = routesById.get(videoId);
       if (!route) return;
@@ -58,10 +62,38 @@ function createApp(data, bundle) {
   const compare = new CompareWorkbench({
     map,
     notify,
-    onBeforeOpen: () => pause(),
+    onBeforeOpen: () => {
+      streetview.close();
+      pause();
+    },
   });
 
-  const inspector = new Inspector(data, bundle, state, { select, route: openRoute, notify }, local);
+  const streetview = new StreetviewWorkbench({
+    map, routesById, local, compare,
+    onBeforeOpen: () => {
+      if (compare.open) compare.setOpen(false);
+      if (state.route) closeRoute();
+      inspector.expand(false);
+    },
+    onClose: () => {
+      if (inspector.tab === 'routes') inspector.refresh();
+    },
+  });
+  function showStreetview(item, hitInfo, worldPoint) {
+    inspector.expand(false);
+    streetview.openAt(item, hitInfo, worldPoint);
+  }
+  const inspector = new Inspector(data, bundle, state, {
+    select, route: openRoute, notify, streetview: showStreetview,
+    activeRoute: () => streetview.open ? streetview.target?.route : state.route,
+  }, local);
+  $('streetview-toggle').onclick = () => {
+    if (streetview.minimized) streetview.layout('split');
+    else if (streetview.open) streetview.close();
+    else if (state.feature?.segment_key) showStreetview(state.feature, state.hitInfo);
+    else if (state.route) streetview.openRoute(state.route, state.t);
+    else showStreetview();
+  };
   const input = $('search'), results = $('results'), scrub = $('scrub');
   const timeButtons = document.querySelectorAll('#time-mode [data-time]');
   const viewButtons = document.querySelectorAll('#view-mode [data-view]');
@@ -187,7 +219,8 @@ function createApp(data, bundle) {
     if ((state.hitInfo?.pass || state.hitInfo?.overflow) &&
         (state.viewMode !== 'passes' || state.hitInfo.timeMode !== state.timeMode ||
          (state.primaryOnly && inferRoadTier(state.feature) !== 'primary'))) {
-      state.hitInfo = null;
+      const u = state.hitInfo.u;
+      state.hitInfo = Number.isFinite(u) ? { u, timeMode: state.timeMode } : null;
       map.select(state.feature);
     } else if (state.hitInfo) {
       state.hitInfo = { ...state.hitInfo, timeMode: state.timeMode };
@@ -210,7 +243,10 @@ function createApp(data, bundle) {
   function setTimeMode(mode, refresh = true) {
     if (!['day', 'night', 'all'].includes(mode) || state.timeMode === mode) return;
     state.timeMode = mode;
-    if (refresh) applyState({ fitDistrict: false, preserveScroll: true });
+    if (refresh) {
+      applyState({ fitDistrict: false, preserveScroll: true });
+      streetview.changeTime();
+    }
   }
 
   function setDistrict(id) {
@@ -226,6 +262,13 @@ function createApp(data, bundle) {
 
   function select(item, focus = false, search = false, hitInfo = null, worldPoint = null) {
     if (item?.kind === 'route_track') {
+      if (streetview.open) {
+        state.feature = state.hitInfo = null;
+        map.select(null);
+        showStreetview(item, hitInfo, worldPoint);
+        inspector.show('routes', false);
+        return;
+      }
       if (!routeMatchesTime(item.route, state.timeMode)) {
         state.timeMode = 'all';
       }
@@ -238,7 +281,9 @@ function createApp(data, bundle) {
     state.feature = feature;
     state.hitInfo = feature?.segment_key ? hitInfo : null;
     map.select(feature, focus, feature?.segment_key ? worldPoint : null, state.hitInfo);
-    inspector.show(unmapped && search ? 'unmapped' : 'detail', Boolean(feature));
+    const comparing = streetview.open && feature?.segment_key;
+    if (comparing) showStreetview(feature, hitInfo, worldPoint);
+    inspector.show(unmapped && search ? 'unmapped' : 'detail', Boolean(feature) && !comparing);
     if (!feature) inspector.expand(false);
   }
 
@@ -365,6 +410,15 @@ function createApp(data, bundle) {
     }
     if (state.district && !route.districts.includes(state.district)) {
       state.district = $('district').value = '';
+    }
+    if (streetview.open) {
+      state.feature = state.hitInfo = null;
+      map.select(null);
+      if (map.timeMode !== state.timeMode || map.district !== state.district) applyState();
+      streetview.openRoute(route, t, play);
+      inspector.show('routes', false);
+      inspector.expand(false);
+      return;
     }
     const changed = state.route !== route;
     pause();

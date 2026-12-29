@@ -16,9 +16,11 @@
 | `extract_l2.py` | L2 开工按需精抽：按 `video_id` 与起止秒从本机原片截取原分辨率高清帧到 `<local-dir>/l2_frames/<site-id>/`，用于具体楼栋或路段精修前建档 |
 | `sync_catalog.py` | 本机素材库 Markdown 索引同步：结合公开 L1 路书与本机 `<local-dir>/source_map.local.json`、`manifest.local.json`、`l2_*`，在素材库根目录生成总台账并在各原视频同目录生成同名 `.md` 侧记卡（只写 `.md`，绝不改动原片，也不进 Git） |
 | `validate.py` | 确定性门禁校验器：检查 [route.v1.schema.json](../../docs/progress/fieldwork/schema/route.v1.schema.json) 结构（向后兼容旧版路书，支持 `time_of_day`、五档 `rating`、锚点 `scenery_note`）、底图道路与楼栋主键、三态事实、夜景/晃动防脑补规则与夜景 `excellent` 提示、校内坐标边界、隐私脱敏正则，以及跨文件对向配对与单文件往返（`-rt-`）双向绑路对称性告警 |
-| `build.py` | 编译期裁瘦底图（保留 `width_m` 与 `road_tier` 主要道路分级）并合并 [roads.csv](../../docs/progress/districts/roads.csv)、[exteriors.csv](../../docs/progress/districts/exteriors.csv)、[buildings.csv](../../docs/progress/districts/buildings.csv) 与已校验 L1 路书，生成日/夜分桶统计、`road_spans` 逐处最优评级与 `road_passes` 逐趟索引，输出静态站点到 `.wushan-parts/fieldwork/`（不进 Git），支持 `--serve` 与 `--local-dir` 仅本机只读预览 |
-| `test_fieldwork.py` | 标准库 `unittest` 回归测试：覆盖真实底图与 `road_tier` 分级、`road_spans` 投影切分、`/ __local__/` 白名单与 HTTP 206 Range 流，以及多类隐私泄露、时段矛盾、夜景强填细部、非法引用反例的自动拦截 |
-| `web/` | 零构建纯静态 Canvas 2D 覆盖地图前端（`index.html`、`app.css`、`map.js`、`sidebar.js`、`local_mount.js`、`compare.js`、`app.js`），含独立严格 CSP，适配桌面与触屏 |
+| `build.py` | 编译期裁瘦底图（保留 `width_m` 与 `road_tier` 主要道路分级）并合并 [roads.csv](../../docs/progress/districts/roads.csv)、[exteriors.csv](../../docs/progress/districts/exteriors.csv)、[buildings.csv](../../docs/progress/districts/buildings.csv) 与已校验 L1 路书，生成日/夜分桶统计、`road_spans` 逐处最优评级与 `road_passes` 逐趟索引，输出静态站点到 `.wushan-parts/fieldwork/`（不进 Git），支持 `--serve` 多线程本机只读预览、3D 引擎托管与按需 Cycles 街景接口 |
+| `render_daemon.py` | 本机 Cycles 街景渲染守护模块：懒启动单个后台 Blender 进程，按校内坐标量化缓存键，自动去重排队并在空闲超时或服务关闭时干净回收子进程 |
+| `blender_streetview_worker.py` | 由 `render_daemon.py` 调用的后台 Blender 街景工作脚本：根据实拍地图坐标贴地求高、按需裁切周边场景并以 OPTIX/CUDA/CPU 渲染单帧 JPG |
+| `test_fieldwork.py` | 标准库 `unittest` 回归测试：覆盖真实底图与 `road_tier` 分级、`road_spans` 投影切分、`/__local__/` 与 `/_local/` 白名单、HTTP 206 Range 流、3D 引擎 `.gz` 静态头规则与街景渲染接口，以及多类隐私泄露、时段矛盾、夜景强填细部、非法引用反例的自动拦截 |
+| `web/` | 零构建纯静态 Canvas 2D 覆盖地图前端（`index.html`、`app.css`、`map.js`、`sidebar.js`、`local_mount.js`、`compare.js`、`streetview.js`、`app.js`），含独立严格 CSP，适配桌面与触屏 |
 
 ## 常用命令
 
@@ -73,6 +75,26 @@ python3 -I tools/fieldwork/build.py --out .wushan-parts/fieldwork --serve 4387 -
 `routes.bundle.json` 的 `road_passes[segment_key]` 按 `day`、`night` 分组，每个绑路片段生成唯一的 `video_id#seg_idx`。每趟保留起止秒、方向、整趟评级及按锚点切分的 `spans`，其中 `u0` 到 `u1` 为沿底图折线的里程占比。各组按画质从好到差、视频 ID 和片段序号排序，选「全部」时合并两组并按相同规则重排。`road_spans` 和 `road_coverage` 仍分别用于单线总览和道路统计。
 
 > **逐秒对照隐私红线**：`--baseline-dir` 仅提供只读内存接口 `/_local/baseline/status.json`（未挂载时返回 `200 {"enabled":false,"packs":[]}`，不产生 404）与 `/_local/baseline/<id>/<relpath>`（严格校验 `baseline_manifest.json` 白名单、扩展名白名单 `.json/.jpg/.jpeg/.png/.webp/.mp4`、`Path.resolve().is_relative_to()` 与 MP4 `Range 206`），**绝不向 `--out` 拷贝任何图片/视频或写入任何本机路径**。非本机公开部署不会探测 `/_local/baseline/`，仍可在浏览器内通过「挂载目录」零服务器只读加载本地对照包。
+
+#### 实景对比（实时 3D 校园引擎 + 本机 Cycles 按需渲染）
+
+在 `--serve` 模式下可挂载已构建的 3D 校园引擎静态目录（默认若检测到 `engine/dist/index.html` 会自动挂载，传 `--engine-dir ""` 可关闭）及整校 `.blend` 底本，在地图顶栏「实景对比」中实现「实拍路况 vs 实时 3D / Cycles 渲染」左右分屏与卷帘/差值叠图：
+
+```sh
+python3 -I tools/fieldwork/build.py \
+  --out .wushan-parts/fieldwork \
+  --serve 4387 \
+  --local-dir "<local-dir>" \
+  --engine-dir engine/dist \
+  --blend-file "<campus-blend>"
+```
+
+常用街景相关参数（均仅在 `--serve` 生效，**绝不向 `--out` 拷贝任何引擎文件或缓存图**）：
+
+- `--engine-dir <dir>`：已构建的 3D 校园引擎静态目录，以只读方式挂载到 `/_local/engine/`，沿用 `engine/scripts/serve.mjs` 的 MIME 与预压缩 `.gz` 规则（引擎自行解压的 `.gz` 资产绝不误加 `Content-Encoding: gzip`）；
+- `--blend-file <path>`：整校 `.blend` 底本路径，启用 `/_local/streetview/status`、`/warmup`、`/render` 与 `/cache/<key>.jpg` 本机只读/缓存接口（服务退出时自动回收后台 Blender 进程）；
+- `--blender <exe>`：可选，显式指定 Blender 可执行文件路径（不传则自动探测 `PATH` 与系统标准安装目录）；
+- `--streetview-cache <dir>`：可选，街景 Cycles 渲染缓存目录（默认 `<local-dir>/streetview_renders`，未传 `--local-dir` 时默认构建目录同级 `streetview_renders`；传空字符串禁用）。
 
 ### 4. L2 开工按需精抽高清原画帧
 

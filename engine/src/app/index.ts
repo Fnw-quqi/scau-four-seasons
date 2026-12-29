@@ -31,6 +31,7 @@ import {pick} from '../view/pick'
 import {Controls} from './input'
 import {CampusRoom} from '../online/client'
 import {HUD} from '../ui/hud'
+import {attachStreetviewBridge} from './streetviewBridge'
 import {loadJournal} from '../ui/stampArt'
 import './style.css'
 import '../ui/fieldControls.css'
@@ -128,8 +129,9 @@ async function start(){
     },true)
   }
   const {portraits,motion:previewMotion}=attachAtelier(w,data,hud,()=>!!playback)
+  const streetviewEmbed=params.get('embed')==='streetview'
   const admission=attachAdmission(w,data,hud,student,route,capture,()=>!!playback)
-  const room=w.def.id==='campus'&&!capture&&!guest?new CampusRoom(w,view,hud,data,manifest.maps[mapId].version,manifest.maps[mapId].mods,studentPrint(student,view)):undefined
+  const room=w.def.id==='campus'&&!capture&&!guest&&!streetviewEmbed?new CampusRoom(w,view,hud,data,manifest.maps[mapId].version,manifest.maps[mapId].mods,studentPrint(student,view)):undefined
   const mods=__MODULAR__?new ModSpace(__MOD_CATALOG__.filter(r=>w.def.id==='campus'||r.mode==='gear'),{
     world:w,view,hud,input,gfx,avatar:()=>createAvatar(data.body),placement,
     notice:text=>hud.notice(text,'info',2800)
@@ -325,8 +327,10 @@ async function start(){
       if(paintedPhone){lastLift=view.handset;lastTap=tap;lastDisplay=view.activePlayer.display.revision}
       lastWidth=canvas.width;lastHeight=canvas.height
     }
+    streetview?.tick()
     requestAnimationFrame(frame)
   }
+  const streetview=attachStreetviewBridge({w,view,hud,params})
   document.addEventListener('visibilitychange',()=>{sim=then=performance.now();acc=0})
   if(capture)view.frame(.018);else pacing.draw(performance.now(),openingView?0:.018,false)
   sim=then=performance.now()
@@ -343,12 +347,12 @@ async function start(){
   else if(w.def.id==='campus'&&(route==='missions'||route==='saves'))input.onAction(route)
   else if(route==='atelier')hud.onAtelier?.()
   else if(params.get('open')==='map')hud.enterMap()
-  else if(!courtyard&&!guest&&opening(route,params,!!student.seen,!!manifest.preview))admission.start()
+  else if(!streetviewEmbed&&!courtyard&&!guest&&opening(route,params,!!student.seen,!!manifest.preview))admission.start()
   handOver(capture)
   if(manifest.prints&&hud.phone.stamps){
     void loadJournal(inflate(manifest.prints)).then(ok=>{if(ok)hud.refreshPrints()})
   }
-  if(!capture){if(!courtyard&&!guest&&!hud.editing)hud.introduceLook();requestAnimationFrame(frame)}
+  if(!capture){if(!streetviewEmbed&&!courtyard&&!guest&&!hud.editing)hud.introduceLook();requestAnimationFrame(frame)}
 }
 start().catch(e=>{
   status(1,e?.message??String(e))

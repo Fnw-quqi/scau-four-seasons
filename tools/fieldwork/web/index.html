@@ -3,7 +3,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-src 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>五山实拍地图 · 校园路线与周边景色覆盖</title>
   <link rel="icon" href="data:,">
@@ -50,6 +50,7 @@
     <button type="button" id="priority" aria-pressed="false" title="突出无独立外模且缺优质实拍的楼栋和邻近待拍道路">🔥 <span>优先</span>盲区</button>
     <button type="button" id="mount" title="仅在本机读取你选择的素材目录">📂 挂载<span>本地素材</span></button>
     <button type="button" id="unmount" hidden>卸载<span>本地素材</span></button>
+    <button type="button" id="streetview-toggle" aria-controls="streetview-dock" aria-pressed="false" title="点地图任意路段，对照实拍和最新 3D 校园">🧭 实景对比</button>
     <button type="button" id="compare-toggle" aria-pressed="false" title="只对比已做过 3D 同机位渲染的路段。浏览全校实拍路线请点 × 回到全屏地图。">3D 同机位对比</button>
     <input id="directory" type="file" webkitdirectory multiple hidden>
     <input id="baseline-directory" type="file" webkitdirectory multiple hidden>
@@ -61,6 +62,49 @@
     </nav>
     <section id="workspace" aria-label="实拍路线地图">
       <section id="compare-dock" aria-label="3D 同机位对比" hidden></section>
+      <section id="streetview-dock" aria-label="校园实景对比" hidden>
+        <div class="sv-bar">
+          <div class="sv-tools">
+            <button type="button" id="sv-follow" aria-pressed="true" title="播放实拍时同步地图和实时 3D 机位">🔗 跟随播放</button>
+            <button type="button" id="sv-cycles" aria-pressed="false" title="使用本机 RTX 3080 渲染当前视角，再点一次返回实时 3D">🎨 3080 渲染模式</button>
+            <button type="button" id="sv-pack" class="primary" hidden>🎞️ 已有 Cycles 对比包</button>
+            <button type="button" id="sv-render" title="以当前机位请求一张 Cycles 渲染图">📸 按当前视角重渲</button>
+          </div>
+          <button type="button" id="sv-fullscreen" aria-pressed="false" title="全屏或恢复分屏">⛶ 全屏</button>
+          <button type="button" id="sv-minimize" aria-expanded="true" aria-controls="sv-stage" title="最小化或展开实景对比">− 收起</button>
+          <button type="button" id="sv-close" class="cmp-close" aria-label="关闭实景对比" title="返回全屏地图">×</button>
+        </div>
+        <div class="sv-info">
+          <strong id="sv-location"></strong>
+          <span id="sv-hud"></span>
+          <div id="sv-modes" class="seg-group" role="group" aria-label="渲染图对比方式" hidden>
+            <button type="button" data-sv-mode="side" aria-pressed="true">左右并排</button>
+            <button type="button" data-sv-mode="wipe" aria-pressed="false">卷帘叠图</button>
+            <button type="button" data-sv-mode="diff" aria-pressed="false">差值叠图</button>
+          </div>
+        </div>
+        <div id="sv-stage">
+          <div id="sv-layers" data-mode="side">
+            <div id="sv-real" class="sv-pane">
+              <img id="sv-thumb" alt="本机实拍关键帧" hidden>
+              <div id="sv-real-empty" class="sv-message">
+                <span id="sv-real-status" role="status"></span>
+                <button type="button" id="sv-mount" class="primary" hidden>挂载本地素材</button>
+              </div>
+            </div>
+            <div id="sv-model" class="sv-pane">
+              <iframe id="sv-engine" title="最新 3D 校园，可转动视角或自由行走" hidden></iframe>
+              <img id="sv-image" alt="当前机位的 Cycles 渲染图" hidden>
+              <div id="sv-model-status" class="sv-message" role="status"></div>
+            </div>
+            <input id="sv-wipe" type="range" min="0" max="100" value="50" step="0.1" aria-label="拖动实拍与渲染图分界线" hidden>
+            <div class="cmp-handle" aria-hidden="true"><span class="cmp-grip">⇄</span></div>
+          </div>
+          <span id="sv-real-label" class="cmp-corner left">实拍路况</span>
+          <span id="sv-model-label" class="cmp-corner right">最新 3D 校园</span>
+          <span id="sv-metrics" class="cmp-corner right" hidden></span>
+        </div>
+      </section>
       <div id="viewport">
         <canvas id="map" tabindex="0" aria-label="校园覆盖地图，方向键平移，加减号缩放。可通过搜索定位道路和楼栋。"></canvas>
         <canvas id="overlay" aria-hidden="true"></canvas>
