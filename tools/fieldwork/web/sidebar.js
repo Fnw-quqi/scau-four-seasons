@@ -2,10 +2,9 @@
 import {
   RATING_RANK, RATING_LABEL, RATING_DESC, ROAD_TIER_LABEL,
   inferRoadTier, segTimeOfDay, segRating, anchorRating, routeTimeOfDay,
-  getCoverageForTime, mergeSpans,
+  clock, DIRECTION_LABEL as direction, MAX_LANES, passesForTime, getCoverageForTime, mergeSpans,
 } from './map.js';
 
-const direction = { forward: '顺向', reverse: '逆向', stationary: '原地环拍' };
 const capture = { walk: '步行', bike: '骑行', fixed_pan: '定点环拍', mixed: '混合' };
 const side = { left: '左侧', right: '右侧', front: '前方', back: '后方', inside: '内部' };
 const certainty = { observed: '实拍确认', estimated: '估算/地图', unreadable: '看不清待核' };
@@ -20,13 +19,6 @@ const SCENERY_GROUPS = [
   { key: 'facility', label: '🚧 路侧设施与入口', categories: new Set(['roadside_facility', 'railing_count', 'entrance']) },
   { key: 'facade', label: '🏢 沿街立面与细部', categories: new Set(['building_mass', 'material', 'signage']) },
 ];
-
-export function clock(seconds, exact = false) {
-  const ms = Math.round(Math.max(0, Number(seconds) || 0) * 1000);
-  const pad = x => String(x).padStart(2, '0');
-  const suffix = exact && ms % 1000 ? String((ms % 1000) / 1000).slice(1) : '';
-  return `${pad(Math.floor(ms / 60000))}:${pad(Math.floor(ms / 1000) % 60)}${suffix}`;
-}
 
 function el(tag, cls = '', ...content) {
   const node = document.createElement(tag);
@@ -261,17 +253,61 @@ export class Inspector {
     return [...spans].sort((a, b) => a.u0 - b.u0);
   }
 
+  renderRoadPasses(road) {
+    const { timeMode, hitInfo } = this.state;
+    const passes = passesForTime(this.bundle.road_passes?.[road.segment_key], timeMode);
+    if (!passes.length) return null;
+    const box = el('section', 'spans-card pass-card', el('h3', '', `本段共 ${passes.length} 趟 · ${modeTitle[timeMode]}`));
+    if (hitInfo?.overflow) {
+      box.append(hint(`${direction[hitInfo.direction]}另有 ${hitInfo.overflow} 趟折叠，以下列出全部记录。`));
+    }
+    const rows = [];
+    for (const dir of Object.keys(direction)) {
+      const group = passes.filter(p => p.direction === dir);
+      for (const [idx, pass] of group.entries()) {
+        const selected = pass.pass_id === hitInfo?.pass?.pass_id;
+        const jump = t => this.actions.route(this.routes.get(pass.video_id), t, true);
+        const row = button(
+          selected ? 'clip selected' : 'clip',
+          () => jump(pass.t_start),
+          el('b', '', `${selected ? '选中 · ' : ''}${direction[dir]} ${idx + 1} · ▶ ${interval(pass)}`),
+          pass.route_title,
+          el('div', 'badges',
+            ratingBadge(pass.rating), todBadge(pass.time_of_day),
+            idx >= MAX_LANES && badge('地图已折叠')
+          )
+        );
+        row.title = `${pass.label} · 从 ${clock(pass.t_start, true)} 播放`;
+        if (selected) {
+          box.append(row);
+          const span = hitInfo.span;
+          if (span && (pass.spans.length > 1 || span.rating !== pass.rating)) {
+            box.append(el('div', 'hit-callout',
+              ratingBadge(span.rating, '此处'),
+              el('span', 'hit-label', span.label),
+              button('mini-play', () => jump(span.t_start), `▶ ${interval(span)}`)
+            ));
+          }
+        } else {
+          rows.push(row);
+        }
+      }
+    }
+    box.append(...rows);
+    return box;
+  }
+
   renderRoadSpansSection(road) {
     const mode = this.state.timeMode;
     const spans = this.getRoadSpans(road, mode);
-    const box = el('section', 'spans-card', el('h3', '', `本路各位置评级（分段一览）· ${spans.length} 段`));
+    const box = el('section', 'spans-card', el('h3', '', `单线总览 · 各处最优画质 · ${spans.length} 段`));
 
     const jumpSpan = s => {
       const route = this.routes.get(s.video_id);
       if (route) this.actions.route(route, s.t_start, true);
     };
 
-    const hitInfo = this.state.hitInfo;
+    const hitInfo = this.state.hitInfo?.pass ? null : this.state.hitInfo;
     if (hitInfo && Number.isFinite(hitInfo.u)) {
       const pct = Math.round(hitInfo.u * 100);
       const distM = (hitInfo.u * road.length_m).toFixed(0);
@@ -420,7 +456,9 @@ export class Inspector {
         title(`${label} · ${modeTitle[timeMode]}概览`),
         hint(`当前统计 ${roads.length} 条${roadKind}、${buildings.length} 栋建筑（其中 ${fixed} 栋有独立外模）。`),
         metrics,
-        el('p', 'guide', '点选地图上的道路查看「各位置分段评级 + 周边景色五维建档卡」，点楼栋查看实拍时间与关键帧。'),
+        el('p', 'guide', this.state.viewMode === 'passes'
+          ? '每条线代表一趟实拍。悬停可看整条视频路线，点线或 +N 查看本段全部趟次，点时间跳播。'
+          : '点道路查看各处最优画质与周边景色，点楼栋查看实拍时间与关键帧。'),
         button('jump', () => this.show('routes'), `浏览 ${routes.length} 条${modeTitle[timeMode]}路线 ›`),
         button('jump', () => this.show('gaps'), `查看出拍清单（${gapBuildings.length} 栋优先楼）›`)
       );
@@ -459,7 +497,13 @@ export class Inspector {
           ),
           hint(`${area}${coAreas} · ${widthText} · 线长 ${r.length_m.toFixed(1)} m`),
           el('code', '', `OSM ${r.osm_id} · ${r.segment_key} · ${r.highway}`)
-        ),
+        )
+      );
+      if (this.state.viewMode === 'passes') {
+        const passCard = this.renderRoadPasses(r);
+        if (passCard) this.panel.append(passCard);
+      }
+      this.panel.append(
         this.renderRoadSpansSection(r),
         el('p', 'guide', `建模待办 · ${r.todo || '暂无'}`),
         this.coverage(this.bundle.road_coverage[r.osm_id], r.segment_key)

@@ -28,6 +28,7 @@ import build
 import common
 import extract_l1
 import extract_l2
+import sync_catalog
 import validate
 
 
@@ -36,7 +37,7 @@ FFPROBE = shutil.which("ffprobe")
 SPDX_LINE = b"# SPDX-License-Identifier: MIT\n"
 SOURCE_FILES = (
     "common.py", "extract_l1.py", "extract_l2.py", "validate.py", "build.py",
-    "test_fieldwork.py",
+    "sync_catalog.py", "test_fieldwork.py",
 )
 TEXT_HYGIENE_FILES = (
     "docs/progress/fieldwork/schema/route.v1.schema.json",
@@ -1758,6 +1759,126 @@ class BuildTest(unittest.TestCase):
                 coord == round(coord, 1) for pt in road["xy"] for coord in pt))
 
 
+class RoadPassTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = common.load_campus_catalog()
+        road = next(iter(cls.catalog["roads_by_id"].values()))
+        cls.key = road["segment_key"]
+        cls.osm_id = str(road["osm_id"])
+        # 使用直线固定里程，明确区分投影位置与视频时间。
+        cls.catalog["roads_by_key"][cls.key] = {**road, "xy": [[0, 0], [100, 0]]}
+
+    def route(self, name="a", directions=("forward",)):
+        route = make_route(self.catalog, f"vid-202612-test-{name}")
+        template = route["segments"].pop()
+        for idx, direction in enumerate(directions):
+            seg = copy.deepcopy(template)
+            start = 40 * idx
+            seg.update(seg_idx=idx, t_start=start, t_end=start + 40, observations=[])
+            seg["road"]["direction"] = direction
+            xs = [100, 0] if direction == "reverse" else [0, 100]
+            seg["anchors"] = [
+                {"t_sec": start + i * 40, "xy": [x, 0], "label": f"{x} 米",
+                 "certainty": "observed"}
+                for i, x in enumerate(xs)
+            ]
+            route["segments"].append(seg)
+        return route
+
+    def passes(self, *routes):
+        return build.build_routes_bundle(list(routes), self.catalog)["road_passes"][self.key]
+
+    def test_round_trip_keeps_two_opposite_passes(self):
+        route = self.route("rt-01", ("forward", "reverse"))
+        forward, reverse = self.passes(route)["day"]
+        self.assertEqual([p["pass_id"] for p in (forward, reverse)],
+                         [f"{route['video_id']}#0", f"{route['video_id']}#1"])
+        self.assertEqual((forward["direction"], reverse["direction"]), ("forward", "reverse"))
+        self.assertEqual((reverse["u0"], reverse["u1"]), (0, 1))
+        self.assertEqual((reverse["t_start"], reverse["t_end"]), (40, 80))
+        self.assertEqual(reverse["label"], "100 米 → 0 米")
+        self.assertEqual(reverse["route_title"], route["title"])
+        self.assertEqual(reverse["segment_key"], self.key)
+        self.assertEqual(reverse["rating"], "good")
+
+    def test_multiple_videos_accumulate_without_offroad_passes(self):
+        a, b = self.route(), self.route("b", ("forward", "reverse"))
+        b["segments"][1]["road"] = None
+        group = self.passes(b, a)
+        self.assertEqual([p["video_id"] for p in group["day"]], [a["video_id"], b["video_id"]])
+        self.assertEqual(group["night"], [])
+        self.assertEqual(build.build_routes_bundle([], self.catalog)["road_passes"], {})
+
+    def test_reverse_anchor_spans_preserve_time_labels_and_ratings(self):
+        route = self.route(directions=("reverse",))
+        seg = route["segments"][0]
+        seg["anchors"][0].update(xy=[80, 0], label="80 米", rating="excellent")
+        seg["anchors"].insert(1, {
+            "t_sec": 17, "xy": [30, 2], "label": "树荫", "rating": "poor",
+            "certainty": "observed",
+        })
+        trip, = self.passes(route)["day"]
+        self.assertEqual((trip["u0"], trip["u1"], trip["rating"]), (0, 0.8, "good"))
+        self.assertEqual(trip["spans"], [
+            {"u0": 0.3, "u1": 0.8, "rating": "excellent", "t_start": 0, "t_end": 17,
+             "label": "80 米 → 树荫"},
+            {"u0": 0, "u1": 0.3, "rating": "poor", "t_start": 17, "t_end": 40,
+             "label": "树荫 → 0 米"},
+        ])
+
+    def test_same_side_overflow_order_is_stable_and_complete(self):
+        routes = [self.route(name) for name in "edcba"]
+        routes[0]["segments"][0]["rating"] = "excellent"
+        routes[-1]["segments"][0]["rating"] = "poor"
+        routes.append(self.route("f", ("forward", "forward")))
+        passes = self.passes(*routes)["day"]
+        self.assertEqual(self.passes(*reversed(routes))["day"], passes)
+        self.assertEqual([p["pass_id"] for p in passes], [
+            f"vid-202612-test-{suffix}" for suffix in
+            ("e#0", "b#0", "c#0", "d#0", "f#0", "f#1", "a#0")
+        ])
+        self.assertEqual(len(passes[4:]), 3)
+
+    def test_mixed_video_uses_segment_time_buckets(self):
+        route = self.route(directions=("forward", "reverse"))
+        route["overall_quality"] = "mixed"
+        route["segments"][1].update(quality="night", night_degraded=True)
+        group = self.passes(route)
+        self.assertEqual(set(group), {"day", "night"})
+        for idx, tod in enumerate(("day", "night")):
+            trip, = group[tod]
+            self.assertEqual((trip["seg_idx"], trip["time_of_day"]), (idx, tod))
+        self.assertEqual(group["night"][0]["rating"], "fair")
+
+    def test_stationary_pass_uses_single_anchor_padding(self):
+        route = self.route(directions=("stationary",))
+        seg = route["segments"][0]
+        seg["anchors"] = [{**seg["anchors"][0], "xy": [50, 0], "label": "中点环拍"}]
+        trip, = self.passes(route)["day"]
+        self.assertEqual((trip["direction"], trip["label"]), ("stationary", "中点环拍"))
+        self.assertEqual((trip["u0"], trip["u1"]), (0.35, 0.65))
+        self.assertEqual(trip["spans"][0]["t_end"], seg["t_end"])
+
+    def test_summary_and_coverage_still_choose_best_video(self):
+        a, b = self.route(), self.route("b")
+        a["segments"][0]["rating"] = "poor"
+        b["segments"][0]["anchors"].insert(1, {
+            "t_sec": 20, "xy": [50, 0], "label": "中点", "certainty": "observed",
+        })
+        bundle = build.build_routes_bundle([a, b], self.catalog)
+        best, other = bundle["road_passes"][self.key]["day"]
+        self.assertEqual(len(best["spans"]), 2)
+        self.assertEqual(other["rating"], "poor")
+        self.assertEqual(bundle["road_spans"][self.key], {"day": [{
+            "u0": 0, "u1": 1, "rating": "good", "video_id": b["video_id"],
+            "seg_idx": 0, "t_start": 0, "t_end": 40, "label": "0 米 → 100 米",
+        }], "night": []})
+        coverage = bundle["road_coverage"][self.osm_id]
+        self.assertEqual(coverage["best_rating"], "good")
+        self.assertEqual([r["rating"] for r in coverage["route_refs"]], ["good", "poor"])
+
+
 class SourceHygieneTest(unittest.TestCase):
     def test_sources_are_lf_and_spdx(self):
         root = Path(__file__).resolve().parent
@@ -1771,7 +1892,7 @@ class SourceHygieneTest(unittest.TestCase):
             self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), rel)
             self.assertNotIn(b"\r\n", raw, rel)
         web_dir = root / "web"
-        for name in ("index.html", "app.css", "app.js", "map.js", "compare.js"):
+        for name in ("index.html", "app.css", "app.js", "map.js", "sidebar.js", "compare.js"):
             raw = (web_dir / name).read_bytes()
             self.assertFalse(raw.startswith(b"\xef\xbb\xbf"), f"web/{name}")
             self.assertNotIn(b"\r\n", raw, f"web/{name}")
@@ -1906,6 +2027,256 @@ class ExtractIntegrationTest(unittest.TestCase):
         self.assertIn("永久/临时", dossier)
         self.assertIn("observed", dossier)
         self.assertNotIn(str(self.root), dossier)
+
+
+class SyncCatalogTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.catalog = common.load_campus_catalog()
+
+    def _build_fixture(self, root: Path):
+        media = root / "media_lib"
+        routes = root / "routes"
+        local = root / "local_work"
+        (media / "walk_group").mkdir(parents=True)
+        (media / "night_group").mkdir(parents=True)
+        routes.mkdir(parents=True)
+        (local / "videos").mkdir(parents=True)
+        (local / "l2_frames" / "TS-901").mkdir(parents=True)
+        (local / "l2_dossiers").mkdir(parents=True)
+
+        # Synthetic media & photos (never touch real user directories)
+        f_verified = media / "walk_group" / "campus tour (1).mp4"
+        f_night = media / "night_group" / "evening_loop.mov"
+        f_new = media / "walk_group" / "fresh_clip.mkv"
+        p1 = media / "walk_group" / "snap_01.jpg"
+        p2 = media / "walk_group" / "snap_02.png"
+        f_verified.write_bytes(b"FAKE_MP4_A" * 20)
+        f_night.write_bytes(b"FAKE_MOV_B" * 30)
+        f_new.write_bytes(b"FAKE_MKV_C" * 10)
+        p1.write_bytes(b"JPG1")
+        p2.write_bytes(b"PNG2")
+
+        route_v = make_route(self.catalog, "vid-202612-demo-walk-01")
+        route_v["title"] = "泰山 · 合成核验步行测试"
+        route_v["review_status"] = "human_verified"
+        route_v["segments"][0]["rating"] = "excellent"
+        route_v["segments"][0]["review_status"] = "human_verified"
+        common.write_json_lf(routes / f"{route_v['video_id']}.json", route_v)
+
+        route_n = make_route(self.catalog, "vid-202612-demo-night-01")
+        route_n["title"] = "南区 · 合成夜景待核测试"
+        route_n["capture_mode"] = "bike"
+        route_n["time_of_day"] = "night"
+        route_n["overall_quality"] = "night"
+        seg_n = route_n["segments"][0]
+        seg_n["time_of_day"] = "night"
+        seg_n["quality"] = "night"
+        seg_n["rating"] = "poor"
+        seg_n["night_degraded"] = True
+        seg_n["observations"] = [
+            {
+                "category": "lighting",
+                "detail": "路段双侧路灯连续照明。",
+                "certainty": "observed",
+                "basis": "video_frame",
+                "permanence": "permanent",
+                "t_sec": 12.0,
+            },
+            {
+                "category": "signage",
+                "detail": "夜间逆光下牌匾小字无法辨认。",
+                "certainty": "unreadable",
+                "basis": "occluded_or_dark",
+                "permanence": "permanent",
+            },
+        ]
+        common.write_json_lf(routes / f"{route_n['video_id']}.json", route_n)
+
+        common.write_json_lf(local / "source_map.local.json", {
+            "schema_version": 1,
+            "mappings": {
+                "walk_group/campus tour (1).mp4": route_v["video_id"],
+                "night_group/evening_loop.mov": route_n["video_id"],
+                "night_group/gone_clip.mp4": "vid-202612-demo-missing-01",
+            },
+        })
+
+        proxy = local / "videos" / f"{route_n['video_id']}.mp4"
+        proxy.write_bytes(b"PROXY")
+        common.write_json_lf(local / "manifest.local.json", {
+            "schema_version": 1,
+            "videos": {
+                route_n["video_id"]: {
+                    "media_relpath": f"videos/{route_n['video_id']}.mp4",
+                    "thumb_files": [{"t_sec": 0.0, "relpath": "thumbs/t0.jpg"}],
+                    "contact_sheets": ["contact_sheets/s1.jpg", "contact_sheets/s2.jpg"],
+                    "duration_sec": 100.0,
+                },
+            },
+        })
+        common.write_json_lf(local / "l2_frames" / "TS-901" / "frames.json", {
+            "schema_version": 1,
+            "video_id": route_n["video_id"],
+            "site_id": "TS-901",
+            "start_sec": 10.0,
+            "end_sec": 25.0,
+            "frame_count": 15,
+        })
+        common.write_text_lf(
+            local / "l2_dossiers" / "TS-901.md",
+            f"# L2 建档模板 · TS-901\n\n- 视频：`{route_n['video_id']}`\n",
+        )
+        return media, routes, local, (f_verified, f_night, f_new, p1, p2)
+
+    def test_sync_catalog_statuses_links_l2_and_idempotency(self):
+        with tempfile.TemporaryDirectory() as temp:
+            media, routes, local, raw_files = self._build_fixture(Path(temp))
+            before_bytes = {p.name: p.read_bytes() for p in raw_files}
+
+            res = sync_catalog.sync_catalog(
+                media_root=media,
+                routes_dir=routes,
+                local_dir=local,
+                generated_date="2026-12-29",
+            )
+            self.assertEqual(res["video_total"], 3)
+            self.assertEqual(res["indexed_total"], 2)
+            self.assertEqual(res["verified_total"], 1)
+            self.assertEqual(res["unindexed_total"], 1)
+            self.assertEqual(res["missing_total"], 1)
+            self.assertEqual(res["photo_total"], 2)
+            self.assertEqual(res["sidecar_total"], 3)
+            self.assertEqual(res["actions"], {"create": 4})
+
+            # Original videos and photos are strictly untouched
+            for path in raw_files:
+                self.assertEqual(path.read_bytes(), before_bytes[path.name])
+
+            catalog_path = media / "视频索引与状态总览.md"
+            self.assertTrue(catalog_path.is_file())
+            self.assertNotIn(b"\r\n", catalog_path.read_bytes())
+            catalog_text = catalog_path.read_text(encoding="utf-8")
+            self.assertIn("✅ 已人工核验", catalog_text)
+            self.assertIn("✅ 已标 L1（待人工核验）", catalog_text)
+            self.assertIn("🆕 待入库", catalog_text)
+            self.assertIn("⚠️ 原片缺失", catalog_text)
+            self.assertIn("实拍照片 2 张", catalog_text)
+            self.assertIn("`TS-901`", catalog_text)
+            # URL encoding handles space and parentheses cleanly
+            self.assertIn("walk_group/campus%20tour%20%281%29.md", catalog_text)
+            self.assertNotIn("gone_clip.md", catalog_text)
+            self.assertFalse((media / "night_group" / "gone_clip.md").exists())
+
+            # Verified sidecar
+            sc_v = media / "walk_group" / "campus tour (1).md"
+            self.assertTrue(sc_v.is_file())
+            sc_v_text = sc_v.read_text(encoding="utf-8")
+            self.assertIn("../%E8%A7%86%E9%A2%91%E7%B4%A2%E5%BC%95%E4%B8%8E%E7%8A%B6%E6%80%81%E6%80%BB%E8%A7%88.md", sc_v_text)
+            self.assertIn("泰山 · 合成核验步行测试", sc_v_text)
+            self.assertIn("已人工核验", sc_v_text)
+            self.assertIn("很好", sc_v_text)
+
+            # Night sidecar with manifest assets, L2 dossier, unreadable & poor warnings
+            sc_n = media / "night_group" / "evening_loop.md"
+            sc_n_text = sc_n.read_text(encoding="utf-8")
+            self.assertIn("缩略图 1 张", sc_n_text)
+            self.assertIn("九宫格 2 张", sc_n_text)
+            self.assertIn("代理视频已生成", sc_n_text)
+            self.assertIn("`TS-901`（15 帧，含建档笔记）", sc_n_text)
+            self.assertIn("无法辨认 / 建议补拍项", sc_n_text)
+            self.assertIn("画质较差路段", sc_n_text)
+            self.assertIn("夜景受限提醒", sc_n_text)
+
+            # Unindexed sidecar includes intake reminder
+            sc_new = media / "walk_group" / "fresh_clip.md"
+            sc_new_text = sc_new.read_text(encoding="utf-8")
+            self.assertIn("🆕 待入库", sc_new_text)
+            self.assertIn("待入库提醒", sc_new_text)
+            self.assertIn("extract_l1.py", sc_new_text)
+
+            # Second run is completely idempotent
+            res2 = sync_catalog.sync_catalog(
+                media_root=media,
+                routes_dir=routes,
+                local_dir=local,
+                generated_date="2026-12-29",
+            )
+            self.assertEqual(res2["actions"], {"unchanged": 4})
+
+    def test_sync_catalog_same_stem_collision_uses_ext_suffix(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            media = root / "media"
+            routes = root / "routes"
+            (media / "dup").mkdir(parents=True)
+            routes.mkdir()
+            (media / "dup" / "same_name.mp4").write_bytes(b"MP4")
+            (media / "dup" / "same_name.mov").write_bytes(b"MOV")
+
+            res = sync_catalog.sync_catalog(
+                media_root=media,
+                routes_dir=routes,
+                generated_date="2026-12-29",
+            )
+            self.assertEqual(res["video_total"], 2)
+            self.assertEqual(res["sidecar_total"], 2)
+            self.assertTrue((media / "dup" / "same_name.mp4.md").is_file())
+            self.assertTrue((media / "dup" / "same_name.mov.md").is_file())
+            self.assertFalse((media / "dup" / "same_name.md").exists())
+            cat_text = (media / "视频索引与状态总览.md").read_text(encoding="utf-8")
+            self.assertIn("dup/same_name.mp4.md", cat_text)
+            self.assertIn("dup/same_name.mov.md", cat_text)
+
+    def test_sync_catalog_dry_run_and_explicit_source_map(self):
+        with tempfile.TemporaryDirectory() as temp:
+            media, routes, local, _ = self._build_fixture(Path(temp))
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                code = sync_catalog.main([
+                    "--media-root", str(media),
+                    "--routes", str(routes),
+                    "--local-dir", str(local),
+                    "--dry-run",
+                ])
+            self.assertEqual(code, 0)
+            self.assertIn("[DRY-RUN]", buf.getvalue())
+            self.assertEqual(list(media.rglob("*.md")), [])
+
+            # Explicit --source-map overrides default local map
+            override_map = Path(temp) / "override.json"
+            common.write_json_lf(override_map, {
+                "walk_group/fresh_clip.mkv": "vid-202612-demo-walk-01",
+            })
+            res = sync_catalog.sync_catalog(
+                media_root=media,
+                routes_dir=routes,
+                local_dir=local,
+                source_map_path=override_map,
+                generated_date="2026-12-29",
+            )
+            self.assertEqual(res["indexed_total"], 1)
+            self.assertEqual(res["missing_total"], 0)
+            self.assertIn(
+                "vid-202612-demo-walk-01",
+                (media / "walk_group" / "fresh_clip.md").read_text(encoding="utf-8"),
+            )
+
+            # Missing explicit --source-map fails with exit code 1
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                bad_code = sync_catalog.main([
+                    "--media-root", str(media),
+                    "--routes", str(routes),
+                    "--source-map", str(Path(temp) / "nope.json"),
+                ])
+            self.assertEqual(bad_code, 1)
+            self.assertIn("找不到映射文件", err_buf.getvalue())
+
+    def test_sync_catalog_source_contains_no_private_paths(self):
+        src = (Path(__file__).resolve().parent / "sync_catalog.py").read_text(encoding="utf-8")
+        self.assertIsNone(re.search(r"[A-Za-z]:[/\\]", src))
+        self.assertNotIn("".join(("One", "Drive")), src)
 
 
 if __name__ == "__main__":

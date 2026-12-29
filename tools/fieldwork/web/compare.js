@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 const STATUS_URL = '/_local/baseline/status.json';
-const COMPARE_HINT = '只对比已做过 3D 同机位渲染的路段。浏览全校 12 条实拍路线请点 × 回到全屏地图。';
+const COMPARE_HINT = '只对比已做过 3D 同机位渲染的路段。浏览全校实拍路线请点 × 回到全屏地图。';
 const MANIFEST_NAME = 'baseline_manifest.json';
 const ALLOWED_EXT_RE = /\.(json|jpe?g|png|webp|mp4)$/i;
 const MAX_BLOB_CACHE = 200;

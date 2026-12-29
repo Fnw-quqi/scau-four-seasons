@@ -1,9 +1,9 @@
 /* SPDX-License-Identifier: MIT */
 import {
-  CampusMap, positionAt, RATING_LABEL, RATING_COLORS, ROAD_TIER_LABEL,
+  CampusMap, clock, positionAt, RATING_LABEL, RATING_COLORS, ROAD_TIER_LABEL,
   inferRoadTier, segRating, routeTimeOfDay, routeMatchesTime, getCoverageForTime,
 } from './map.js';
-import { Inspector, clock } from './sidebar.js';
+import { Inspector } from './sidebar.js';
 import { LocalMount } from './local_mount.js';
 import { CompareWorkbench } from './compare.js';
 
@@ -22,6 +22,7 @@ function createApp(data, bundle) {
   const state = {
     district: '',
     timeMode: 'day',
+    viewMode: 'passes',
     primaryOnly: false,
     priority: false,
     route: null,
@@ -63,6 +64,7 @@ function createApp(data, bundle) {
   const inspector = new Inspector(data, bundle, state, { select, route: openRoute, notify }, local);
   const input = $('search'), results = $('results'), scrub = $('scrub');
   const timeButtons = document.querySelectorAll('#time-mode [data-time]');
+  const viewButtons = document.querySelectorAll('#view-mode [data-view]');
   const rail = new Map();
   let animation = 0, lastFrame = 0, lastMediaSeek = 0;
 
@@ -148,6 +150,10 @@ function createApp(data, bundle) {
     for (const btn of timeButtons) {
       btn.setAttribute('aria-pressed', String(btn.dataset.time === state.timeMode));
     }
+    for (const btn of viewButtons) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.view === state.viewMode));
+    }
+    $('pass-legend').hidden = state.viewMode !== 'passes';
     $('primary-roads').setAttribute('aria-pressed', String(state.primaryOnly));
     $('priority').setAttribute('aria-pressed', String(state.priority));
 
@@ -178,7 +184,12 @@ function createApp(data, bundle) {
       }
     }
 
-    if (state.hitInfo) {
+    if ((state.hitInfo?.pass || state.hitInfo?.overflow) &&
+        (state.viewMode !== 'passes' || state.hitInfo.timeMode !== state.timeMode ||
+         (state.primaryOnly && inferRoadTier(state.feature) !== 'primary'))) {
+      state.hitInfo = null;
+      map.select(state.feature);
+    } else if (state.hitInfo) {
       state.hitInfo = { ...state.hitInfo, timeMode: state.timeMode };
     }
 
@@ -187,7 +198,8 @@ function createApp(data, bundle) {
       state.priority,
       new Set(current.gapBuildings.map(b => b.id)),
       state.timeMode,
-      state.primaryOnly
+      state.primaryOnly,
+      state.viewMode
     );
     if (fitDistrict) map.fitBBox(districts.get(state.district)?.bbox);
 
@@ -225,7 +237,7 @@ function createApp(data, bundle) {
     const feature = building && !unmapped ? polygons.get(item.poly_id) : item;
     state.feature = feature;
     state.hitInfo = feature?.segment_key ? hitInfo : null;
-    map.select(feature, focus, feature?.segment_key ? worldPoint : null);
+    map.select(feature, focus, feature?.segment_key ? worldPoint : null, state.hitInfo);
     inspector.show(unmapped && search ? 'unmapped' : 'detail', Boolean(feature));
     if (!feature) inspector.expand(false);
   }
@@ -294,6 +306,13 @@ function createApp(data, bundle) {
 
   for (const btn of timeButtons) {
     btn.onclick = () => setTimeMode(btn.dataset.time, true);
+  }
+  for (const btn of viewButtons) {
+    btn.onclick = () => {
+      if (state.viewMode === btn.dataset.view) return;
+      state.viewMode = btn.dataset.view;
+      applyState({ preserveScroll: true });
+    };
   }
 
   $('primary-roads').onclick = () => {

@@ -225,6 +225,10 @@ def _project_to_polyline(point, xy: list, cum: list[float],
     return max(0.0, min(1.0, best_arc / total_len))
 
 
+def _span_label(start: str, end: str) -> str:
+    return start if start == end else f"{start} → {end}"
+
+
 def _merge_tod_spans(raw_intervals: list[dict]) -> list[dict]:
     if not raw_intervals:
         return []
@@ -283,10 +287,6 @@ def _merge_tod_spans(raw_intervals: list[dict]) -> list[dict]:
         u1 = round(item["u1"], 4)
         if u1 <= u0:
             continue
-        if item["start_label"] == item["end_label"]:
-            label = item["start_label"]
-        else:
-            label = f"{item['start_label']} → {item['end_label']}"
         result.append({
             "u0": u0,
             "u1": u1,
@@ -295,13 +295,43 @@ def _merge_tod_spans(raw_intervals: list[dict]) -> list[dict]:
             "seg_idx": item["seg_idx"],
             "t_start": item["t_start"],
             "t_end": item["t_end"],
-            "label": label,
+            "label": _span_label(item["start_label"], item["end_label"]),
         })
     return result
 
 
-def _build_road_spans(routes: list[dict], catalog: dict) -> dict[str, dict]:
+def _road_pass(route: dict, segment: dict, intervals: list[dict]) -> dict:
+    # 保留锚点的时间顺序，逆向趟次的每个区间仍按底图里程从小到大记。
+    spans = [{
+        "u0": round(item["u0"], 4),
+        "u1": round(item["u1"], 4),
+        "rating": item["rating"],
+        "t_start": item["t_start"],
+        "t_end": item["t_end"],
+        "label": _span_label(item["start_label"], item["end_label"]),
+    } for item in intervals]
+    return {
+        "pass_id": f"{route['video_id']}#{segment['seg_idx']}",
+        "video_id": route["video_id"],
+        "route_title": route["title"],
+        "seg_idx": segment["seg_idx"],
+        "segment_key": segment["road"]["segment_key"],
+        "direction": segment["road"]["direction"],
+        "time_of_day": segment["time_of_day"],
+        "rating": segment["rating"],
+        "u0": min(span["u0"] for span in spans),
+        "u1": max(span["u1"] for span in spans),
+        "t_start": segment["t_start"],
+        "t_end": segment["t_end"],
+        "label": _span_label(intervals[0]["start_label"], intervals[-1]["end_label"]),
+        "spans": spans,
+    }
+
+
+def _build_road_indexes(routes: list[dict], catalog: dict) -> tuple[dict, dict]:
+    """共用一次锚点投影。总览按位置择优，多线索引逐趟保留全部绑路片段。"""
     buckets: dict[str, dict[str, list[dict]]] = {}
+    passes: dict[str, dict[str, list[dict]]] = {}
     arc_cache: dict[str, tuple[list[float], float]] = {}
     for route in routes:
         video_id = route["video_id"]
@@ -374,13 +404,21 @@ def _build_road_spans(routes: list[dict], catalog: dict) -> dict[str, dict]:
                             item["u1"] = 1.0
             target = buckets.setdefault(segment_key, {"day": [], "night": []})
             target[tod].extend(seg_intervals)
+            by_time = passes.setdefault(segment_key, {"day": [], "night": []})
+            by_time[tod].append(_road_pass(route, segment, seg_intervals))
     road_spans = {}
+    road_passes = {}
     for segment_key in sorted(buckets):
         day_spans = _merge_tod_spans(buckets[segment_key]["day"])
         night_spans = _merge_tod_spans(buckets[segment_key]["night"])
         if day_spans or night_spans:
             road_spans[segment_key] = {"day": day_spans, "night": night_spans}
-    return road_spans
+        for group in passes[segment_key].values():
+            group.sort(key=lambda item: (
+                common.RATING_RANK[item["rating"]], item["video_id"], item["seg_idx"],
+            ))
+        road_passes[segment_key] = passes[segment_key]
+    return road_spans, road_passes
 
 
 def _coverage(routes: list[dict], catalog: dict):
@@ -544,7 +582,7 @@ def _build_time_stats(tod: str, road_coverage: dict, building_coverage: dict,
 def build_routes_bundle(routes: list[dict], catalog: dict) -> dict:
     normalized_routes = _normalize_routes(routes)
     road_coverage, building_coverage = _coverage(normalized_routes, catalog)
-    road_spans = _build_road_spans(normalized_routes, catalog)
+    road_spans, road_passes = _build_road_indexes(normalized_routes, catalog)
     roads_total = len(catalog["roads_by_id"])
     roads_total_m = round(
         sum(road["length_m"] for road in catalog["roads_by_id"].values()), 1)
@@ -597,6 +635,7 @@ def build_routes_bundle(routes: list[dict], catalog: dict) -> dict:
         "routes": normalized_routes,
         "road_coverage": road_coverage,
         "road_spans": road_spans,
+        "road_passes": road_passes,
         "building_coverage": building_coverage,
     }
 

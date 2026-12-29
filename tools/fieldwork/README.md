@@ -14,8 +14,9 @@
 | `common.py` | 十区、光照时段（`time_of_day`: `day`/`night`/`mixed`）、五档评级（`excellent`/`good`/`fair`/`poor` 与未拍 `uncovered`）及观察类别常量（含 `greenery` 行道树绿化与 `roadside_facility` 路侧设施）、UTF-8 BOM 安全 CSV 读取、[base.json](../../src/campus/terrain74/inputs/geo/base.json) 与进度表映射（606 逻辑路 / 628 折线段、主要道路 `road_tier` 分级、372 栋登记楼 / 235 轮廓 / 6 处共享轮廓 / 128 栋未定位楼栋）、校内平面坐标校验与周边候选查询 |
 | `extract_l1.py` | 0-token L1 预处理：调用 `ffprobe`/`ffmpeg` 读基础元信息（丢弃设备型号与原始 GPS），按 `0.2 fps`（短片 `0.5 fps`）生成带时间戳的 3×3 九宫格联系表、缩略图、本机 `manifest.local.json`、周边候选清单与含 `time_of_day`/`rating`/`scenery_note` 示例的 `.draft.json` 草稿 |
 | `extract_l2.py` | L2 开工按需精抽：按 `video_id` 与起止秒从本机原片截取原分辨率高清帧到 `<local-dir>/l2_frames/<site-id>/`，用于具体楼栋或路段精修前建档 |
+| `sync_catalog.py` | 本机素材库 Markdown 索引同步：结合公开 L1 路书与本机 `<local-dir>/source_map.local.json`、`manifest.local.json`、`l2_*`，在素材库根目录生成总台账并在各原视频同目录生成同名 `.md` 侧记卡（只写 `.md`，绝不改动原片，也不进 Git） |
 | `validate.py` | 确定性门禁校验器：检查 [route.v1.schema.json](../../docs/progress/fieldwork/schema/route.v1.schema.json) 结构（向后兼容旧版路书，支持 `time_of_day`、五档 `rating`、锚点 `scenery_note`）、底图道路与楼栋主键、三态事实、夜景/晃动防脑补规则与夜景 `excellent` 提示、校内坐标边界、隐私脱敏正则，以及跨文件对向配对与单文件往返（`-rt-`）双向绑路对称性告警 |
-| `build.py` | 编译期裁瘦底图（保留 `width_m` 与 `road_tier` 主要道路分级）并合并 [roads.csv](../../docs/progress/districts/roads.csv)、[exteriors.csv](../../docs/progress/districts/exteriors.csv)、[buildings.csv](../../docs/progress/districts/buildings.csv) 与已校验 L1 路书，生成日/夜分桶统计与 `road_spans` 道路逐处子段评级，输出静态站点到 `.wushan-parts/fieldwork/`（不进 Git），支持 `--serve` 与 `--local-dir` 仅本机只读预览 |
+| `build.py` | 编译期裁瘦底图（保留 `width_m` 与 `road_tier` 主要道路分级）并合并 [roads.csv](../../docs/progress/districts/roads.csv)、[exteriors.csv](../../docs/progress/districts/exteriors.csv)、[buildings.csv](../../docs/progress/districts/buildings.csv) 与已校验 L1 路书，生成日/夜分桶统计、`road_spans` 逐处最优评级与 `road_passes` 逐趟索引，输出静态站点到 `.wushan-parts/fieldwork/`（不进 Git），支持 `--serve` 与 `--local-dir` 仅本机只读预览 |
 | `test_fieldwork.py` | 标准库 `unittest` 回归测试：覆盖真实底图与 `road_tier` 分级、`road_spans` 投影切分、`/ __local__/` 白名单与 HTTP 206 Range 流，以及多类隐私泄露、时段矛盾、夜景强填细部、非法引用反例的自动拦截 |
 | `web/` | 零构建纯静态 Canvas 2D 覆盖地图前端（`index.html`、`app.css`、`map.js`、`sidebar.js`、`local_mount.js`、`compare.js`、`app.js`），含独立严格 CSP，适配桌面与触屏 |
 
@@ -67,6 +68,10 @@ python3 -I tools/fieldwork/build.py --out .wushan-parts/fieldwork --serve 4387 -
 
 服务仅监听本机 `127.0.0.1`，在浏览器打开 `http://127.0.0.1:4387/` 即可按白天/夜景、主要道路分级（`road_tier`）与五档评级（很好/好/中/差/未拍）浏览全校 606 路逐处子段覆盖（`road_spans`）、372 栋建模盲区与视频时间轴。
 
+默认「多线轨迹」每趟一线，顺向和逆向各靠行进方向右侧，箭头指向拍摄者的行进方向，原地环拍用居中虚线。颜色随锚点画质变化。每侧最多展开 4 趟，`+N` 表示该侧另有 N 趟。悬停某条线可追踪整条视频路线，点击线或角标可查看该折线全部趟次并跳播。顶栏「单线总览」切回各处最优画质。
+
+`routes.bundle.json` 的 `road_passes[segment_key]` 按 `day`、`night` 分组，每个绑路片段生成唯一的 `video_id#seg_idx`。每趟保留起止秒、方向、整趟评级及按锚点切分的 `spans`，其中 `u0` 到 `u1` 为沿底图折线的里程占比。各组按画质从好到差、视频 ID 和片段序号排序，选「全部」时合并两组并按相同规则重排。`road_spans` 和 `road_coverage` 仍分别用于单线总览和道路统计。
+
 > **逐秒对照隐私红线**：`--baseline-dir` 仅提供只读内存接口 `/_local/baseline/status.json`（未挂载时返回 `200 {"enabled":false,"packs":[]}`，不产生 404）与 `/_local/baseline/<id>/<relpath>`（严格校验 `baseline_manifest.json` 白名单、扩展名白名单 `.json/.jpg/.jpeg/.png/.webp/.mp4`、`Path.resolve().is_relative_to()` 与 MP4 `Range 206`），**绝不向 `--out` 拷贝任何图片/视频或写入任何本机路径**。非本机公开部署不会探测 `/_local/baseline/`，仍可在浏览器内通过「挂载目录」零服务器只读加载本地对照包。
 
 ### 4. L2 开工按需精抽高清原画帧
@@ -81,7 +86,26 @@ python3 -I tools/fieldwork/extract_l2.py \
 
 默认输出到 `<local-dir>/l2_frames/<site-id>/`，可用 `--out` 覆盖输出目录，`--fps` 默认 `1.0`。
 
-### 5. 运行单元测试与仓库共建检查
+### 5. 同步本机素材库总台账与逐片 `.md` 侧记卡
+
+可在任意本机原片素材库目录运行 `sync_catalog.py`，结合公开 L1 路书与 `<local-dir>`（含私密原片映射 `source_map.local.json`、`manifest.local.json` 及 `l2_frames/`、`l2_dossiers/`），在素材库根目录生成 `视频索引与状态总览.md`，并在每条视频同目录生成同名 `.md` 侧记卡（若同目录存在同名不同后缀视频，自动退化为 `<名>.<后缀>.md` 防覆盖）：
+
+```sh
+python3 -I tools/fieldwork/sync_catalog.py \
+  --media-root "<media-root>" \
+  --local-dir "<local-dir>"
+```
+
+常用可选参数：
+
+- `--routes <dir>`：公开 L1 路书目录（默认 `docs/progress/fieldwork/routes`）；
+- `--source-map <file>`：显式指定原片相对路径与 `video_id` 的映射 JSON（覆盖 `<local-dir>/source_map.local.json`，格式为 `{"schema_version": 1, "mappings": {"subdir/clip_a.mp4": "vid-202612-demo-01"}}`）；
+- `--catalog-name <name>`：根目录总台账文件名（默认 `视频索引与状态总览.md`）；
+- `--dry-run`：仅输出将新建/更新/无变化的 `.md` 文件列表与统计，不实际写盘。
+
+> **安全与隐私边界**：`sync_catalog.py` 仅写入素材库目录内的 `.md` 文本，绝不修改、移动或重命名任何视频或照片原文件；`source_map.local.json` 与生成的总台账/侧记卡均只留存本机，**绝不提交到 Git**。
+
+### 6. 运行单元测试与仓库共建检查
 
 ```sh
 python3 -I tools/fieldwork/test_fieldwork.py -v

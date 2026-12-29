@@ -3,6 +3,8 @@
 
 export const RATING_ORDER = ['excellent', 'good', 'fair', 'poor', 'uncovered'];
 export const RATING_RANK = { excellent: 0, good: 1, fair: 2, poor: 3, uncovered: 4 };
+export const DIRECTION_LABEL = { forward: '顺向', reverse: '逆向', stationary: '原地环拍' };
+export const MAX_LANES = 4;
 export const RATING_LABEL = {
   excellent: '很好',
   good: '好',
@@ -92,6 +94,23 @@ export function routeMatchesTime(route, timeMode) {
   if (segs.length) return segs.some(s => segTimeOfDay(s) === timeMode);
   const tod = routeTimeOfDay(route);
   return tod === timeMode || tod === 'mixed';
+}
+
+export function clock(seconds, exact = false) {
+  const ms = Math.round(Math.max(0, Number(seconds) || 0) * 1000);
+  const pad = x => String(x).padStart(2, '0');
+  const suffix = exact && ms % 1000 ? String((ms % 1000) / 1000).slice(1) : '';
+  return `${pad(Math.floor(ms / 60000))}:${pad(Math.floor(ms / 1000) % 60)}${suffix}`;
+}
+
+export function passesForTime(entry, mode) {
+  if (!entry) return [];
+  if (mode !== 'all') return entry[mode] || [];
+  // Match the compiler's ASCII video_id order, independent of browser locale.
+  return [...(entry.day || []), ...(entry.night || [])].sort((a, b) =>
+    RATING_RANK[a.rating] - RATING_RANK[b.rating] ||
+    (a.video_id < b.video_id ? -1 : a.video_id > b.video_id ? 1 : a.seg_idx - b.seg_idx)
+  );
 }
 
 function normalizeRef(ref) {
@@ -255,6 +274,21 @@ function polylineArcs(xy) {
   return { cum, totalLen: cum[cum.length - 1] || 0 };
 }
 
+function locate(xy, cum, s) {
+  let lo = 0, hi = cum.length - 2;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (cum[mid] <= s) lo = mid;
+    else hi = mid - 1;
+  }
+  const segLen = cum[lo + 1] - cum[lo];
+  const t = segLen > 1e-9 ? clamp((s - cum[lo]) / segLen, 0, 1) : 0;
+  return {
+    idx: lo,
+    pt: [mix(xy[lo][0], xy[lo + 1][0], t), mix(xy[lo][1], xy[lo + 1][1], t)],
+  };
+}
+
 export function slicePolyline(xy, u0, u1, cumArg, totalArg) {
   if (!xy || xy.length < 2) return [];
   const { cum, totalLen } = cumArg ? { cum: cumArg, totalLen: totalArg } : polylineArcs(xy);
@@ -262,23 +296,8 @@ export function slicePolyline(xy, u0, u1, cumArg, totalArg) {
   if (b <= a || totalLen <= 1e-9) return [];
   if (a <= 1e-5 && b >= 1 - 1e-5) return xy;
 
-  const locate = s => {
-    let lo = 0, hi = cum.length - 2;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (cum[mid] <= s) lo = mid;
-      else hi = mid - 1;
-    }
-    const segLen = cum[lo + 1] - cum[lo];
-    const t = segLen > 1e-9 ? clamp((s - cum[lo]) / segLen, 0, 1) : 0;
-    return {
-      idx: lo,
-      pt: [mix(xy[lo][0], xy[lo + 1][0], t), mix(xy[lo][1], xy[lo + 1][1], t)],
-    };
-  };
-
   const s0 = a * totalLen, s1 = b * totalLen;
-  const start = locate(s0), end = locate(s1);
+  const start = locate(xy, cum, s0), end = locate(xy, cum, s1);
   const pts = [start.pt];
   for (let k = start.idx + 1; k <= end.idx; k++) {
     if (cum[k] > s0 + 1e-7 && cum[k] < s1 - 1e-7) pts.push(xy[k]);
@@ -395,9 +414,12 @@ export function positionAt(segment, t) {
 }
 
 // Carry the remaining arrow spacing around corners, including very short edges.
-function arrows(ctx, points, z) {
-  let next = 14 / z;
-  ctx.beginPath();
+function arrowPath(points, z, width = 6) {
+  const path = new Path2D();
+  const lengthPx = polylineArcs(points).totalLen * z;
+  if (lengthPx < 8) return path;
+  const size = clamp(width / 6, 0.45, 1) / z;
+  let next = Math.min(14, lengthPx * 0.65) / z;
   for (let i = 1; i < points.length; i++) {
     const [x, y] = points[i - 1], dx = points[i][0] - x, dy = points[i][1] - y;
     const length = Math.hypot(dx, dy);
@@ -405,13 +427,118 @@ function arrows(ctx, points, z) {
     const u = dx / length, v = dy / length;
     for (; next < length; next += 50 / z) {
       const a = x + next * u, b = y + next * v;
-      ctx.moveTo(a - (4 * u + 3 * v) / z, b + (3 * u - 4 * v) / z);
-      ctx.lineTo(a, b);
-      ctx.lineTo(a - (4 * u - 3 * v) / z, b - (3 * u + 4 * v) / z);
+      path.moveTo(a - (4 * u + 3 * v) * size, b + (3 * u - 4 * v) * size);
+      path.lineTo(a, b);
+      path.lineTo(a - (4 * u - 3 * v) * size, b - (3 * u + 4 * v) * size);
     }
     next -= length;
   }
-  ctx.stroke();
+  return path;
+}
+
+function drawArrows(ctx, path, z, width) {
+  if (!path) return;
+  const line = clamp(width * 0.32, 1, 1.8);
+  ctx.strokeStyle = 'rgba(11, 30, 40, .62)';
+  ctx.lineWidth = (line + 1.2) / z;
+  ctx.stroke(path);
+  ctx.strokeStyle = '#fff';
+  ctx.lineWidth = line / z;
+  ctx.stroke(path);
+}
+
+function trackArrows(track, zoom, width) {
+  if (track.arrowZoom !== zoom) {
+    track.arrowZoom = zoom;
+    track.arrows = arrowPath(track.points, zoom, width);
+  }
+  return track.arrows;
+}
+
+// Unit offset in campus metres. The right normal is (ty, -tx) before the Y flip.
+function rightMiters(xy) {
+  const result = [];
+  let incoming;
+  for (let i = 0; i < xy.length; i++) {
+    const [x, y] = xy[i];
+    let j = i + 1;
+    while (j < xy.length && xy[j][0] === x && xy[j][1] === y) j++;
+    const dx = j < xy.length ? xy[j][0] - x : 0;
+    const dy = j < xy.length ? xy[j][1] - y : 0;
+    const len = Math.hypot(dx, dy);
+    const outgoing = len ? [dy / len, -dx / len] : incoming || [0, 0];
+    incoming ||= outgoing;
+    const nx = incoming[0] + outgoing[0], ny = incoming[1] + outgoing[1];
+    const norm = Math.hypot(nx, ny);
+    const scale = norm > 1e-6 ? Math.min(2.2, 2 / norm) / norm : 0;
+    const miter = scale ? [nx * scale, ny * scale] : outgoing;
+    // Keep the original vertex indices, even where quantisation repeats a point.
+    while (result.length < j) result.push(miter);
+    incoming = outgoing;
+    i = j - 1;
+  }
+  return result;
+}
+
+function laneGeometry(road, meta, record, z) {
+  // One bucket per road and time filter. Panning only changes the canvas transform.
+  if (record.geometry?.z === z) return record.geometry;
+  const { cum, totalLen } = meta;
+  const { passes } = record;
+  const lanes = [], badges = [];
+  const gap = clamp(1.1 + 5 * z, 1.8, 7.5);
+  const width = Math.max(1.4, gap * 0.7);
+  const first = passes.some(p => p.direction === 'stationary') ? 1 : 0.63;
+  meta.miters ||= rightMiters(road.xy);
+  for (const [direction, sign] of [['forward', 1], ['reverse', -1], ['stationary', 0]]) {
+    const side = passes.filter(p => p.direction === direction);
+    for (const [index, pass] of side.slice(0, MAX_LANES).entries()) {
+      const offset = sign * (index + first) * gap / z;
+      const axis = offset ? road.xy.map(([x, y], i) =>
+        [x + meta.miters[i][0] * offset, y + meta.miters[i][1] * offset]
+      ) : road.xy;
+      // Slice the shifted vertices using the original road's arc coordinates.
+      const slice = s => slicePolyline(axis, s.u0, s.u1, cum, totalLen);
+      const points = slice(pass);
+      if (points.length < 2) continue;
+      const parts = pass.spans.map(span => {
+        const xy = slice(span);
+        return { span, xy, path: pathOf({ xy }, false) };
+      }).sort((a, b) => RATING_RANK[b.span.rating] - RATING_RANK[a.span.rating]);
+      const moving = sign < 0 ? [...points].reverse() : points;
+      lanes.push({
+        road, pass, axis, parts, width, box: bounds(points), path: pathOf({ xy: points }, false),
+        arrows: sign ? arrowPath(moving, z, width) : null,
+      });
+      if (index === MAX_LANES - 1 && side.length > MAX_LANES) {
+        const arc = (pass.u0 + pass.u1) * 0.5 * totalLen;
+        const [x, y] = locate(axis, cum, arc).pt;
+        const [cx, cy] = locate(road.xy, cum, arc).pt;
+        const d = Math.hypot(x - cx, y - cy);
+        const nx = d ? (x - cx) / d : 0, ny = d ? (y - cy) / d : 1;
+        badges.push({
+          road, direction, count: side.length - MAX_LANES,
+          point: [x + nx * 16 / z, y + ny * 16 / z],
+        });
+      }
+    }
+  }
+  record.geometry = { z, lanes, badges };
+  return record.geometry;
+}
+
+function drawLane(ctx, lane, z, theme, colors) {
+  if (!lane.arrows) ctx.setLineDash([5 / z, (lane.width + 3) / z]);
+  ctx.strokeStyle = theme.casing;
+  ctx.lineWidth = (lane.width + 1.2) / z;
+  ctx.stroke(lane.path);
+  ctx.lineWidth = lane.width / z;
+  for (const part of lane.parts) {
+    ctx.strokeStyle = colors[part.span.rating];
+    ctx.stroke(part.path);
+  }
+  if (!lane.arrows) ctx.setLineDash([]);
+  drawArrows(ctx, lane.arrows, z, lane.width);
 }
 
 export class CampusMap {
@@ -425,10 +552,14 @@ export class CampusMap {
     this.bundle = bundle;
     this.index = data.buildings_index;
     this.timeMode = 'day';
+    this.viewMode = 'passes';
     this.primaryOnly = false;
     this.district = '';
     this.priority = false;
     this.paths = new Map();
+    this.visibleLanes = new Map();
+    this.passBadges = [];
+    this.videoPaths = new Map();
 
     const layerOrder = ['extension', 'boundary', 'water', 'sport', 'plazas'];
     this.layers = layerOrder.map(key => ({
@@ -528,7 +659,8 @@ export class CampusMap {
     // Worst-to-best stroke order so higher-rated spans cleanly cap shared boundaries.
     drawSpans.sort((a, b) => RATING_RANK[b.rating] - RATING_RANK[a.rating]);
 
-    const record = { spans, drawSpans, bestRating };
+    const passes = passesForTime(this.bundle.road_passes?.[road.segment_key], mode);
+    const record = { spans, drawSpans, bestRating, passes };
     meta.modes.set(mode, record);
     return record;
   }
@@ -583,8 +715,10 @@ export class CampusMap {
     this.invalidate();
   }
 
-  select(item, focus = false, hitPoint = null) {
+  select(item, focus = false, hitPoint = null, hitInfo = null) {
     this.selected = this.paths.get(item);
+    this.selectedPass = hitInfo?.pass;
+    this.selectedU = hitInfo?.u;
     this.hitMarker = hitPoint;
     if (focus && this.selected) {
       if (item.center) this.focusPoint(item.center);
@@ -594,11 +728,13 @@ export class CampusMap {
     this.invalidate(false);
   }
 
-  filter(district, priority, gaps, timeMode = this.timeMode, primaryOnly = this.primaryOnly) {
+  filter(district, priority, gaps, timeMode = this.timeMode, primaryOnly = this.primaryOnly,
+         viewMode = this.viewMode) {
     const modeChanged = this.timeMode !== timeMode || this.primaryOnly !== primaryOnly;
     this.district = district;
     this.priority = priority;
     this.timeMode = timeMode;
+    this.viewMode = viewMode;
     this.primaryOnly = primaryOnly;
     if (modeChanged) this.sortRoads();
 
@@ -626,6 +762,26 @@ export class CampusMap {
   active(item) {
     return !this.district || item.district_id === this.district ||
       item.building_ids?.some(id => this.index[id].district_id === this.district);
+  }
+
+  videoPathsFor(videoId) {
+    if (this.videoPaths.has(videoId)) return this.videoPaths.get(videoId);
+    const route = this.bundle.routes.find(r => r.video_id === videoId);
+    const paths = (route?.segments || []).map(segment => {
+      const key = segment.road?.segment_key;
+      const road = this.byKey.get(key);
+      const pass = this.bundle.road_passes?.[key]?.[segTimeOfDay(segment)]
+        ?.find(p => p.video_id === videoId && p.seg_idx === segment.seg_idx);
+      if (pass && road) {
+        const { cum, totalLen } = this.paths.get(road);
+        const xy = slicePolyline(road.xy, pass.u0, pass.u1, cum, totalLen);
+        return { passId: pass.pass_id, path: pathOf({ xy }, false) };
+      }
+      const track = this.offroadTracks.find(t => t.segment === segment);
+      return { path: track?.path || pathOf({ xy: segment.anchors.map(a => a.xy) }, false) };
+    });
+    this.videoPaths.set(videoId, paths);
+    return paths;
   }
 
   showRoute(route) {
@@ -664,7 +820,10 @@ export class CampusMap {
   }
 
   invalidate(base = true) {
-    if (base) this.dirty = this.tooltip.hidden = true;
+    if (base) {
+      this.dirty = this.tooltip.hidden = true;
+      this.hoverPass = null;
+    }
     if (!this.frame) this.frame = requestAnimationFrame(time => this.draw(time));
   }
 
@@ -706,6 +865,12 @@ export class CampusMap {
     const isNight = this.timeMode === 'night';
     const theme = isNight ? THEMES.night : THEMES.day;
     const rColors = RATING_COLORS[isNight ? 'night' : 'day'];
+    this.zoomBucket = 2 ** (Math.round(Math.log2(z) * 16) / 16);
+    this.visibleLanes.clear();
+    this.passBadges.length = 0;
+    const dx = (this.w / 2 + 96) / z, dy = (this.h / 2 + 96) / z;
+    const inView = ([l, b, r, t]) => r >= this.x - dx && l <= this.x + dx &&
+      t >= this.y - dy && b <= this.y + dy;
 
     ctx.resetTransform();
     ctx.fillStyle = theme.canvasBg;
@@ -726,10 +891,13 @@ export class CampusMap {
 
     for (const layer of this.layers) {
       const colors = theme.backdrop[layer.key];
-      for (const shape of layer.shapes) fill(shape.path, colors, 1);
+      for (const shape of layer.shapes) {
+        if (inView(shape.box)) fill(shape.path, colors, 1);
+      }
     }
 
     for (const block of this.blocks) {
+      if (!inView(this.paths.get(block).box)) continue;
       ctx.globalAlpha = this.active(block) || !block.registered ? 1 : 0.25;
       const pending = block.worst_status === '待对号';
       if (pending) ctx.setLineDash([4 / z, 3 / z]);
@@ -747,13 +915,14 @@ export class CampusMap {
       ctx.strokeStyle = theme.contextRoad;
       ctx.lineWidth = clamp(2.0 * z, 0.9, 3.0) / z;
       for (const road of this.contextRoads) {
-        ctx.stroke(road.path);
+        if (inView(road.box)) ctx.stroke(road.path);
       }
     }
 
     // 1. Faded minor roads when "只看主要道路" is enabled
+    const roads = this.lines.filter(road => inView(this.paths.get(road).box));
     if (this.primaryOnly) {
-      for (const road of this.lines) {
+      for (const road of roads) {
         const meta = this.paths.get(road);
         if (meta.tier === 'primary') continue;
         ctx.globalAlpha = this.active(road) ? (isNight ? 0.17 : 0.21) : 0.07;
@@ -764,8 +933,8 @@ export class CampusMap {
     }
 
     const visibleRoads = this.primaryOnly
-      ? this.lines.filter(r => this.paths.get(r).tier === 'primary')
-      : this.lines;
+      ? roads.filter(r => this.paths.get(r).tier === 'primary')
+      : roads;
 
     // 2. Road casing + full-road uncovered gray baseline
     for (const casing of [true, false]) {
@@ -783,7 +952,14 @@ export class CampusMap {
     // 3. Per-span 5-tier rating sub-polylines (+ subtle luminous halo in night mode)
     for (const road of visibleRoads) {
       const meta = this.paths.get(road);
-      const { drawSpans } = this.getRoadModeData(road, this.timeMode);
+      const record = this.getRoadModeData(road);
+      if (this.viewMode === 'passes' && record.passes.length) {
+        const { lanes, badges } = laneGeometry(road, meta, record, this.zoomBucket);
+        for (const lane of lanes) this.visibleLanes.set(lane.pass.pass_id, lane);
+        this.passBadges.push(...badges);
+        continue;
+      }
+      const { drawSpans } = record;
       if (!drawSpans.length) continue;
       const extension = road.scope === 'context_extension' || !road.primary_in_csv;
       const spanW = (this.roadWidth(meta.tier) + 1.8) * (extension ? 0.74 : 1);
@@ -813,7 +989,7 @@ export class CampusMap {
 
     // 4. Non-registered recorded tracks (road: null, length >= 15 m)
     const visibleTracks = this.offroadTracks.filter(
-      track => this.timeMode === 'all' || track.time_of_day === this.timeMode
+      track => inView(track.box) && (this.timeMode === 'all' || track.time_of_day === this.timeMode)
     );
     if (visibleTracks.length) {
       const trackW = clamp(3.6 * z, 1.8, 6.2);
@@ -837,12 +1013,20 @@ export class CampusMap {
         ctx.lineWidth = trackW / z;
         ctx.stroke(track.path);
         ctx.setLineDash([]);
+        if (this.viewMode === 'passes') {
+          drawArrows(ctx, trackArrows(track, this.zoomBucket, trackW), z, trackW);
+        }
       }
     }
 
+    for (const lane of this.visibleLanes.values()) {
+      ctx.globalAlpha = this.active(lane.road) ? 1 : 0.24;
+      drawLane(ctx, lane, z, theme, rColors);
+    }
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.globalAlpha = 1;
-    this.drawLabels(ctx, theme);
+    this.drawLabels(ctx, theme, visibleRoads, visibleTracks);
+    this.drawPassBadges(ctx, theme);
     if (this.priority) {
       ctx.fillStyle = theme.priorityVeil;
       ctx.fillRect(0, 0, this.w, this.h);
@@ -853,7 +1037,30 @@ export class CampusMap {
     this.scale.textContent = `${metres} m`;
   }
 
-  drawLabels(ctx, theme) {
+  drawPassBadges(ctx, theme) {
+    ctx.font = 'bold 11px system-ui';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    for (const badge of this.passBadges) {
+      const [x, y] = this.screen(badge.point);
+      const text = `+${badge.count}`;
+      const w = Math.max(24, Math.ceil(ctx.measureText(text).width) + 10);
+      Object.assign(badge, { x, y, w });
+      ctx.globalAlpha = !badge.road || this.active(badge.road) ? 1 : 0.24;
+      ctx.beginPath();
+      ctx.roundRect(x - w / 2, y - 9, w, 18, 9);
+      ctx.fillStyle = theme.labelBuilding;
+      ctx.fill();
+      ctx.strokeStyle = theme.casing;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.fillStyle = theme.casing;
+      ctx.fillText(text, x, y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  drawLabels(ctx, theme, roads, tracks) {
     const slots = [], seen = new Set();
     ctx.font = this.z < 0.55 ? 'bold 13px system-ui' : '12px system-ui';
     ctx.textBaseline = 'middle';
@@ -862,8 +1069,10 @@ export class CampusMap {
     ctx.strokeStyle = theme.labelHalo;
     const text = (name, center, color) => {
       if (!name || seen.has(name)) return;
-      const [x, y] = this.screen(center), w = ctx.measureText(name).width / 2 + 6;
-      if (x < w || x > this.w - w || y < 15 || y > this.h - 15) return;
+      const [x, y] = this.screen(center);
+      if (x < 0 || x > this.w || y < 15 || y > this.h - 15) return;
+      const w = ctx.measureText(name).width / 2 + 6;
+      if (x < w || x > this.w - w) return;
       if (slots.some(s => Math.abs(x - s.x) < w + s.w && Math.abs(y - s.y) < 22)) return;
       slots.push({ x, y, w });
       seen.add(name);
@@ -876,17 +1085,14 @@ export class CampusMap {
         if (district.bbox) text(district.name, midpoint(district.bbox), theme.labelDistrict);
       }
     } else {
-      for (let i = this.lines.length - 1; i >= 0; i--) {
-        const road = this.lines[i];
-        const meta = this.paths.get(road);
-        if (this.primaryOnly && meta.tier !== 'primary') continue;
+      for (let i = roads.length - 1; i >= 0; i--) {
+        const road = roads[i];
         if (this.active(road) && road.name !== '未命名') {
           text(road.name, road.xy[Math.floor(road.xy.length / 2)], theme.labelRoad);
         }
       }
-      for (const track of this.offroadTracks) {
+      for (const track of tracks) {
         if (track.totalLen < 120) continue;
-        if (this.timeMode !== 'all' && track.time_of_day !== this.timeMode) continue;
         if (this.district && !track.districts.includes(this.district)) continue;
         const midPt = track.points[Math.floor(track.points.length / 2)];
         text(track.shortLabel, midPt, theme.labelRoad);
@@ -915,7 +1121,7 @@ export class CampusMap {
       stroke(this.highlight, isNight ? 'rgba(248,113,113,.36)' : 'rgba(255,90,77,.3)', 4 + 4 * pulse);
       stroke(this.highlight, isNight ? '#f87171' : '#eb4238', 1.8 + pulse);
     }
-    if (this.selected) {
+    if (this.selected && !this.selectedPass) {
       stroke(this.selected.path, theme.selectHalo, 7.5);
       stroke(this.selected.path, theme.selectStroke, time < this.flash ? 2.2 + 3 * pulse : 3.2);
       if (this.hitMarker) {
@@ -927,7 +1133,8 @@ export class CampusMap {
         }
       }
     }
-    for (const { path, points, moving } of this.track) {
+    for (const track of this.track) {
+      const { path, moving } = track;
       stroke(path, isNight ? '#07111f' : '#fff', 10);
       stroke(path, isNight ? '#2563eb' : '#394dc1', 7);
       if (!moving) continue;
@@ -937,7 +1144,37 @@ export class CampusMap {
       ctx.setLineDash([]);
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 1.8 / z;
-      arrows(ctx, points, z);
+      ctx.stroke(trackArrows(track, this.zoomBucket, 6));
+    }
+    const focus = this.hoverPass || this.selectedPass;
+    if (focus) {
+      const colors = RATING_COLORS[isNight ? 'night' : 'day'];
+      // Follow the exact lanes on screen. For folded or filtered legs use the
+      // recorded portion of the road so the whole video remains traceable.
+      for (const part of this.videoPathsFor(focus.video_id)) {
+        const lane = this.visibleLanes.get(part.passId);
+        const path = lane?.path || part.path;
+        const active = part.passId === focus.pass_id;
+        const width = lane?.width || 3;
+        ctx.globalAlpha = active ? 0.55 : 0.28;
+        stroke(path, theme.selectStroke, width + (active ? 8 : 5));
+        ctx.globalAlpha = active ? 1 : 0.8;
+        stroke(path, theme.selectStroke, width + (active ? 5 : 2.5));
+        if (lane) drawLane(ctx, lane, z, theme, colors);
+        ctx.globalAlpha = 1;
+      }
+    }
+    const selectedLane = this.visibleLanes.get(this.selectedPass?.pass_id);
+    if (selectedLane) {
+      const { cum, totalLen } = this.selected;
+      const { pt } = locate(selectedLane.axis, cum, this.selectedU * totalLen);
+      ctx.beginPath();
+      ctx.arc(...pt, 4.5 / z, 0, Math.PI * 2);
+      ctx.fillStyle = theme.selectStroke;
+      ctx.fill();
+      ctx.strokeStyle = theme.selectHalo;
+      ctx.lineWidth = 2 / z;
+      ctx.stroke();
     }
     if (this.cursor) {
       for (const [size, color] of [[13 + 7 * pulse, '#4569ff55'], [9, '#fff'], [6, '#214ce3']]) {
@@ -989,8 +1226,46 @@ export class CampusMap {
     }
   }
 
+  pickPass([x, y], point, touch) {
+    for (let i = this.passBadges.length - 1; i >= 0; i--) {
+      const { road, x: bx, y: by, w, direction, count } = this.passBadges[i];
+      if (Math.abs(x - bx) > w / 2 || Math.abs(y - by) > 9) continue;
+      const { passes } = this.getRoadModeData(road);
+      return {
+        item: road,
+        hitInfo: { overflow: count, direction, passes, timeMode: this.timeMode },
+        worldPoint: null,
+      };
+    }
+    let best = (touch ? 11 : 4) / this.z, hit = null;
+    for (const lane of this.visibleLanes.values()) {
+      if (!inside(point, lane.box, best)) continue;
+      for (const part of lane.parts) {
+        const d = distance(point, part.xy);
+        if (d <= best) {
+          best = d;
+          hit = { lane, span: part.span };
+        }
+      }
+    }
+    if (!hit) return null;
+    const { lane: { road, pass, axis }, span } = hit;
+    const { cum, totalLen } = this.paths.get(road);
+    const u = clamp(projectToPolyline(point, axis, cum, totalLen), span.u0, span.u1);
+    const { passes } = this.getRoadModeData(road);
+    return {
+      item: road,
+      hitInfo: { pass, passes, u, span, rating: span.rating, timeMode: this.timeMode },
+      worldPoint: locate(axis, cum, u * totalLen).pt,
+    };
+  }
+
   pickDetail(position, touch) {
     const point = this.world(position);
+    if (this.viewMode === 'passes') {
+      const lane = this.pickPass(position, point, touch);
+      if (lane) return lane;
+    }
     for (let i = this.blocks.length - 1; i >= 0; i--) {
       const block = this.blocks[i], { path, box } = this.paths.get(block);
       if (block.registered && inside(point, box) && this.base.isPointInPath(path, ...point, 'evenodd')) {
@@ -1052,13 +1327,32 @@ export class CampusMap {
     };
   }
 
+  setHoverPass(pass) {
+    if (this.hoverPass === pass) return;
+    this.hoverPass = pass;
+    this.invalidate(false);
+  }
+
   hover(point) {
     const { item: hit, hitInfo } = this.pickDetail(point, false);
+    this.setHoverPass(hitInfo?.pass);
     const tip = this.tooltip;
     tip.hidden = !hit;
     this.canvas.style.cursor = hit ? 'pointer' : 'grab';
     if (!hit) return;
-    if (hit.kind === 'route_track') {
+    if (hitInfo?.pass || hitInfo?.overflow) {
+      const { pass, passes, span, overflow, direction } = hitInfo;
+      const describe = p => `${DIRECTION_LABEL[p.direction]} · ${clock(p.t_start)}–${clock(p.t_end)} · 画质${RATING_LABEL[p.rating]}`;
+      const total = `本段共 ${passes.length} 趟`;
+      if (pass) {
+        const detail = pass.spans.length > 1 || span.rating !== pass.rating
+          ? `\n此处${RATING_LABEL[span.rating]} · ${clock(span.t_start)}–${clock(span.t_end)} · ${span.label}` : '';
+        tip.textContent = `${pass.route_title}\n${describe(pass)} · ${total}${detail}`;
+      } else {
+        const rows = passes.map(p => `${describe(p)} · ${p.route_title}`);
+        tip.textContent = [`${hit.name} · ${DIRECTION_LABEL[direction]} +${overflow} · ${total}，点开查看全部`, ...rows].join('\n');
+      }
+    } else if (hit.kind === 'route_track') {
       const rateText = RATING_LABEL[hitInfo?.rating || 'uncovered'];
       tip.textContent = `${hit.shortLabel || hit.route.title} · 非登记实拍轨迹 · 此处：${rateText}`;
     } else if (hit.segment_key) {
@@ -1072,7 +1366,8 @@ export class CampusMap {
       }).join(' / ');
     }
     tip.style.left = `${Math.max(4, Math.min(point[0] + 14, this.w - tip.offsetWidth - 6))}px`;
-    tip.style.top = `${Math.max(4, point[1] - tip.offsetHeight - 12)}px`;
+    const above = point[1] - tip.offsetHeight - 12;
+    tip.style.top = `${above >= 4 ? above : Math.min(point[1] + 14, this.h - tip.offsetHeight - 4)}px`;
   }
 
   bind(onPick) {
@@ -1091,6 +1386,7 @@ export class CampusMap {
     canvas.onpointerdown = e => {
       if (e.button !== 0 || fingers.size >= 2) return;
       this.tooltip.hidden = true;
+      this.setHoverPass(null);
       canvas.setPointerCapture(e.pointerId);
       fingers.set(e.pointerId, pos(e));
       tap = fingers.size === 1 ? pos(e) : null;
@@ -1119,7 +1415,10 @@ export class CampusMap {
       tap = null;
       canvas.style.cursor = 'grab';
     };
-    canvas.onpointerleave = () => { this.tooltip.hidden = true; };
+    canvas.onpointerleave = () => {
+      this.tooltip.hidden = true;
+      this.setHoverPass(null);
+    };
     canvas.onkeydown = e => {
       const moves = { ArrowUp: [0, 60], ArrowDown: [0, -60], ArrowLeft: [60, 0], ArrowRight: [-60, 0] };
       if (moves[e.key]) this.zoom(1, [0, 0], moves[e.key]);
