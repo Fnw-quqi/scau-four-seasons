@@ -19,7 +19,16 @@ import common
 
 VIDEO_EXTS = frozenset({".mp4", ".mov", ".mkv", ".avi", ".m4v"})
 PHOTO_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".heic"})
-SKIP_DIR_NAMES = frozenset({"__pycache__", "@eaDir", "$RECYCLE.BIN"})
+ROADS_ARCHIVE_DIR = "按道路整理（AI维护）"
+ROADS_OVERVIEW_NAME = "道路实拍索引总览.md"
+SKIP_DIR_NAMES = frozenset({"__pycache__", "@eaDir", "$RECYCLE.BIN", ROADS_ARCHIVE_DIR})
+_INVALID_WIN_CHARS_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_WIN_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL"}
+    | {f"COM{i}" for i in range(1, 10)}
+    | {f"LPT{i}" for i in range(1, 10)}
+)
+_DIRECTION_ORDER = {"forward": 0, "reverse": 1, "stationary": 2}
 
 CAPTURE_MODE_LABELS = {
     "walk": "步行手持",
@@ -818,11 +827,17 @@ def _render_catalog(
     ]
     total_photos = sum(photo_counts.values())
 
+    catalog_link_line = (
+        f"- 逐路索引目录：[{ROADS_ARCHIVE_DIR}/{ROADS_OVERVIEW_NAME}]"
+        f"({_md_link(f'{ROADS_ARCHIVE_DIR}/{ROADS_OVERVIEW_NAME}')})"
+    )
     lines = [
         "# 校园实拍视频索引与状态总览",
         "",
         f"> 本文档由 `tools/fieldwork/sync_catalog.py` 于 **{generated_date}** 自动同步生成。",
-        "> 同步工具只写本总台账与各视频旁的 `.md` 侧记卡，**绝不修改、移动或重命名任何原视频与照片文件**；本机生成的台账与侧记卡**不进 Git 仓库**。",
+        "> 同步工具只写本总台账、各视频旁的 `.md` 侧记卡与按道路整理的 `.md` 档案，**绝不修改、移动或重命名任何原视频与照片文件**；本机生成的台账与档案**不进 Git 仓库**。",
+        "",
+        catalog_link_line,
         "",
         "## 概览汇总",
         "",
@@ -933,6 +948,414 @@ def _render_catalog(
     return "\n".join(lines)
 
 
+def _sanitize_filename_part(text: str, fallback: str = "未命名", max_len: int = 40) -> str:
+    cleaned = _INVALID_WIN_CHARS_RE.sub("_", str(text or ""))
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" .")
+    cleaned = re.sub(r"_+", "_", cleaned).strip(" ._")
+    if len(cleaned) > max_len:
+        cleaned = cleaned[:max_len].rstrip(" ._")
+    if not cleaned or cleaned.upper() in _WIN_RESERVED_NAMES:
+        return fallback
+    return cleaned
+
+
+def _format_length(length_m: float | None) -> str:
+    if length_m is None or length_m < 0:
+        return "—"
+    return f"{length_m:.1f} m"
+
+
+def _build_road_archives(entries: list[dict], catalog: dict | None) -> list[dict]:
+    roads_by_id = catalog.get("roads_by_id", {}) if isinstance(catalog, dict) else {}
+    grouped: dict[int, dict] = {}
+    for entry in entries:
+        route = entry.get("route")
+        if not route:
+            continue
+        video_id = entry.get("video_id") or route.get("video_id") or ""
+        route_title = str(route.get("title") or "")
+        for idx, seg in enumerate(route.get("segments") or []):
+            if not isinstance(seg, dict):
+                continue
+            road = seg.get("road")
+            if not isinstance(road, dict):
+                continue
+            osm_id = road.get("osm_id")
+            if not isinstance(osm_id, int) or isinstance(osm_id, bool):
+                continue
+            rec = grouped.setdefault(osm_id, {
+                "osm_id": osm_id,
+                "names": [],
+                "seg_keys": set(),
+                "passes": [],
+                "directions": set(),
+                "tod_counts": Counter(),
+                "buildings": [],
+                "buildings_seen": set(),
+                "district_id": None,
+                "co_districts": [],
+                "length_m": None,
+            })
+            rname = str(road.get("road_name") or "").strip()
+            if rname and rname != "未命名" and rname not in rec["names"]:
+                rec["names"].append(rname)
+            seg_key = road.get("segment_key")
+            if isinstance(seg_key, str) and seg_key:
+                rec["seg_keys"].add(seg_key)
+            direction = str(road.get("direction") or "forward")
+            if direction not in _DIRECTION_ORDER:
+                direction = "forward"
+            rec["directions"].add(direction)
+            seg_tod = common.infer_segment_time_of_day(seg)
+            rec["tod_counts"][seg_tod] += 1
+            rating = common.infer_segment_rating(seg)
+            t_start = float(seg.get("t_start", 0.0))
+            t_end = float(seg.get("t_end", t_start))
+            seg_idx = seg.get("seg_idx", idx)
+            bld_labels: list[str] = []
+            for bld in seg.get("visible_buildings") or []:
+                if not isinstance(bld, dict):
+                    continue
+                bid = str(bld.get("building_id") or "").strip()
+                bname = str(bld.get("name") or bid).strip()
+                if not bname:
+                    continue
+                side = SIDE_LABELS.get(bld.get("side", ""), "")
+                cert = bld.get("certainty")
+                tags = [t for t in (side, "估" if cert == "estimated" else ("待辨" if cert == "unreadable" else "")) if t]
+                bld_labels.append(f"{bname}（{'·'.join(tags)}）" if tags else bname)
+                bkey = bid or bname
+                if bkey not in rec["buildings_seen"]:
+                    rec["buildings_seen"].add(bkey)
+                    rec["buildings"].append((bid, bname))
+
+            obs_list: list[dict] = []
+            for obs in seg.get("observations") or []:
+                if isinstance(obs, dict):
+                    obs_list.append(obs)
+
+            rec["passes"].append({
+                "entry_exists": bool(entry["exists"]),
+                "rel_posix": entry["rel_posix"],
+                "file_name": entry["name"],
+                "sidecar_rel": entry["sidecar_rel"],
+                "video_id": video_id,
+                "route_title": route_title,
+                "seg_idx": seg_idx,
+                "direction": direction,
+                "t_start": t_start,
+                "t_end": t_end,
+                "time_of_day": seg_tod,
+                "rating": rating,
+                "visible_buildings": bld_labels,
+                "permanent_summary": str(seg.get("permanent_summary") or "—"),
+                "observations": obs_list,
+            })
+
+    records: list[dict] = []
+    used_names: set[str] = set()
+    district_order = {d: i for i, (d, _) in enumerate(common.DISTRICTS)}
+
+    for osm_id in sorted(grouped):
+        rec = grouped[osm_id]
+        meta = roads_by_id.get(osm_id)
+        if isinstance(meta, dict):
+            cat_name = str(meta.get("name") or "").strip()
+            if cat_name and cat_name != "未命名" and cat_name not in rec["names"]:
+                rec["names"].insert(0, cat_name)
+            rec["district_id"] = meta.get("district_id")
+            rec["co_districts"] = list(meta.get("co_districts") or [])
+            if isinstance(meta.get("length_m"), (int, float)):
+                rec["length_m"] = float(meta["length_m"])
+        if not rec["district_id"] and rec["passes"]:
+            # Fallback when catalog has no entry for this osm_id
+            for p in rec["passes"]:
+                if p.get("entry_exists"):
+                    break
+
+        display_name = rec["names"][0] if rec["names"] else "未命名道路"
+        dist_id = rec["district_id"] or "other"
+        dist_name = common.DISTRICT_ID_TO_NAME.get(dist_id, "其他片区")
+        safe_dist = _sanitize_filename_part(dist_name, fallback="其他片区", max_len=16)
+        safe_road = _sanitize_filename_part(display_name, fallback="未命名道路", max_len=36)
+        filename = f"{safe_dist}_{safe_road}_{osm_id}.md"
+        if filename.casefold() in used_names:
+            seq = 2
+            while f"{safe_dist}_{safe_road}_{osm_id}_{seq}.md".casefold() in used_names:
+                seq += 1
+            filename = f"{safe_dist}_{safe_road}_{osm_id}_{seq}.md"
+        used_names.add(filename.casefold())
+
+        rec["passes"].sort(key=lambda p: (
+            _DIRECTION_ORDER.get(p["direction"], 3),
+            common.RATING_RANK.get(p["rating"], 4),
+            p["video_id"],
+            p["seg_idx"],
+        ))
+        best_rating = min(
+            (p["rating"] for p in rec["passes"]),
+            key=lambda r: common.RATING_RANK.get(r, 4),
+            default="uncovered",
+        )
+        has_fwd = "forward" in rec["directions"]
+        has_rev = "reverse" in rec["directions"]
+        bidirectional = has_fwd and has_rev
+        dir_counts = Counter(p["direction"] for p in rec["passes"])
+        if bidirectional:
+            bi_label = "是（正/反）"
+        elif has_fwd:
+            bi_label = "否（仅顺向）"
+        elif has_rev:
+            bi_label = "否（仅逆向）"
+        else:
+            bi_label = "仅原地"
+
+        rec.update({
+            "display_name": display_name,
+            "district_id": dist_id,
+            "district_name": dist_name,
+            "district_rank": district_order.get(dist_id, len(district_order)),
+            "filename": filename,
+            "best_rating": best_rating,
+            "bidirectional": bidirectional,
+            "bi_label": bi_label,
+            "dir_counts": dir_counts,
+            "pass_count": len(rec["passes"]),
+        })
+        records.append(rec)
+
+    records.sort(key=lambda r: (
+        r["district_rank"],
+        0 if r["display_name"] != "未命名道路" else 1,
+        r["display_name"].casefold(),
+        r["osm_id"],
+    ))
+    return records
+
+
+def _render_roads_overview(
+    road_records: list[dict],
+    catalog_name: str,
+    generated_date: str,
+) -> str:
+    back_link = _md_link(f"../{catalog_name}")
+    catalog_title = catalog_name[:-3] if catalog_name.endswith(".md") else catalog_name
+    total_roads = len(road_records)
+    total_passes = sum(r["pass_count"] for r in road_records)
+    bi_count = sum(1 for r in road_records if r["bidirectional"])
+    rating_counts = Counter(r["best_rating"] for r in road_records)
+    rating_summary = " / ".join(
+        f"{RATING_LABELS[k]}{rating_counts[k]}"
+        for k in common.VALID_RATINGS
+        if rating_counts.get(k)
+    ) or "—"
+    covered_districts = {r["district_id"] for r in road_records}
+
+    lines = [
+        f"[← 返回{catalog_title}]({back_link})",
+        "",
+        "# 校园道路实拍索引总览（AI 维护）",
+        "",
+        f"> 本文档由 `tools/fieldwork/sync_catalog.py` 于 **{generated_date}** 自动同步生成（零物理切片，不改原片、不进 Git）。",
+        "> 每条已覆盖道路均生成独立档案，按正向 / 反向 / 原地列出精确原视频相对链接与 `mm:ss – mm:ss` 时间段。",
+        "",
+        "## 覆盖汇总",
+        "",
+        "| 指标 | 统计 |",
+        "| --- | --- |",
+        f"| 已覆盖道路数 | {total_roads} 条（分布于 {len(covered_districts)} 个片区） |",
+        f"| 总拍摄分段趟次 | {total_passes} 趟 |",
+        f"| 双向覆盖道路 | {bi_count} / {total_roads} 条 |",
+        f"| 最佳画质分布 | {rating_summary} |",
+        "",
+        "## 分片区道路清单",
+        "",
+    ]
+
+    if not road_records:
+        lines.append("当前暂无已覆盖道路。")
+        lines.append("")
+        return "\n".join(lines)
+
+    by_district: dict[str, list[dict]] = defaultdict(list)
+    for rec in road_records:
+        by_district[rec["district_id"]].append(rec)
+
+    ordered_ids = [d for d, _ in common.DISTRICTS if d in by_district]
+    for d in sorted(by_district):
+        if d not in ordered_ids:
+            ordered_ids.append(d)
+
+    for dist_id in ordered_ids:
+        items = by_district[dist_id]
+        dist_name = items[0]["district_name"]
+        lines.append(f"### {dist_name}（{len(items)} 条）")
+        lines.append("")
+        lines.extend([
+            "| 路名 | OSM ID | 档案 | 总趟次 | 双向覆盖 | 最佳画质 | 线长 | 覆盖说明 |",
+            "| --- | ---: | --- | ---: | --- | --- | ---: | --- |",
+        ])
+        for rec in items:
+            link = f"[查看档案]({_md_link(rec['filename'])})"
+            dc = rec["dir_counts"]
+            pass_text = f"{rec['pass_count']}（正{dc.get('forward', 0)}/反{dc.get('reverse', 0)}"
+            if dc.get("stationary", 0):
+                pass_text += f"/原{dc['stationary']}"
+            pass_text += "）"
+            tod = rec["tod_counts"]
+            note_bits = []
+            if tod.get("day"):
+                note_bits.append(f"白天{tod['day']}")
+            if tod.get("night"):
+                note_bits.append(f"夜景{tod['night']}")
+            if rec["seg_keys"]:
+                note_bits.append(f"折线段{len(rec['seg_keys'])}")
+            if rec["buildings"]:
+                note_bits.append(f"关联建筑{len(rec['buildings'])}栋")
+            rating_label = RATING_LABELS.get(rec["best_rating"], rec["best_rating"])
+            lines.append(
+                f"| {_md_cell(rec['display_name'])} | `{rec['osm_id']}` | {link} | "
+                f"{pass_text} | {rec['bi_label']} | {rating_label} | "
+                f"{_format_length(rec['length_m'])} | {'，'.join(note_bits) if note_bits else '—'} |"
+            )
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+def _render_road_archive(
+    rec: dict,
+    catalog_name: str,
+    generated_date: str,
+) -> str:
+    overview_link = _md_link(ROADS_OVERVIEW_NAME)
+    catalog_link = _md_link(f"../{catalog_name}")
+    catalog_title = catalog_name[:-3] if catalog_name.endswith(".md") else catalog_name
+    dc = rec["dir_counts"]
+    tod = rec["tod_counts"]
+    best_label = RATING_LABELS.get(rec["best_rating"], rec["best_rating"])
+
+    co_names = [
+        common.DISTRICT_ID_TO_NAME.get(d, d)
+        for d in rec["co_districts"]
+        if d != rec["district_id"]
+    ]
+    dist_text = rec["district_name"] + (f"（跨区：{'、'.join(co_names)}）" if co_names else "")
+    tod_bits = []
+    if tod.get("day"):
+        tod_bits.append(f"白天 {tod['day']} 趟")
+    if tod.get("night"):
+        tod_bits.append(f"夜景 {tod['night']} 趟")
+    bi_full = "是（正反双向均已覆盖）" if rec["bidirectional"] else rec["bi_label"]
+    rating_full = f"{best_label}" + (f"（{' / '.join(tod_bits)}）" if tod_bits else "")
+
+    lines = [
+        f"[← 返回道路实拍索引总览]({overview_link}) ｜ [返回{catalog_title}]({catalog_link})",
+        "",
+        f"# {rec['display_name']}（OSM #{rec['osm_id']}）",
+        "",
+        f"> 本文档由 `tools/fieldwork/sync_catalog.py` 于 {generated_date} 自动同步生成（零物理切片，不改原片、不进 Git）。",
+        "",
+        "## 道路基本档案",
+        "",
+        "| 项目 | 内容 |",
+        "| --- | --- |",
+        f"| 路名 | {_md_cell(rec['display_name'])} |",
+        f"| OSM ID | `{rec['osm_id']}` |",
+        f"| 所属片区 | {_md_cell(dist_text)} |",
+        f"| 道路线长 | {_format_length(rec['length_m'])} |",
+        f"| 折线段数 | {len(rec['seg_keys'])} |",
+        f"| 总拍摄趟次 | {rec['pass_count']} 趟（正向 {dc.get('forward', 0)} / 反向 {dc.get('reverse', 0)} / 原地 {dc.get('stationary', 0)}） |",
+        f"| 双向覆盖情况 | {bi_full} |",
+        f"| 综合评级 | {rating_full} |",
+        "",
+        "## 正向 / 反向 / 原地拍摄分段清单",
+        "",
+        "| 方向 | 原视频与侧记 | 起止时间 | 日夜 | 画质评级 | 可见建筑 | 永久构造摘要 |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+
+    observed_by_cat: dict[str, list[str]] = defaultdict(list)
+    unreadable_notes: list[str] = []
+    poor_passes: list[str] = []
+
+    for p in rec["passes"]:
+        dir_label = DIRECTION_LABELS.get(p["direction"], p["direction"])
+        time_span = f"{_format_mmss(p['t_start'])} – {_format_mmss(p['t_end'])}"
+        tod_label = TIME_OF_DAY_LABELS.get(p["time_of_day"], p["time_of_day"])
+        rating_label = RATING_LABELS.get(p["rating"], p["rating"])
+        if p["entry_exists"] and p["sidecar_rel"]:
+            src_cell = (
+                f"[{_md_cell(p['sidecar_rel'])}]({_md_link('../' + p['sidecar_rel'])})"
+                f"（`{_md_cell(p['file_name'])}`）"
+            )
+        else:
+            src_cell = f"⚠️ 原片缺失（`{_md_cell(p['rel_posix'])}`）"
+        bld_text = "、".join(p["visible_buildings"]) if p["visible_buildings"] else "—"
+        lines.append(
+            f"| {dir_label} | {src_cell} | {time_span} | {tod_label} | "
+            f"{rating_label} | {_md_cell(bld_text)} | {_md_cell(p['permanent_summary'])} |"
+        )
+        if p["rating"] == "poor":
+            poor_passes.append(f"{dir_label} `{p['file_name']}`（{time_span}）")
+        for obs in p["observations"]:
+            cat = str(obs.get("category") or "other")
+            cat_label = OBS_CATEGORY_LABELS.get(cat, cat)
+            detail = str(obs.get("detail") or "").strip()
+            if not detail:
+                continue
+            certainty = obs.get("certainty")
+            perm_tag = " `[临时]`" if obs.get("permanence") == "temp" else ""
+            if certainty == "observed":
+                t_val = obs.get("t_sec")
+                t_tag = _format_mmss(float(t_val)) if isinstance(t_val, (int, float)) else time_span
+                observed_by_cat[cat_label].append(
+                    f"[{t_tag} · `{p['file_name']}`] {detail}{perm_tag}"
+                )
+            elif certainty == "unreadable":
+                unreadable_notes.append(
+                    f"`{p['file_name']}`（{time_span} · {cat_label}）：{detail}"
+                )
+
+    lines.extend(["", "## 实拍确认与待补拍提醒", ""])
+    lines.append("### 关键实拍观察（`observed`）")
+    lines.append("")
+    if observed_by_cat:
+        for cat_label, items in observed_by_cat.items():
+            lines.append(f"- **{cat_label}**")
+            for item in items:
+                lines.append(f"  - {item}")
+    else:
+        lines.append("- 暂无已确认的 `observed` 细项记录。")
+
+    lines.extend(["", "### 待核与待补拍提醒", ""])
+    has_alert = False
+    if unreadable_notes:
+        has_alert = True
+        lines.append("- **无法辨认 / 待核项（`unreadable`）**")
+        for note in unreadable_notes:
+            lines.append(f"  - {note}")
+    if poor_passes:
+        has_alert = True
+        lines.append(f"- **画质较差趟次（评级 `差`）**：{'；'.join(poor_passes)}")
+    if not rec["bidirectional"]:
+        has_alert = True
+        if "forward" in rec["directions"]:
+            lines.append("- **单向覆盖提醒**：当前仅覆盖正向，建议择机补拍反向视角以核对背向立面与标牌。")
+        elif "reverse" in rec["directions"]:
+            lines.append("- **单向覆盖提醒**：当前仅覆盖反向，建议择机补拍正向视角以核对背向立面与标牌。")
+        else:
+            lines.append("- **原地环拍提醒**：当前仅含原地分段，建议补拍沿路行进正/反向视频。")
+    if not tod.get("day") and tod.get("night"):
+        has_alert = True
+        lines.append("- **仅夜景覆盖提醒**：当前无白天实拍，标牌文字、立面材质与树种细节须以白天补拍为准。")
+    if not has_alert:
+        lines.append("- 当前已具备正反双向且无明确待补拍项。")
+
+    lines.append("")
+    return "\n".join(lines)
+
+
 def _plan_write(path: Path, content: str) -> str:
     normalized = content.replace("\r\n", "\n").replace("\r", "\n")
     if not path.exists():
@@ -971,6 +1394,11 @@ def sync_catalog(
     scanned_videos, photo_counts = _scan_media_root(root_path)
     _assign_sidecar_paths(scanned_videos, root_path, catalog_name)
     entries = _build_entries(scanned_videos, source_map, routes, local_assets)
+    try:
+        catalog = common.load_campus_catalog()
+    except Exception:
+        catalog = None
+    road_records = _build_road_archives(entries, catalog)
 
     planned: list[tuple[Path, str, str]] = []
     catalog_path = root_path / catalog_name
@@ -983,6 +1411,15 @@ def sync_catalog(
         sidecar_path: Path = entry["sidecar_path"]
         sidecar_text = _render_sidecar(entry, catalog_name, date_str)
         planned.append((sidecar_path, sidecar_text, _plan_write(sidecar_path, sidecar_text)))
+
+    road_archive_dir = root_path / ROADS_ARCHIVE_DIR
+    road_overview_path = road_archive_dir / ROADS_OVERVIEW_NAME
+    road_overview_text = _render_roads_overview(road_records, catalog_name, date_str)
+    planned.append((road_overview_path, road_overview_text, _plan_write(road_overview_path, road_overview_text)))
+    for rec in road_records:
+        road_md_path = road_archive_dir / rec["filename"]
+        road_md_text = _render_road_archive(rec, catalog_name, date_str)
+        planned.append((road_md_path, road_md_text, _plan_write(road_md_path, road_md_text)))
 
     actions = Counter()
     written_files: list[str] = []
@@ -997,16 +1434,20 @@ def sync_catalog(
         if not dry_run and action in {"create", "update"}:
             common.write_text_lf(resolved, text)
 
+    sidecar_total = sum(1 for e in entries if e["exists"] and e["sidecar_path"] is not None)
     return {
         "dry_run": dry_run,
         "catalog_path": catalog_path,
+        "road_archive_dir": road_archive_dir,
+        "road_overview_path": road_overview_path,
         "video_total": sum(1 for e in entries if e["exists"]),
         "missing_total": sum(1 for e in entries if not e["exists"]),
         "indexed_total": sum(1 for e in entries if e["exists"] and e["route"] is not None),
         "verified_total": sum(1 for e in entries if e["status_code"] == "verified"),
         "unindexed_total": sum(1 for e in entries if e["status_code"] == "unindexed"),
         "photo_total": sum(photo_counts.values()),
-        "sidecar_total": len(planned) - 1,
+        "sidecar_total": sidecar_total,
+        "road_total": len(road_records),
         "actions": dict(actions),
         "planned_files": written_files,
         "entries": entries,
@@ -1062,7 +1503,8 @@ def main(argv=None) -> int:
         )
         acts = result["actions"]
         print(
-            f"{prefix}总台账 1 份 + 侧记卡 {result['sidecar_total']} 份："
+            f"{prefix}总台账 1 份 + 侧记卡 {result['sidecar_total']} 份 + "
+            f"道路总览 1 份 + 逐路档案 {result['road_total']} 份："
             f"新建 {acts.get('create', 0)}，更新 {acts.get('update', 0)}，无变化 {acts.get('unchanged', 0)}。"
         )
         for line in result["planned_files"]:

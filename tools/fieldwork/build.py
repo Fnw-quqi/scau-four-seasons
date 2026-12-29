@@ -1284,12 +1284,28 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
             device = st.get("device")
             error = st.get("error")
             cache_count = int(st.get("cache_count", 0))
+            stage = st.get("stage", state)
+            stage_label = st.get("stage_label")
+            progress = st.get("progress", 1.0 if state == "ready" else 0.0)
+            elapsed_sec = st.get("elapsed_sec", 0.0)
+            eta_sec = st.get("eta_sec")
+            sample = st.get("sample")
+            total_samples = st.get("total_samples")
+            first_frame_done = bool(st.get("first_frame_done", False))
         else:
             available = False
             state = "disabled"
             device = None
             error = "未配置校园 Blender 底本"
             cache_count = _count_streetview_cache(self.streetview_cache)
+            stage = "disabled"
+            stage_label = error
+            progress = 0.0
+            elapsed_sec = 0.0
+            eta_sec = None
+            sample = None
+            total_samples = None
+            first_frame_done = False
         return {
             "engine_available": engine_ok,
             "engine_url": "/_local/engine/index.html" if engine_ok else None,
@@ -1302,6 +1318,14 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
             "device": device,
             "error": error,
             "cache_count": cache_count,
+            "stage": stage,
+            "stage_label": stage_label,
+            "progress": progress,
+            "elapsed_sec": elapsed_sec,
+            "eta_sec": eta_sec,
+            "sample": sample,
+            "total_samples": total_samples,
+            "first_frame_done": first_frame_done,
         }
 
     def _serve_streetview_get(self, send_body: bool) -> None:
@@ -1312,7 +1336,11 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
         if raw_path == "/_local/streetview/status":
             self._send_json_bytes(self._streetview_status_payload(), send_body)
             return
-        if raw_path in {"/_local/streetview/warmup", "/_local/streetview/render"}:
+        if raw_path in {
+            "/_local/streetview/warmup",
+            "/_local/streetview/render",
+            "/_local/streetview/stop",
+        }:
             self._send_method_not_allowed("POST", send_body)
             return
         cache_prefix = "/_local/streetview/cache/"
@@ -1346,7 +1374,11 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
                 or raw_path.startswith("/_local/streetview/cache/")):
             self._send_method_not_allowed("GET, HEAD", send_body=True)
             return
-        if raw_path not in {"/_local/streetview/warmup", "/_local/streetview/render"}:
+        if raw_path not in {
+            "/_local/streetview/warmup",
+            "/_local/streetview/render",
+            "/_local/streetview/stop",
+        }:
             self.send_error(404, "Not Found")
             return
         body, err_status, err_msg = self._read_json_body(STREETVIEW_MAX_BODY_BYTES)
@@ -1354,6 +1386,17 @@ class _LocalHandler(http.server.SimpleHTTPRequestHandler):
             self._send_json_bytes(
                 {"ok": False, "error": err_msg}, send_body=True, status=err_status
             )
+            return
+        if raw_path == "/_local/streetview/stop":
+            if self.streetview_daemon is None:
+                payload = self._streetview_status_payload()
+                payload["ok"] = True
+                self._send_json_bytes(payload, send_body=True)
+                return
+            st = self.streetview_daemon.stop()
+            payload = self._streetview_status_payload(st)
+            payload["ok"] = True
+            self._send_json_bytes(payload, send_body=True)
             return
         if raw_path == "/_local/streetview/warmup":
             if self.streetview_daemon is None:

@@ -28,6 +28,36 @@ else:
 WORKER = Path(__file__).resolve().with_name("blender_streetview_worker.py")
 PREFIX = b"SVJSON:"
 CACHE_NAME = re.compile(r"[0-9a-f]{24}\.jpg")
+_SAMPLE_RE = re.compile(r"Sample\s+(\d+)\s*/\s*(\d+)", re.IGNORECASE)
+_RENDERING_SAMPLES_RE = re.compile(r"Rendering\s+(\d+)\s*/\s*(\d+)\s*samples", re.IGNORECASE)
+_DENOISING_RE = re.compile(r"\bDenoising\b", re.IGNORECASE)
+_PREPARING_RE = re.compile(r"\b(?:Updating|Synchronizing|Loading|Building)\b", re.IGNORECASE)
+
+DEFAULT_EST_LOAD_SEC = 55.0
+DEFAULT_EST_FIRST_RENDER_SEC = 34.0
+DEFAULT_EST_WARM_RENDER_SEC = 7.5
+
+
+def _clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def parse_cycles_progress(line: str) -> dict | None:
+    """解析 Blender / Cycles 标准输出中的单行实时进度。"""
+    if not line:
+        return None
+    for pattern in (_SAMPLE_RE, _RENDERING_SAMPLES_RE):
+        match = pattern.search(line)
+        if match:
+            sample = int(match.group(1))
+            total = int(match.group(2))
+            if total > 0:
+                return {"stage": "rendering", "sample": sample, "total_samples": total}
+    if _DENOISING_RE.search(line):
+        return {"stage": "denoising"}
+    if _PREPARING_RE.search(line):
+        return {"stage": "preparing"}
+    return None
 
 
 def find_blender(explicit=None) -> str | None:
@@ -97,18 +127,29 @@ def render_cache_key(params: dict) -> str:
     return hashlib.sha256(payload.encode("ascii")).hexdigest()[:24]
 
 
-def _read_messages(stream, messages):
-    """持续排空 Blender 的日志，避免输出管道写满阻塞渲染。"""
+def _read_messages(stream, messages, on_progress=None):
+    """持续排空 Blender 的日志，避免输出管道写满阻塞渲染，并解析 Cycles 实时进度。"""
     try:
-        for line in stream:
-            if not line.startswith(PREFIX):
-                continue
-            try:
-                message = json.loads(line[len(PREFIX):])
-            except (UnicodeError, ValueError):
-                continue
-            if isinstance(message, dict):
-                messages.put(message)
+        for raw_line in stream:
+            for part in raw_line.split(b"\r"):
+                if not part:
+                    continue
+                if part.startswith(PREFIX):
+                    try:
+                        message = json.loads(part[len(PREFIX):])
+                    except (UnicodeError, ValueError):
+                        continue
+                    if isinstance(message, dict):
+                        messages.put(message)
+                    continue
+                if on_progress is not None:
+                    text = part.decode("utf-8", errors="ignore").strip()
+                    event = parse_cycles_progress(text)
+                    if event is not None:
+                        try:
+                            on_progress(event)
+                        except Exception:
+                            pass
     finally:
         messages.put(None)
 
@@ -131,27 +172,182 @@ class StreetviewRenderDaemon:
             raise ValueError("闲置超时须为正数")
         self._condition = threading.Condition()
         self._thread = None
+        self._process = None
         self._pending = None
         self._closed = False
+        self._stopping = False
+        self._stop_epoch = 0
         self._last_use = 0.0
         self.device = self.error = None
+        self._est_load_sec = DEFAULT_EST_LOAD_SEC
+        self._est_first_render_sec = DEFAULT_EST_FIRST_RENDER_SEC
+        self._est_warm_render_sec = DEFAULT_EST_WARM_RENDER_SEC
+        self._stage_started_at = None
+        self._render_started_at = None
+        self._render_phase_started_at = None
+        self._render_phase_first_sample = None
+        self._sample = None
+        self._total_samples = None
+        self._first_frame_done = False
         if not self.blender_exe:
             self.error = "未找到 Blender"
         elif not self.blend_file or not self.blend_file.is_file():
             self.error = "未找到校园 Blender 底本"
         self.state = "disabled" if self.error else "idle"
+        self._stage = "disabled" if self.error else "idle"
+
+    def _reset_progress_locked(self, stage: str, started_at: float | None = None):
+        self._stage = stage
+        self._stage_started_at = started_at
+        self._render_started_at = None
+        self._render_phase_started_at = None
+        self._render_phase_first_sample = None
+        self._sample = None
+        self._total_samples = None
+
+    def _stage_label_locked(self) -> str:
+        stage = self._stage
+        if stage == "idle":
+            return "待命（点击后自动启动 RTX 3080）"
+        if stage == "loading":
+            return "第 1 步：CPU 正在读入整校底本（此时 3080 暂待命）"
+        if stage == "preparing":
+            return "第 2 步：正在把场景传入 3080 显存"
+        if stage == "rendering":
+            if self._sample is not None and self._total_samples:
+                return f"第 2 步：RTX 3080 光线追踪中（{self._sample} / {self._total_samples} 采样）"
+            return "第 2 步：RTX 3080 光线追踪中"
+        if stage == "denoising":
+            return "第 2 步：3080 智能降噪收尾中"
+        if stage == "ready":
+            return "就绪（3080 已预热，随时秒出）"
+        if stage == "error":
+            return f"渲染出错：{self.error}" if self.error else "渲染出错"
+        return self.error or "未启用本机渲染服务"
+
+    def _progress_snapshot_locked(self, now: float | None = None) -> dict:
+        if now is None:
+            now = time.monotonic()
+        stage = self._stage
+        elapsed = (
+            max(0.0, now - self._stage_started_at)
+            if self._stage_started_at is not None and stage in ("loading", "preparing", "rendering", "denoising")
+            else 0.0
+        )
+        eta = None
+        if stage == "idle":
+            progress = 0.0
+        elif stage == "loading":
+            est = max(1.0, self._est_load_sec)
+            progress = _clamp((elapsed / est) * 0.95, 0.0, 0.95)
+            rem = est - elapsed
+            eta = round(rem, 1) if rem >= 0 else None
+        elif stage == "preparing":
+            total_est = self._est_warm_render_sec if self._first_frame_done else self._est_first_render_sec
+            render_elapsed = (
+                max(0.0, now - self._render_started_at)
+                if self._render_started_at is not None else elapsed
+            )
+            prep_est = max(1.5, total_est * 0.25)
+            progress = _clamp((render_elapsed / prep_est) * 0.15, 0.02, 0.15)
+            rem = total_est - render_elapsed
+            eta = round(rem, 1) if rem >= 0 else None
+        elif stage == "rendering":
+            total_est = self._est_warm_render_sec if self._first_frame_done else self._est_first_render_sec
+            render_elapsed = (
+                max(0.0, now - self._render_started_at)
+                if self._render_started_at is not None else elapsed
+            )
+            sample, total = self._sample, self._total_samples
+            if sample is not None and total and total > 0:
+                ratio = _clamp(sample / total, 0.0, 1.0)
+                progress = _clamp(0.15 + 0.80 * ratio, 0.15, 0.95)
+                if sample >= total:
+                    eta = 0.5
+                elif (
+                    self._render_phase_started_at is not None
+                    and self._render_phase_first_sample is not None
+                    and sample > self._render_phase_first_sample
+                ):
+                    phase_elapsed = max(0.0, now - self._render_phase_started_at)
+                    rate = phase_elapsed / (sample - self._render_phase_first_sample)
+                    rem = rate * (total - sample) + 0.5
+                    eta = round(rem, 1) if rem >= 0 else None
+                else:
+                    rem = total_est - render_elapsed
+                    eta = round(rem, 1) if rem >= 0 else None
+            else:
+                progress = _clamp(0.15 + 0.77 * (render_elapsed / max(1.0, total_est)), 0.15, 0.92)
+                rem = total_est - render_elapsed
+                eta = round(rem, 1) if rem >= 0 else None
+        elif stage == "denoising":
+            progress = 0.96
+            rem = 2.0 - elapsed
+            eta = round(rem, 1) if rem >= 0 else None
+        elif stage == "ready":
+            progress = 1.0
+        else:
+            progress = 0.0
+        return {
+            "stage": stage,
+            "stage_label": self._stage_label_locked(),
+            "progress": round(progress, 3),
+            "elapsed_sec": round(elapsed, 1),
+            "eta_sec": eta,
+            "sample": self._sample,
+            "total_samples": self._total_samples,
+            "first_frame_done": self._first_frame_done,
+        }
+
+    def _on_progress(self, event: dict, epoch: int):
+        now = time.monotonic()
+        with self._condition:
+            if self._closed or self._stop_epoch != epoch:
+                return
+            if self.state != "rendering":
+                return
+            ev_stage = event.get("stage")
+            if ev_stage == "rendering":
+                sample = event.get("sample")
+                total = event.get("total_samples")
+                if self._stage != "rendering":
+                    self._stage = "rendering"
+                    self._stage_started_at = now
+                    if sample is not None and sample > 0:
+                        self._render_phase_started_at = now
+                        self._render_phase_first_sample = sample
+                elif self._render_phase_started_at is None and sample is not None and sample > 0:
+                    self._render_phase_started_at = now
+                    self._render_phase_first_sample = sample
+                if sample is not None:
+                    self._sample = sample
+                if total:
+                    self._total_samples = total
+            elif ev_stage == "denoising":
+                if self._stage != "denoising":
+                    self._stage = "denoising"
+                    self._stage_started_at = now
+            elif ev_stage == "preparing":
+                if self._stage == "preparing" and self._stage_started_at is None:
+                    self._stage_started_at = now
 
     def status(self) -> dict:
         count = sum(1 for p in self.cache_dir.glob("*.jpg")
                     if CACHE_NAME.fullmatch(p.name) and p.is_file())
         with self._condition:
-            return {"available": self.state != "disabled", "state": self.state,
-                    "device": self.device, "error": self.error, "cache_count": count}
+            payload = {"available": self.state != "disabled", "state": self.state,
+                       "device": self.device, "error": self.error, "cache_count": count}
+            payload.update(self._progress_snapshot_locked())
+            return payload
 
     def _start_locked(self):
-        self._last_use = time.monotonic()
+        now = time.monotonic()
+        self._last_use = now
         if self.state in ("idle", "error"):
             self.state, self.error = "loading", None
+            self._reset_progress_locked("loading", started_at=now)
+        if self._stopping:
+            return
         if self._thread is None:
             self._thread = threading.Thread(target=self._run, name="streetview", daemon=True)
             self._thread.start()
@@ -188,120 +384,247 @@ class StreetviewRenderDaemon:
             self._start_locked()
         return result.result()
 
+    def stop(self) -> dict:
+        """主动停止后台 Blender 以释放内存与显存，但保留后续懒启动能力。"""
+        with self._condition:
+            if self._closed or self.state == "disabled":
+                return self.status()
+            self._stop_epoch += 1
+            self._stopping = True
+            self.state = "idle"
+            self.device = None
+            self.error = None
+            self._first_frame_done = False
+            self._reset_progress_locked("idle", started_at=None)
+            if self._pending:
+                self._pending[1].set_result({"ok": False, "error": "渲染服务已停止"})
+                self._pending = None
+            thread = self._thread
+            self._condition.notify_all()
+        try:
+            if thread is not None and thread is not threading.current_thread():
+                thread.join(timeout=15)
+                if thread.is_alive():
+                    with self._condition:
+                        proc = self._process
+                    if proc is not None:
+                        try:
+                            proc.kill()
+                        except OSError:
+                            pass
+                        try:
+                            proc.wait(timeout=5)
+                        except (OSError, subprocess.TimeoutExpired):
+                            pass
+                    thread.join(timeout=5)
+        finally:
+            with self._condition:
+                self._stopping = False
+                if self._thread is thread:
+                    if thread is None or not thread.is_alive():
+                        self._thread = None
+                        self._process = None
+                        atexit.unregister(self.close)
+                    else:
+                        # 极端情况下旧线程仍卡住：脱钩避免阻塞后续请求，状态保持 idle 并在错误字段注明。
+                        self._thread = None
+                        self._process = None
+                        self.error = "旧渲染线程未及时退出，已强制脱钩"
+                elif thread is None:
+                    self._process = None
+                if not self._closed and self.state == "loading":
+                    self._start_locked()
+        return self.status()
+
     def close(self):
         """可重复调用，包括还在加载、渲染或长时间闲置时。"""
         with self._condition:
             self._closed = True
+            self._stop_epoch += 1
             self.state = "disabled"
+            self.device = None
+            self._first_frame_done = False
+            self._reset_progress_locked("disabled", started_at=None)
             if self._pending:
                 self._pending[1].set_result({"ok": False, "error": "渲染服务已关闭"})
                 self._pending = None
+            thread = self._thread
             self._condition.notify_all()
-        if self._thread:
-            self._thread.join()
+        if thread is not None and thread is not threading.current_thread():
+            thread.join()
             atexit.unregister(self.close)
+        with self._condition:
+            if self._thread is thread:
+                self._thread = None
 
-    def _receive(self, messages, expected, timeout):
+    def _receive(self, messages, expected, timeout, epoch=None):
         deadline = time.monotonic() + timeout
-        while not self._closed:
+        while not self._closed and (epoch is None or self._stop_epoch == epoch):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise RuntimeError("Blender 响应超时")
             try:
-                message = messages.get(timeout=min(0.5, remaining))
+                message = messages.get(timeout=min(0.25, remaining))
             except queue.Empty:
                 continue
             if message is None:
+                if epoch is not None and self._stop_epoch != epoch:
+                    raise RuntimeError("渲染服务已停止")
                 raise RuntimeError("Blender 意外退出，请检查底本及可用内存")
             if message.get("event") == expected:
                 return message
-        raise RuntimeError("渲染服务已关闭")
+        if self._closed:
+            raise RuntimeError("渲染服务已关闭")
+        raise RuntimeError("渲染服务已停止")
 
     def _run(self):
+        me = threading.current_thread()
         while True:
             with self._condition:
-                self._condition.wait_for(lambda: self._closed or self.state == "loading")
-                if self._closed:
+                self._condition.wait_for(
+                    lambda: self._closed or self._stopping or self._thread is not me or self.state == "loading"
+                )
+                if self._closed or self._stopping or self._thread is not me:
                     return
+                my_epoch = self._stop_epoch
             try:
-                self._session()
+                self._session(my_epoch)
             except (OSError, RuntimeError, ValueError) as exc:
                 with self._condition:
-                    if self._closed:
-                        return
+                    if self._closed or self._stop_epoch != my_epoch:
+                        continue
                     self.state = "error"
                     self.error = str(exc) if isinstance(exc, RuntimeError) else "Blender 进程通信失败"
+                    self._reset_progress_locked("error", started_at=None)
+                    self._first_frame_done = False
                     if self._pending:
                         self._pending[1].set_result({"ok": False, "error": self.error})
                         self._pending = None
 
-    def _session(self):
-        """独占进程直到闲置、关闭或协议异常。回收完成前不会启动下一个进程。"""
+    def _session(self, epoch: int):
+        """独占进程直到闲置、停止、关闭或协议异常。回收完成前不会启动下一个进程。"""
         command = [self.blender_exe, "--factory-startup", "-b", "--disable-autoexec",
                    str(self.blend_file), "--python-exit-code", "1", "-P", str(WORKER), "--"]
+        load_started = time.monotonic()
+        with self._condition:
+            if self._closed or self._stop_epoch != epoch:
+                return
+            self._stage = "loading"
+            self._stage_started_at = load_started
+            self._sample = self._total_samples = None
         proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        with self._condition:
+            self._process = proc
         messages = queue.Queue()
-        reader = threading.Thread(target=_read_messages, args=(proc.stdout, messages), daemon=True)
+        reader = threading.Thread(
+            target=_read_messages,
+            args=(proc.stdout, messages, lambda ev: self._on_progress(ev, epoch)),
+            daemon=True,
+        )
         reader.start()
         try:
-            ready = self._receive(messages, "ready", 600)
+            ready = self._receive(messages, "ready", 600, epoch=epoch)
+            now = time.monotonic()
+            load_elapsed = max(0.0, now - load_started)
             with self._condition:
-                if self._closed:
+                if self._closed or self._stop_epoch != epoch:
                     return
+                if load_elapsed > 0.0:
+                    self._est_load_sec = round(
+                        _clamp(0.7 * self._est_load_sec + 0.3 * load_elapsed, 1.0, 600.0), 2
+                    )
                 self.device, self.state = ready.get("device"), "ready"
-                self._last_use = time.monotonic()
+                self._reset_progress_locked("ready", started_at=now)
+                self._last_use = now
             while True:
                 with self._condition:
-                    while not self._closed and not self._pending:
+                    while not self._closed and self._stop_epoch == epoch and not self._pending:
                         remaining = self.idle_timeout_sec - (time.monotonic() - self._last_use)
                         if remaining <= 0:
                             self.state = "idle"
+                            self._first_frame_done = False
+                            self._reset_progress_locked("idle", started_at=None)
                             return
                         if proc.poll() is not None:
                             raise RuntimeError("Blender 意外退出")
-                        self._condition.wait(min(remaining, 2))
-                    if self._closed:
+                        self._condition.wait(min(remaining, 0.5))
+                    if self._closed or self._stop_epoch != epoch:
                         return
                     request, future = self._pending
                     self._pending = None
+                    req_started = time.monotonic()
                     self.state, self.error = "rendering", None
+                    self._reset_progress_locked("preparing", started_at=req_started)
+                    self._render_started_at = req_started
                 try:
                     _send(proc, request)
-                    reply = self._receive(messages, "done", 900)
+                    reply = self._receive(messages, "done", 900, epoch=epoch)
                     if reply.get("id") != request["id"]:
                         raise RuntimeError("街景请求 ID 不匹配")
                     if reply.get("ok") and not Path(request["out_path"]).is_file():
                         raise RuntimeError("Blender 未生成图片")
                 except (OSError, RuntimeError, ValueError):
-                    future.set_result({"ok": False, "error": "Blender 未完成渲染"})
+                    if not future.done():
+                        with self._condition:
+                            msg = "渲染服务已停止" if self._stop_epoch != epoch else "Blender 未完成渲染"
+                        future.set_result({"ok": False, "error": msg})
                     raise
+                done_now = time.monotonic()
                 with self._condition:
-                    self._last_use = time.monotonic()
+                    self._last_use = done_now
                     self.device = reply.get("device", self.device)
                     self.error = reply.get("error")
-                    if not self._closed:
+                    if reply.get("ok") and self._render_started_at is not None:
+                        render_elapsed = max(0.0, done_now - self._render_started_at)
+                        if not self._first_frame_done:
+                            self._est_first_render_sec = round(
+                                _clamp(0.6 * self._est_first_render_sec + 0.4 * render_elapsed, 1.0, 600.0), 2
+                            )
+                            self._first_frame_done = True
+                        else:
+                            self._est_warm_render_sec = round(
+                                _clamp(0.6 * self._est_warm_render_sec + 0.4 * render_elapsed, 0.5, 300.0), 2
+                            )
+                    if not self._closed and self._stop_epoch == epoch:
                         self.state = "ready"
+                        next_stage = "ready" if reply.get("ok") else "error"
+                        self._reset_progress_locked(next_stage, started_at=done_now)
                     reply.pop("event", None)
                     reply.pop("id", None)
-                    future.set_result(dict(reply, key=request["id"], cached=False,
-                                           path=request["out_path"]))
+                    if not future.done():
+                        future.set_result(dict(reply, key=request["id"], cached=False,
+                                               path=request["out_path"]))
         finally:
-            try:
-                _send(proc, {"cmd": "quit"})
-                proc.wait(timeout=12)
-            except (OSError, subprocess.TimeoutExpired):
-                proc.kill()
-                proc.wait()
+            with self._condition:
+                quick_stop = self._closed or self._stop_epoch != epoch
+            if quick_stop:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=5)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+            else:
+                try:
+                    _send(proc, {"cmd": "quit"})
+                    proc.wait(timeout=12)
+                except (OSError, subprocess.TimeoutExpired):
+                    proc.kill()
+                    proc.wait()
             try:
                 proc.stdin.close()
             except OSError:
                 pass
-            reader.join()
+            reader.join(timeout=5)
             try:
                 proc.stdout.close()
             except OSError:
                 pass
             with self._condition:
-                self.device = None
+                if self._process is proc:
+                    self._process = None
+                if self._stop_epoch == epoch:
+                    self.device = None
+                if self._stop_epoch == epoch and not self._closed and self.state != "error":
+                    self._first_frame_done = False

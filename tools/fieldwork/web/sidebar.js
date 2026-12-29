@@ -499,7 +499,7 @@ export class Inspector {
           el('code', '', `OSM ${r.osm_id} · ${r.segment_key} · ${r.highway}`)
         ),
         button('primary streetview-open', () => this.actions.streetview(r, this.state.hitInfo),
-          '🧭 在此处打开实景对比')
+          '🧭 打开道路街景')
       );
       if (this.state.viewMode === 'passes') {
         const passCard = this.renderRoadPasses(r);

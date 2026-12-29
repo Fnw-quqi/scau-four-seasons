@@ -2187,6 +2187,24 @@ class StreetviewServeTest(unittest.TestCase):
                 self.assertFalse(data["available"])
                 self.assertEqual(data["state"], "disabled")
                 self.assertEqual(data["cache_count"], 0)
+                self.assertEqual(data["stage"], "disabled")
+                self.assertIn("stage_label", data)
+                self.assertEqual(data["progress"], 0.0)
+                self.assertEqual(data["elapsed_sec"], 0.0)
+                self.assertIsNone(data["eta_sec"])
+                self.assertIsNone(data["sample"])
+                self.assertIsNone(data["total_samples"])
+                self.assertFalse(data["first_frame_done"])
+
+                st, _, raw = self._request(
+                    port, "POST", "/_local/streetview/stop", b"{}",
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 200)
+                stopped_off = json.loads(raw.decode("utf-8"))
+                self.assertTrue(stopped_off["ok"])
+                self.assertEqual(stopped_off["blender_state"], "disabled")
+                self.assertEqual(stopped_off["stage"], "disabled")
 
                 st, _, raw = self._request(
                     port, "POST", "/_local/streetview/warmup", b"{}",
@@ -2346,8 +2364,43 @@ class StreetviewServeTest(unittest.TestCase):
                 # Method guards
                 st, _, _ = self._request(port, "GET", "/_local/streetview/warmup")
                 self.assertEqual(st, 405)
+                st, _, _ = self._request(port, "GET", "/_local/streetview/stop")
+                self.assertEqual(st, 405)
                 st, _, _ = self._request(port, "POST", "/_local/streetview/status", b"")
                 self.assertEqual(st, 405)
+
+                # Stop route invokes daemon.stop() and returns ok: true + status fields
+                mock_daemon.stop_calls = 0
+
+                def fake_stop():
+                    mock_daemon.stop_calls += 1
+                    mock_daemon.state = "idle"
+                    mock_daemon.device = None
+                    return {
+                        **mock_daemon.status(),
+                        "stage": "idle",
+                        "stage_label": "待命",
+                        "progress": 0.0,
+                        "elapsed_sec": 0.0,
+                        "eta_sec": None,
+                        "sample": None,
+                        "total_samples": None,
+                        "first_frame_done": False,
+                    }
+
+                mock_daemon.stop = fake_stop
+                st, _, raw = self._request(
+                    port, "POST", "/_local/streetview/stop", b"{}",
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(st, 200)
+                stop_res = json.loads(raw.decode("utf-8"))
+                self.assertTrue(stop_res["ok"])
+                self.assertEqual(stop_res["state"], "idle")
+                self.assertEqual(stop_res["stage"], "idle")
+                self.assertIsNone(stop_res["device"])
+                self.assertFalse(stop_res["first_frame_done"])
+                self.assertEqual(mock_daemon.stop_calls, 1)
 
                 # Non-blocking threading check: static & status respond while render waits
                 slow_result = {}
@@ -2413,6 +2466,333 @@ class StreetviewServeTest(unittest.TestCase):
             # Static output stays 100% clean (no engine or cache copied)
             self.assertFalse((out / "engine_dist").exists())
             self.assertFalse((out / "streetview_renders").exists())
+
+    def test_cycles_progress_parsing_and_eta_non_negative(self):
+        self.assertEqual(
+            render_daemon.parse_cycles_progress("Fra:1 Mem:2048M | Sample 12/24"),
+            {"stage": "rendering", "sample": 12, "total_samples": 24},
+        )
+        self.assertEqual(
+            render_daemon.parse_cycles_progress("Rendering 5 / 24 samples"),
+            {"stage": "rendering", "sample": 5, "total_samples": 24},
+        )
+        self.assertEqual(
+            render_daemon.parse_cycles_progress("Fra:1 | Denoising"),
+            {"stage": "denoising"},
+        )
+        for keyword in ("Updating Mesh", "Synchronizing object", "Loading render kernels", "Building BVH"):
+            self.assertEqual(
+                render_daemon.parse_cycles_progress(keyword),
+                {"stage": "preparing"},
+                keyword,
+            )
+        self.assertIsNone(render_daemon.parse_cycles_progress("Sample 0/0"))
+        self.assertIsNone(render_daemon.parse_cycles_progress("Saved: out.jpg"))
+
+        # _read_messages parses both SVJSON and \r-delimited Cycles progress
+        stream = io.BytesIO(
+            b"Updating Scene\rFra:1 | Sample 12/24\rFra:1 | Denoising\n"
+            b'SVJSON:{"event":"ready","device":"OPTIX"}\n'
+        )
+        msgs = __import__("queue").Queue()
+        seen = []
+        render_daemon._read_messages(stream, msgs, on_progress=seen.append)
+        self.assertEqual(
+            seen,
+            [
+                {"stage": "preparing"},
+                {"stage": "rendering", "sample": 12, "total_samples": 24},
+                {"stage": "denoising"},
+            ],
+        )
+        self.assertEqual(msgs.get_nowait(), {"event": "ready", "device": "OPTIX"})
+        self.assertIsNone(msgs.get_nowait())
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            blend = root / "campus.blend"
+            blend.write_bytes(b"BLENDER")
+            daemon = render_daemon.StreetviewRenderDaemon(
+                blend, root / "cache", blender_exe=sys.executable
+            )
+            with daemon._condition:
+                # Simulate loading exceeding estimate -> eta_sec becomes None (never negative), progress capped at 0.95
+                daemon.state = "loading"
+                daemon._stage = "loading"
+                daemon._stage_started_at = 100.0
+                snap_over = daemon._progress_snapshot_locked(now=200.0)
+                self.assertEqual(snap_over["progress"], 0.95)
+                self.assertIsNone(snap_over["eta_sec"])
+                self.assertEqual(snap_over["elapsed_sec"], 100.0)
+                self.assertIn("第 1 步", snap_over["stage_label"])
+
+                # Simulate rendering at 12/24 -> progress == 0.15 + 0.80 * 0.5 == 0.55
+                daemon.state = "rendering"
+                daemon._stage = "rendering"
+                daemon._render_started_at = 10.0
+                daemon._stage_started_at = 12.0
+                daemon._sample = 12
+                daemon._total_samples = 24
+                snap_mid = daemon._progress_snapshot_locked(now=18.0)
+                self.assertAlmostEqual(snap_mid["progress"], 0.55, places=3)
+                self.assertIn("12 / 24", snap_mid["stage_label"])
+                self.assertTrue(snap_mid["eta_sec"] is None or snap_mid["eta_sec"] >= 0.0)
+
+                # Simulate denoising -> 0.96
+                daemon._stage = "denoising"
+                daemon._stage_started_at = 25.0
+                snap_denoise = daemon._progress_snapshot_locked(now=26.0)
+                self.assertEqual(snap_denoise["progress"], 0.96)
+                self.assertEqual(snap_denoise["stage_label"], "第 2 步：3080 智能降噪收尾中")
+
+                # Simulate ready -> 1.0
+                daemon.state = "ready"
+                daemon._stage = "ready"
+                snap_ready = daemon._progress_snapshot_locked(now=27.0)
+                self.assertEqual(snap_ready["progress"], 1.0)
+
+    def test_daemon_stop_resets_and_allows_relaunch(self):
+        launches = []
+
+        class FakeProc:
+            def __init__(self, idx: int):
+                self.idx = idx
+                self.killed = False
+                self._exited = threading.Event()
+                self._r_fd, self._w_fd = os.pipe()
+                self.stdout = os.fdopen(self._r_fd, "rb", buffering=0)
+                self._writer = os.fdopen(self._w_fd, "wb", buffering=0)
+                self.stdin = self._FakeStdin(self)
+                self._writer.write(b'SVJSON:{"event":"ready","device":"OPTIX"}\n')
+                self._writer.flush()
+
+            class _FakeStdin:
+                def __init__(self, proc):
+                    self.proc = proc
+                    self.closed = False
+
+                def write(self, data: bytes):
+                    if self.closed:
+                        raise OSError("closed")
+                    msg = json.loads(data.decode("ascii"))
+                    if msg.get("cmd") == "quit":
+                        self.proc._finish()
+                    elif msg.get("out_path"):
+                        Path(msg["out_path"]).parent.mkdir(parents=True, exist_ok=True)
+                        Path(msg["out_path"]).write_bytes(b"\xff\xd8FAKE")
+                        self.proc._writer.write(
+                            b"Fra:1 | Sample 12/24\n"
+                            + b"SVJSON:"
+                            + json.dumps({
+                                "event": "done",
+                                "id": msg["id"],
+                                "ok": True,
+                                "device": "OPTIX",
+                                "elapsed_ms": 100,
+                            }).encode("ascii")
+                            + b"\n"
+                        )
+                        self.proc._writer.flush()
+
+                def flush(self):
+                    pass
+
+                def close(self):
+                    self.closed = True
+
+            def _finish(self):
+                if not self._exited.is_set():
+                    self._exited.set()
+                    try:
+                        self._writer.close()
+                    except OSError:
+                        pass
+
+            def poll(self):
+                return 0 if self._exited.is_set() else None
+
+            def wait(self, timeout=None):
+                self._exited.wait(timeout=timeout or 2)
+                return 0
+
+            def kill(self):
+                self.killed = True
+                self._finish()
+
+        def fake_popen(*args, **kwargs):
+            proc = FakeProc(len(launches))
+            launches.append(proc)
+            return proc
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            blend = root / "campus.blend"
+            blend.write_bytes(b"BLENDER")
+            cache = root / "cache"
+            daemon = render_daemon.StreetviewRenderDaemon(
+                blend, cache, blender_exe=sys.executable
+            )
+            with mock.patch.object(render_daemon.subprocess, "Popen", side_effect=fake_popen):
+                try:
+                    res1 = daemon.render({"x": 10.0, "y": 20.0, "yaw_deg": 0.0})
+                    self.assertTrue(res1["ok"])
+                    self.assertEqual(len(launches), 1)
+                    st1 = daemon.status()
+                    self.assertEqual(st1["state"], "ready")
+                    self.assertEqual(st1["stage"], "ready")
+                    self.assertTrue(st1["first_frame_done"])
+
+                    stopped = daemon.stop()
+                    self.assertEqual(stopped["state"], "idle")
+                    self.assertEqual(stopped["stage"], "idle")
+                    self.assertIsNone(stopped["device"])
+                    self.assertFalse(stopped["first_frame_done"])
+                    self.assertTrue(stopped["available"])
+                    self.assertFalse(daemon._closed)
+                    self.assertTrue(launches[0].killed)
+
+                    # Re-launch seamlessly on next render
+                    res2 = daemon.render({"x": 10.0, "y": 20.0, "yaw_deg": 0.0}, force=True)
+                    self.assertTrue(res2["ok"])
+                    self.assertEqual(len(launches), 2)
+                    self.assertEqual(daemon.status()["state"], "ready")
+                finally:
+                    daemon.close()
+
+    def test_daemon_stop_timeout_kills_process_and_resets_stopping(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            blend = root / "campus.blend"
+            blend.write_bytes(b"BLENDER")
+            cache = root / "cache"
+            daemon = render_daemon.StreetviewRenderDaemon(
+                blend, cache, blender_exe=sys.executable
+            )
+
+            class StuckThread:
+                def __init__(self, release_on_kill: bool):
+                    self.join_calls = []
+                    self.alive = True
+                    self.release_on_kill = release_on_kill
+
+                def is_alive(self):
+                    return self.alive
+
+                def join(self, timeout=None):
+                    self.join_calls.append(timeout)
+
+            class StuckProc:
+                def __init__(self, thread: StuckThread):
+                    self.thread = thread
+                    self.killed = False
+                    self.waited = False
+
+                def kill(self):
+                    self.killed = True
+                    if self.thread.release_on_kill:
+                        self.thread.alive = False
+
+                def wait(self, timeout=None):
+                    self.waited = True
+                    return 0
+
+            # Case 1: thread still alive after first join -> kills proc and recovers cleanly
+            t1 = StuckThread(release_on_kill=True)
+            p1 = StuckProc(t1)
+            with daemon._condition:
+                daemon._thread = t1
+                daemon._process = p1
+                daemon.state = "rendering"
+                daemon._stage = "rendering"
+            st1 = daemon.stop()
+            self.assertTrue(p1.killed)
+            self.assertTrue(p1.waited)
+            self.assertFalse(daemon._stopping)
+            self.assertIsNone(daemon._thread)
+            self.assertIsNone(daemon._process)
+            self.assertEqual(st1["state"], "idle")
+            self.assertEqual(t1.join_calls, [15, 5])
+
+            # Case 2: extreme hang even after kill -> decouples thread, resets _stopping, no deadlock
+            t2 = StuckThread(release_on_kill=False)
+            p2 = StuckProc(t2)
+            with daemon._condition:
+                daemon._thread = t2
+                daemon._process = p2
+                daemon.state = "rendering"
+                daemon._stage = "rendering"
+            st2 = daemon.stop()
+            self.assertTrue(p2.killed)
+            self.assertFalse(daemon._stopping)
+            self.assertIsNone(daemon._thread)
+            self.assertIsNone(daemon._process)
+            self.assertEqual(st2["state"], "idle")
+            self.assertIn("脱钩", st2["error"])
+
+            # Subsequent render must NOT hang because _stopping was cleared and _thread decoupled
+            launches = []
+
+            class QuickProc:
+                def __init__(self):
+                    self._exited = threading.Event()
+                    r_fd, w_fd = os.pipe()
+                    self.stdout = os.fdopen(r_fd, "rb", buffering=0)
+                    self._writer = os.fdopen(w_fd, "wb", buffering=0)
+                    self.stdin = self._Stdin(self)
+                    self._writer.write(b'SVJSON:{"event":"ready","device":"OPTIX"}\n')
+                    self._writer.flush()
+
+                class _Stdin:
+                    def __init__(self, proc):
+                        self.proc = proc
+
+                    def write(self, data: bytes):
+                        msg = json.loads(data.decode("ascii"))
+                        if msg.get("cmd") == "quit":
+                            self.proc.kill()
+                        elif msg.get("out_path"):
+                            Path(msg["out_path"]).parent.mkdir(parents=True, exist_ok=True)
+                            Path(msg["out_path"]).write_bytes(b"\xff\xd8OK")
+                            self.proc._writer.write(
+                                b"SVJSON:" + json.dumps({
+                                    "event": "done", "id": msg["id"], "ok": True, "device": "OPTIX"
+                                }).encode("ascii") + b"\n"
+                            )
+                            self.proc._writer.flush()
+
+                    def flush(self):
+                        pass
+
+                    def close(self):
+                        pass
+
+                def poll(self):
+                    return 0 if self._exited.is_set() else None
+
+                def wait(self, timeout=None):
+                    self._exited.wait(timeout=timeout or 2)
+                    return 0
+
+                def kill(self):
+                    if not self._exited.is_set():
+                        self._exited.set()
+                        try:
+                            self._writer.close()
+                        except OSError:
+                            pass
+
+            def fake_popen(*args, **kwargs):
+                p = QuickProc()
+                launches.append(p)
+                return p
+
+            with mock.patch.object(render_daemon.subprocess, "Popen", side_effect=fake_popen):
+                try:
+                    res = daemon.render({"x": 12.0, "y": 24.0, "yaw_deg": 0.0})
+                    self.assertTrue(res["ok"])
+                    self.assertEqual(len(launches), 1)
+                finally:
+                    daemon.close()
 
 
 class HelperTest(unittest.TestCase):
@@ -2663,7 +3043,9 @@ class SyncCatalogTest(unittest.TestCase):
             self.assertEqual(res["missing_total"], 1)
             self.assertEqual(res["photo_total"], 2)
             self.assertEqual(res["sidecar_total"], 3)
-            self.assertEqual(res["actions"], {"create": 4})
+            self.assertEqual(res["road_total"], 1)
+            # 1 catalog + 3 sidecars + 1 roads overview + 1 per-road archive
+            self.assertEqual(res["actions"], {"create": 6})
 
             # Original videos and photos are strictly untouched
             for path in raw_files:
@@ -2711,6 +3093,30 @@ class SyncCatalogTest(unittest.TestCase):
             self.assertIn("待入库提醒", sc_new_text)
             self.assertIn("extract_l1.py", sc_new_text)
 
+            # Roads archive folder and overview + per-road markdown
+            roads_dir = media / sync_catalog.ROADS_ARCHIVE_DIR
+            overview_path = roads_dir / sync_catalog.ROADS_OVERVIEW_NAME
+            self.assertTrue(overview_path.is_file())
+            overview_text = overview_path.read_text(encoding="utf-8")
+            self.assertIn("校园道路实拍索引总览（AI 维护）", overview_text)
+            self.assertIn("已覆盖道路数 | 1 条", overview_text)
+            self.assertIn(f"../{sync_catalog._md_link('视频索引与状态总览.md')}", overview_text)
+
+            road_files = [p for p in roads_dir.glob("*.md") if p.name != sync_catalog.ROADS_OVERVIEW_NAME]
+            self.assertEqual(len(road_files), 1)
+            road_text = road_files[0].read_text(encoding="utf-8")
+            self.assertIn("00:00 – 01:30", road_text)
+            self.assertIn("../walk_group/campus%20tour%20%281%29.md", road_text)
+            self.assertIn("../night_group/evening_loop.md", road_text)
+            self.assertIn("campus tour (1).mp4", road_text)
+            self.assertIn("evening_loop.mov", road_text)
+            self.assertIn("关键实拍观察", road_text)
+            self.assertIn("无法辨认 / 待核项", road_text)
+            self.assertIn("画质较差趟次", road_text)
+
+            # Catalog links to roads overview
+            self.assertIn(sync_catalog.ROADS_ARCHIVE_DIR, catalog_text)
+
             # Second run is completely idempotent
             res2 = sync_catalog.sync_catalog(
                 media_root=media,
@@ -2718,7 +3124,7 @@ class SyncCatalogTest(unittest.TestCase):
                 local_dir=local,
                 generated_date="2026-12-29",
             )
-            self.assertEqual(res2["actions"], {"unchanged": 4})
+            self.assertEqual(res2["actions"], {"unchanged": 6})
 
     def test_sync_catalog_same_stem_collision_uses_ext_suffix(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -2789,10 +3195,68 @@ class SyncCatalogTest(unittest.TestCase):
             self.assertEqual(bad_code, 1)
             self.assertIn("找不到映射文件", err_buf.getvalue())
 
+    def test_sync_catalog_road_archive_collision_safety(self):
+        self.assertEqual(sync_catalog._sanitize_filename_part('a/b:c*?"<>|'), "a_b_c")
+        self.assertEqual(sync_catalog._sanitize_filename_part("CON"), "未命名")
+        self.assertEqual(sync_catalog._sanitize_filename_part("   ...  "), "未命名")
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            media = root / "media"
+            routes = root / "routes"
+            (media / "clips").mkdir(parents=True)
+            routes.mkdir()
+            (media / "clips" / "r1.mp4").write_bytes(b"MP4")
+            (media / "clips" / "r2.mp4").write_bytes(b"MP4")
+
+            # Pick two distinct roads (including potential unnamed roads)
+            roads_iter = iter(self.catalog["roads_by_id"].values())
+            road_a = next(roads_iter)
+            road_b = next(roads_iter)
+
+            def make_named(vid: str, road: dict, title: str, direction: str):
+                r = make_route(self.catalog, vid)
+                r["title"] = title
+                seg = r["segments"][0]
+                seg["road"] = {
+                    "osm_id": road["osm_id"],
+                    "part": road["part"],
+                    "segment_key": road["segment_key"],
+                    "road_name": "未命名",
+                    "direction": direction,
+                }
+                seg["anchors"][0]["xy"] = [round(road["xy"][0][0], 1), round(road["xy"][0][1], 1)]
+                return r
+
+            r1 = make_named("vid-202612-col-01", road_a, "路一", "forward")
+            r2 = make_named("vid-202612-col-02", road_b, "路二", "reverse")
+            common.write_json_lf(routes / f"{r1['video_id']}.json", r1)
+            common.write_json_lf(routes / f"{r2['video_id']}.json", r2)
+            smap = root / "map.json"
+            common.write_json_lf(smap, {
+                "clips/r1.mp4": r1["video_id"],
+                "clips/r2.mp4": r2["video_id"],
+            })
+
+            res = sync_catalog.sync_catalog(
+                media_root=media,
+                routes_dir=routes,
+                source_map_path=smap,
+                generated_date="2026-12-29",
+            )
+            self.assertEqual(res["road_total"], 2)
+            road_dir = media / sync_catalog.ROADS_ARCHIVE_DIR
+            files = sorted(p.name for p in road_dir.glob("*.md") if p.name != sync_catalog.ROADS_OVERVIEW_NAME)
+            self.assertEqual(len(files), 2)
+            self.assertTrue(any(str(road_a["osm_id"]) in name for name in files))
+            self.assertTrue(any(str(road_b["osm_id"]) in name for name in files))
+
     def test_sync_catalog_source_contains_no_private_paths(self):
-        src = (Path(__file__).resolve().parent / "sync_catalog.py").read_text(encoding="utf-8")
-        self.assertIsNone(re.search(r"[A-Za-z]:[/\\]", src))
-        self.assertNotIn("".join(("One", "Drive")), src)
+        base = Path(__file__).resolve().parent
+        for fname in ("sync_catalog.py", "render_daemon.py", "build.py"):
+            src = (base / fname).read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"(?<![A-Za-z])[A-Za-z]:[/\\]", src), fname)
+            self.assertNotIn("".join(("One", "Drive")), src, fname)
 
 
 if __name__ == "__main__":

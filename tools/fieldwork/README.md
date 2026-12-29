@@ -14,10 +14,10 @@
 | `common.py` | 十区、光照时段（`time_of_day`: `day`/`night`/`mixed`）、五档评级（`excellent`/`good`/`fair`/`poor` 与未拍 `uncovered`）及观察类别常量（含 `greenery` 行道树绿化与 `roadside_facility` 路侧设施）、UTF-8 BOM 安全 CSV 读取、[base.json](../../src/campus/terrain74/inputs/geo/base.json) 与进度表映射（606 逻辑路 / 628 折线段、主要道路 `road_tier` 分级、372 栋登记楼 / 235 轮廓 / 6 处共享轮廓 / 128 栋未定位楼栋）、校内平面坐标校验与周边候选查询 |
 | `extract_l1.py` | 0-token L1 预处理：调用 `ffprobe`/`ffmpeg` 读基础元信息（丢弃设备型号与原始 GPS），按 `0.2 fps`（短片 `0.5 fps`）生成带时间戳的 3×3 九宫格联系表、缩略图、本机 `manifest.local.json`、周边候选清单与含 `time_of_day`/`rating`/`scenery_note` 示例的 `.draft.json` 草稿 |
 | `extract_l2.py` | L2 开工按需精抽：按 `video_id` 与起止秒从本机原片截取原分辨率高清帧到 `<local-dir>/l2_frames/<site-id>/`，用于具体楼栋或路段精修前建档 |
-| `sync_catalog.py` | 本机素材库 Markdown 索引同步：结合公开 L1 路书与本机 `<local-dir>/source_map.local.json`、`manifest.local.json`、`l2_*`，在素材库根目录生成总台账并在各原视频同目录生成同名 `.md` 侧记卡（只写 `.md`，绝不改动原片，也不进 Git） |
+| `sync_catalog.py` | 本机素材库 Markdown 索引同步：结合公开 L1 路书与本机 `<local-dir>/source_map.local.json`、`manifest.local.json`、`l2_*`，在素材库根目录生成总台账、在各原视频同目录生成同名 `.md` 侧记卡，并在 `按道路整理（AI维护）/` 下生成道路总览与逐路 `.md` 档案（零物理切片、只写 `.md`，绝不改动原片，也不进 Git） |
 | `validate.py` | 确定性门禁校验器：检查 [route.v1.schema.json](../../docs/progress/fieldwork/schema/route.v1.schema.json) 结构（向后兼容旧版路书，支持 `time_of_day`、五档 `rating`、锚点 `scenery_note`）、底图道路与楼栋主键、三态事实、夜景/晃动防脑补规则与夜景 `excellent` 提示、校内坐标边界、隐私脱敏正则，以及跨文件对向配对与单文件往返（`-rt-`）双向绑路对称性告警 |
 | `build.py` | 编译期裁瘦底图（保留 `width_m` 与 `road_tier` 主要道路分级）并合并 [roads.csv](../../docs/progress/districts/roads.csv)、[exteriors.csv](../../docs/progress/districts/exteriors.csv)、[buildings.csv](../../docs/progress/districts/buildings.csv) 与已校验 L1 路书，生成日/夜分桶统计、`road_spans` 逐处最优评级与 `road_passes` 逐趟索引，输出静态站点到 `.wushan-parts/fieldwork/`（不进 Git），支持 `--serve` 多线程本机只读预览、3D 引擎托管与按需 Cycles 街景接口 |
-| `render_daemon.py` | 本机 Cycles 街景渲染守护模块：懒启动单个后台 Blender 进程，按校内坐标量化缓存键，自动去重排队并在空闲超时或服务关闭时干净回收子进程 |
+| `render_daemon.py` | 本机 Cycles 街景渲染守护模块：懒启动单个后台 Blender 进程，解析 Cycles stdout 实时进度并估算剩余时间（`stage`/`stage_label`/`progress`/`elapsed_sec`/`eta_sec`/`sample`/`total_samples`/`first_frame_done`），支持 `stop()` 主动释放显存/内存并保留再次懒启动能力 |
 | `blender_streetview_worker.py` | 由 `render_daemon.py` 调用的后台 Blender 街景工作脚本：根据实拍地图坐标贴地求高、按需裁切周边场景并以 OPTIX/CUDA/CPU 渲染单帧 JPG |
 | `test_fieldwork.py` | 标准库 `unittest` 回归测试：覆盖真实底图与 `road_tier` 分级、`road_spans` 投影切分、`/__local__/` 与 `/_local/` 白名单、HTTP 206 Range 流、3D 引擎 `.gz` 静态头规则与街景渲染接口，以及多类隐私泄露、时段矛盾、夜景强填细部、非法引用反例的自动拦截 |
 | `web/` | 零构建纯静态 Canvas 2D 覆盖地图前端（`index.html`、`app.css`、`map.js`、`sidebar.js`、`local_mount.js`、`compare.js`、`streetview.js`、`app.js`），含独立严格 CSP，适配桌面与触屏 |
@@ -92,7 +92,7 @@ python3 -I tools/fieldwork/build.py \
 常用街景相关参数（均仅在 `--serve` 生效，**绝不向 `--out` 拷贝任何引擎文件或缓存图**）：
 
 - `--engine-dir <dir>`：已构建的 3D 校园引擎静态目录，以只读方式挂载到 `/_local/engine/`，沿用 `engine/scripts/serve.mjs` 的 MIME 与预压缩 `.gz` 规则（引擎自行解压的 `.gz` 资产绝不误加 `Content-Encoding: gzip`）；
-- `--blend-file <path>`：整校 `.blend` 底本路径，启用 `/_local/streetview/status`、`/warmup`、`/render` 与 `/cache/<key>.jpg` 本机只读/缓存接口（服务退出时自动回收后台 Blender 进程）；
+- `--blend-file <path>`：整校 `.blend` 底本路径，启用 `/_local/streetview/status`（含分段进度与预估倒计时字段）、`/warmup`、`/render`、`/stop`（主动停止后台 Blender 释放内存与显存，可再次懒启动）与 `/cache/<key>.jpg` 本机只读/缓存接口（服务退出时自动回收后台 Blender 进程）；
 - `--blender <exe>`：可选，显式指定 Blender 可执行文件路径（不传则自动探测 `PATH` 与系统标准安装目录）；
 - `--streetview-cache <dir>`：可选，街景 Cycles 渲染缓存目录（默认 `<local-dir>/streetview_renders`，未传 `--local-dir` 时默认构建目录同级 `streetview_renders`；传空字符串禁用）。
 
@@ -108,9 +108,9 @@ python3 -I tools/fieldwork/extract_l2.py \
 
 默认输出到 `<local-dir>/l2_frames/<site-id>/`，可用 `--out` 覆盖输出目录，`--fps` 默认 `1.0`。
 
-### 5. 同步本机素材库总台账与逐片 `.md` 侧记卡
+### 5. 同步本机素材库总台账、逐片侧记卡与按道路档案
 
-可在任意本机原片素材库目录运行 `sync_catalog.py`，结合公开 L1 路书与 `<local-dir>`（含私密原片映射 `source_map.local.json`、`manifest.local.json` 及 `l2_frames/`、`l2_dossiers/`），在素材库根目录生成 `视频索引与状态总览.md`，并在每条视频同目录生成同名 `.md` 侧记卡（若同目录存在同名不同后缀视频，自动退化为 `<名>.<后缀>.md` 防覆盖）：
+可在任意本机原片素材库目录运行 `sync_catalog.py`，结合公开 L1 路书与 `<local-dir>`（含私密原片映射 `source_map.local.json`、`manifest.local.json` 及 `l2_frames/`、`l2_dossiers/`），在素材库根目录生成 `视频索引与状态总览.md`，在每条视频同目录生成同名 `.md` 侧记卡（若同目录存在同名不同后缀视频，自动退化为 `<名>.<后缀>.md` 防覆盖），并在 `按道路整理（AI维护）/` 目录生成 `道路实拍索引总览.md` 与逐路 `<片区名>_<路名>_<osm_id>.md` 档案（零物理切片，列出正/反/原地分段原视频相对链接与 `mm:ss – mm:ss` 时间段）：
 
 ```sh
 python3 -I tools/fieldwork/sync_catalog.py \

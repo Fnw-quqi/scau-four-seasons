@@ -26,6 +26,8 @@ function createApp(data, bundle) {
     viewMode: 'passes',
     primaryOnly: false,
     priority: false,
+    inspectorOpen: false,
+    guideDismissed: false,
     route: null,
     segment: null,
     feature: null,
@@ -34,6 +36,13 @@ function createApp(data, bundle) {
     filtered: null,
   };
 
+  const mainEl = document.querySelector('main');
+  const moreToggle = $('more-toggle');
+  const morePanel = $('more-panel');
+  const moreDot = $('more-dot');
+  const inspectorToggle = $('inspector-toggle');
+  const mapGuide = $('map-guide');
+
   const polygons = new Map(data.buildings_geo.map(p => [p.poly_id, p]));
   const districts = new Map(data.districts.map(d => [d.id, d]));
   const routesById = new Map(bundle.routes.map(r => [r.video_id, r]));
@@ -41,11 +50,36 @@ function createApp(data, bundle) {
     select(item, focus, search, hitInfo, worldPoint);
   });
 
+  function hideGuide() {
+    if (state.guideDismissed) return;
+    state.guideDismissed = true;
+    mapGuide.hidden = true;
+  }
+
+  function setMoreOpen(open) {
+    morePanel.hidden = !open;
+    moreToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  function updateMoreDot() {
+    const active = Boolean(state.district || state.primaryOnly || state.priority || local.isReady());
+    moreDot.hidden = !active;
+  }
+
+  function setInspectorOpen(open) {
+    state.inspectorOpen = Boolean(open);
+    mainEl.classList.toggle('inspector-open', state.inspectorOpen);
+    inspectorToggle.setAttribute('aria-expanded', String(state.inspectorOpen));
+    inspectorToggle.textContent = state.inspectorOpen ? '📋 收起详细档案栏' : '📋 展开详细档案栏';
+    if (!state.inspectorOpen) inspector.expand(false);
+  }
+
   const local = new LocalMount({
     notify,
     onPlay: pauseAnimation,
     onSeek: t => seek(t, false),
     onChange: () => {
+      updateMoreDot();
       inspector.refresh();
       streetview.refreshMedia();
     },
@@ -63,37 +97,64 @@ function createApp(data, bundle) {
     map,
     notify,
     onBeforeOpen: () => {
+      hideGuide();
+      setMoreOpen(false);
+      setInspectorOpen(false);
       streetview.close();
       pause();
     },
   });
 
   const streetview = new StreetviewWorkbench({
-    map, routesById, local, compare,
+    map, routesById, local, compare, notify,
     onBeforeOpen: () => {
+      hideGuide();
+      setMoreOpen(false);
       if (compare.open) compare.setOpen(false);
-      if (state.route) closeRoute();
-      inspector.expand(false);
+      if (state.route) closeRoute(false);
+      setInspectorOpen(false);
     },
     onClose: () => {
+      state.feature = null;
+      state.hitInfo = null;
       if (inspector.tab === 'routes') inspector.refresh();
     },
   });
+
   function showStreetview(item, hitInfo, worldPoint) {
-    inspector.expand(false);
+    hideGuide();
+    setMoreOpen(false);
+    setInspectorOpen(false);
     streetview.openAt(item, hitInfo, worldPoint);
   }
+
   const inspector = new Inspector(data, bundle, state, {
     select, route: openRoute, notify, streetview: showStreetview,
     activeRoute: () => streetview.open ? streetview.target?.route : state.route,
   }, local);
-  $('streetview-toggle').onclick = () => {
-    if (streetview.minimized) streetview.layout('split');
-    else if (streetview.open) streetview.close();
-    else if (state.feature?.segment_key) showStreetview(state.feature, state.hitInfo);
-    else if (state.route) streetview.openRoute(state.route, state.t);
-    else showStreetview();
+
+  moreToggle.onclick = () => setMoreOpen(morePanel.hidden);
+  inspectorToggle.onclick = () => {
+    const next = !state.inspectorOpen;
+    setInspectorOpen(next);
+    if (next) {
+      inspector.show(inspector.tab || 'detail', true);
+      setMoreOpen(false);
+    }
   };
+  $('inspector-close').onclick = () => setInspectorOpen(false);
+
+  $('streetview-toggle').onclick = () => {
+    setMoreOpen(false);
+    if (streetview.open) streetview.close();
+    else if (state.feature?.segment_key) showStreetview(state.feature, state.hitInfo);
+    else if (state.route) {
+      hideGuide();
+      setInspectorOpen(false);
+      streetview.openRoute(state.route, state.t);
+    } else showStreetview();
+  };
+
   const input = $('search'), results = $('results'), scrub = $('scrub');
   const timeButtons = document.querySelectorAll('#time-mode [data-time]');
   const viewButtons = document.querySelectorAll('#view-mode [data-view]');
@@ -188,6 +249,7 @@ function createApp(data, bundle) {
     $('pass-legend').hidden = state.viewMode !== 'passes';
     $('primary-roads').setAttribute('aria-pressed', String(state.primaryOnly));
     $('priority').setAttribute('aria-pressed', String(state.priority));
+    updateMoreDot();
 
     const prefix = modePrefix[state.timeMode];
     const kind = state.primaryOnly ? '主路' : '道路';
@@ -221,7 +283,7 @@ function createApp(data, bundle) {
          (state.primaryOnly && inferRoadTier(state.feature) !== 'primary'))) {
       const u = state.hitInfo.u;
       state.hitInfo = Number.isFinite(u) ? { u, timeMode: state.timeMode } : null;
-      map.select(state.feature);
+      if (!streetview.open) map.select(state.feature);
     } else if (state.hitInfo) {
       state.hitInfo = { ...state.hitInfo, timeMode: state.timeMode };
     }
@@ -234,7 +296,7 @@ function createApp(data, bundle) {
       state.primaryOnly,
       state.viewMode
     );
-    if (fitDistrict) map.fitBBox(districts.get(state.district)?.bbox);
+    if (fitDistrict && !streetview.open) map.fitBBox(districts.get(state.district)?.bbox);
 
     if (preserveScroll) inspector.refresh();
     else inspector.show(inspector.tab, false);
@@ -251,6 +313,7 @@ function createApp(data, bundle) {
 
   function setDistrict(id) {
     if (state.route) closeRoute(false);
+    if (streetview.open) streetview.close();
     state.feature = null;
     state.hitInfo = null;
     map.select(null);
@@ -262,29 +325,34 @@ function createApp(data, bundle) {
 
   function select(item, focus = false, search = false, hitInfo = null, worldPoint = null) {
     if (item?.kind === 'route_track') {
-      if (streetview.open) {
-        state.feature = state.hitInfo = null;
-        map.select(null);
-        showStreetview(item, hitInfo, worldPoint);
-        inspector.show('routes', false);
-        return;
-      }
-      if (!routeMatchesTime(item.route, state.timeMode)) {
-        state.timeMode = 'all';
-      }
-      openRoute(item.route, item.t ?? 0, true);
+      state.feature = null;
+      state.hitInfo = null;
+      showStreetview(item, hitInfo, worldPoint);
       return;
     }
     const building = item?.exterior_status;
     const unmapped = building && item.poly_id == null;
     const feature = building && !unmapped ? polygons.get(item.poly_id) : item;
+    if (!feature) {
+      state.feature = null;
+      state.hitInfo = null;
+      map.select(null);
+      if (state.inspectorOpen) inspector.show('detail', false);
+      return;
+    }
+    if (feature.segment_key) {
+      // Clicking any road always enters focused spotlight road streetview.
+      state.feature = feature;
+      state.hitInfo = hitInfo;
+      showStreetview(feature, hitInfo, worldPoint);
+      if (state.inspectorOpen) inspector.show('detail', false);
+      return;
+    }
     state.feature = feature;
-    state.hitInfo = feature?.segment_key ? hitInfo : null;
-    map.select(feature, focus, feature?.segment_key ? worldPoint : null, state.hitInfo);
-    const comparing = streetview.open && feature?.segment_key;
-    if (comparing) showStreetview(feature, hitInfo, worldPoint);
-    inspector.show(unmapped && search ? 'unmapped' : 'detail', Boolean(feature) && !comparing);
-    if (!feature) inspector.expand(false);
+    state.hitInfo = null;
+    map.select(feature, focus, null, null);
+    setInspectorOpen(true);
+    inspector.show(unmapped && search ? 'unmapped' : 'detail', true);
   }
 
   function suggest() {
@@ -313,7 +381,10 @@ function createApp(data, bundle) {
       row.onclick = () => {
         results.hidden = true;
         input.value = route.title;
-        openRoute(route, 0, true);
+        hideGuide();
+        setInspectorOpen(false);
+        if (!routeMatchesTime(route, state.timeMode)) setTimeMode('all', true);
+        streetview.openRoute(route, 0, false);
       };
       results.append(row);
       totalShown += 1;
@@ -331,7 +402,7 @@ function createApp(data, bundle) {
       let info;
       if (item.segment_key) {
         const rRating = getCoverageForTime(bundle.road_coverage[item.osm_id], state.timeMode).best_rating;
-        info = `${ROAD_TIER_LABEL[inferRoadTier(item)]} · ${RATING_LABEL[rRating]} · ${item.segment_key}`;
+        info = `${ROAD_TIER_LABEL[inferRoadTier(item)]} · ${RATING_LABEL[rRating]}`;
       } else {
         const bRating = getCoverageForTime(bundle.building_coverage[item.id], state.timeMode).best_rating;
         info = `${item.id} · ${item.poly_id == null ? '未定位' : item.exterior_status} · ${RATING_LABEL[bRating]}`;
@@ -357,6 +428,7 @@ function createApp(data, bundle) {
       if (state.viewMode === btn.dataset.view) return;
       state.viewMode = btn.dataset.view;
       applyState({ preserveScroll: true });
+      if (streetview.open) map.invalidate();
     };
   }
 
@@ -368,6 +440,7 @@ function createApp(data, bundle) {
   $('priority').onclick = () => {
     state.priority = !state.priority;
     $('priority').setAttribute('aria-pressed', String(state.priority));
+    updateMoreDot();
     map.filter(
       state.district,
       state.priority,
@@ -375,7 +448,10 @@ function createApp(data, bundle) {
       state.timeMode,
       state.primaryOnly
     );
-    if (state.priority) inspector.show('gaps', false);
+    if (state.priority && !streetview.open) {
+      setInspectorOpen(true);
+      inspector.show('gaps', true);
+    }
   };
 
   input.onfocus = input.oninput = suggest;
@@ -395,14 +471,27 @@ function createApp(data, bundle) {
       (item?.tagName === 'BUTTON' ? item : input).focus();
     }
   };
-  const dismiss = e => { if (!$('search-box').contains(e.target)) results.hidden = true; };
+
+  const dismiss = e => {
+    if (!$('search-box').contains(e.target)) results.hidden = true;
+    if (!$('more-menu').contains(e.target)) setMoreOpen(false);
+  };
   document.addEventListener('pointerdown', dismiss);
   document.addEventListener('focusin', dismiss);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !morePanel.hidden) {
+      e.preventDefault();
+      setMoreOpen(false);
+      moreToggle.focus();
+    }
+  });
+
   $('district').onchange = e => setDistrict(e.target.value);
   $('plus').onclick = () => map.zoom(1.45);
   $('minus').onclick = () => map.zoom(1 / 1.45);
   $('reset').onclick = () => setDistrict('');
-  $('legend').open = !matchMedia('(max-width: 899px), (max-height: 600px)').matches;
+  // Start with legend collapsed so the full-screen map feels crisp and uncluttered.
+  $('legend').open = false;
 
   function openRoute(route, t, play) {
     if (!routeMatchesTime(route, state.timeMode)) {
@@ -413,11 +502,8 @@ function createApp(data, bundle) {
     }
     if (streetview.open) {
       state.feature = state.hitInfo = null;
-      map.select(null);
       if (map.timeMode !== state.timeMode || map.district !== state.district) applyState();
       streetview.openRoute(route, t, play);
-      inspector.show('routes', false);
-      inspector.expand(false);
       return;
     }
     const changed = state.route !== route;
@@ -436,6 +522,7 @@ function createApp(data, bundle) {
       local.select(route.video_id, t);
     }
     seek(t);
+    setInspectorOpen(true);
     if (changed || inspector.tab !== 'routes') inspector.show('routes');
     else inspector.expand(true);
     if (play) start();
@@ -519,6 +606,7 @@ function createApp(data, bundle) {
   window.addEventListener('pagehide', pause);
 
   setDistrict('');
+  setInspectorOpen(false);
   $('map-message').hidden = true;
   local.init();
   compare.init();

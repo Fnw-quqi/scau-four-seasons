@@ -31,7 +31,7 @@ import {pick} from '../view/pick'
 import {Controls} from './input'
 import {CampusRoom} from '../online/client'
 import {HUD} from '../ui/hud'
-import {attachStreetviewBridge} from './streetviewBridge'
+import {applyStreetviewCamera,attachStreetviewBridge} from './streetviewBridge'
 import {loadJournal} from '../ui/stampArt'
 import './style.css'
 import '../ui/fieldControls.css'
@@ -98,6 +98,12 @@ async function start(){
   const [control]=await Promise.all([layer?.connect(w,view,data,courtyard),view.player.ready,view.landscape?.prime(w.actor.p),view.warmCast()])
   status(95,'绘制街景')
   addEventListener('resize',()=>view.resize())
+  const streetviewEmbed=params.get('embed')==='streetview'
+  const streetviewActive=streetviewEmbed&&!!window.parent&&window.parent!==window
+  // Enter first-person eye-level view before openingView resolves the initial
+  // camera and shaders, so streetview embed never boots into a chase camera.
+  if(streetviewActive&&params.get('first_person')!=='false')
+    applyStreetviewCamera({w,view,firstPerson:true})
   const openingView=!capture&&view.landscape
   if(openingView){
     // Resolve the real chase camera, lights and viewshed behind the boot
@@ -129,7 +135,6 @@ async function start(){
     },true)
   }
   const {portraits,motion:previewMotion}=attachAtelier(w,data,hud,()=>!!playback)
-  const streetviewEmbed=params.get('embed')==='streetview'
   const admission=attachAdmission(w,data,hud,student,route,capture,()=>!!playback)
   const room=w.def.id==='campus'&&!capture&&!guest&&!streetviewEmbed?new CampusRoom(w,view,hud,data,manifest.maps[mapId].version,manifest.maps[mapId].mods,studentPrint(student,view)):undefined
   const mods=__MODULAR__?new ModSpace(__MOD_CATALOG__.filter(r=>w.def.id==='campus'||r.mode==='gear'),{
@@ -276,6 +281,28 @@ async function start(){
     command:(cmd:Cmd)=>w.request(cmd,'agent'),...(w.debug?{debug:(cmd:Cmd)=>w.request(cmd,'debug')}:{})
   }
   let then=performance.now(),sim=then,acc=0,paintedPhone=false,lastWidth=0,lastHeight=0,lastLift=-1,lastDisplay=-1,lastTap=-1
+  let rafId=0,loopPaused=false,started=false,advanceTimer:ReturnType<typeof setInterval>|undefined
+  function stopFrame(){
+    if(rafId){cancelAnimationFrame(rafId);rafId=0}
+  }
+  function scheduleFrame(){
+    if(capture||loopPaused||rafId)return
+    rafId=requestAnimationFrame(frame)
+  }
+  function setPaused(paused:boolean){
+    if(loopPaused===paused)return
+    loopPaused=paused
+    if(paused){
+      stopFrame()
+      return
+    }
+    sim=then=performance.now()
+    acc=0
+    if(!capture&&started&&!document.hidden){
+      if(streetviewEmbed)pacing.draw(sim,0,hud.paused)
+      scheduleFrame()
+    }
+  }
   // Draw the first contact at the end of this fixed step. A missed GPU
   // submission must never stall the clock, the controls, or the next fall.
   let pendingContact=-1
@@ -293,7 +320,7 @@ async function start(){
     const at=displayTime===undefined?now:Math.max(sim,displayTime)
     const seconds=Math.min(.12,(at-sim)*.001)
     sim=at
-    if(hud.paused||document.hidden||view.journey.waiting||view.transit?.hold)return
+    if(loopPaused||hud.paused||document.hidden||view.journey.waiting||view.transit?.hold)return
     const tick=w.state.tick
     acc+=seconds
     while(acc>=DT){
@@ -305,10 +332,12 @@ async function start(){
     pacing.recordSim(performance.now()-now,w.state.tick-tick)
   }
   function frame(t:number){
+    rafId=0
+    if(loopPaused)return
     const dt=Math.min(.12,Math.max(0,(t-then)*.001))
     then=t
     input.pollPad(dt)
-    if(hud.editing){sim=t;requestAnimationFrame(frame);return}
+    if(hud.editing){sim=t;scheduleFrame();return}
     advance(movement&&!view.software?t:undefined)
     room?.update()
     mods?.update(dt)
@@ -328,13 +357,29 @@ async function start(){
       lastWidth=canvas.width;lastHeight=canvas.height
     }
     streetview?.tick()
-    requestAnimationFrame(frame)
+    scheduleFrame()
   }
-  const streetview=attachStreetviewBridge({w,view,hud,params})
-  document.addEventListener('visibilitychange',()=>{sim=then=performance.now();acc=0})
+  const streetview=attachStreetviewBridge({
+    w,view,hud,params,
+    onPause:()=>setPaused(true),
+    onResume:()=>setPaused(false),
+  })
+  const onVisibilityChange=()=>{
+    sim=then=performance.now();acc=0
+    if(document.hidden){if(streetviewEmbed)stopFrame()}
+    else if(started&&!loopPaused&&!capture)scheduleFrame()
+  }
+  const onPageHide=()=>{
+    stopFrame()
+    if(advanceTimer!==undefined){clearInterval(advanceTimer);advanceTimer=undefined}
+    document.removeEventListener('visibilitychange',onVisibilityChange)
+    streetview?.dispose()
+  }
+  document.addEventListener('visibilitychange',onVisibilityChange)
+  addEventListener('pagehide',onPageHide)
   if(capture)view.frame(.018);else pacing.draw(performance.now(),openingView?0:.018,false)
   sim=then=performance.now()
-  if(view.software&&!capture)setInterval(advance,24)
+  if(view.software&&!capture)advanceTimer=setInterval(advance,24)
   Object.assign(window,{wushan:api})
   // Routes may display an entry already in this world's catalogue. They never
   // install or start it, or pass unrecognised fragments to the action router.
@@ -352,7 +397,8 @@ async function start(){
   if(manifest.prints&&hud.phone.stamps){
     void loadJournal(inflate(manifest.prints)).then(ok=>{if(ok)hud.refreshPrints()})
   }
-  if(!capture){if(!streetviewEmbed&&!courtyard&&!guest&&!hud.editing)hud.introduceLook();requestAnimationFrame(frame)}
+  started=true
+  if(!capture){if(!streetviewEmbed&&!courtyard&&!guest&&!hud.editing)hud.introduceLook();scheduleFrame()}
 }
 start().catch(e=>{
   status(1,e?.message??String(e))

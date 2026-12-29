@@ -4,9 +4,14 @@ import assert from 'node:assert/strict'
 import {forward,wave} from '../src/kernel/math'
 import {postcard} from '../src/app/entry'
 import {
+  DEFAULT_PITCH_DEG,
+  DEFAULT_PITCH_RAD,
+  applyStreetviewCamera,
+  attachStreetviewBridge,
   buildHereFragment,
   mapYawToCompassDeg,
   mapYawToEngineYaw,
+  parseStreetviewControl,
   parseTeleportPayload,
   poseChanged,
   prepareActorForTeleport,
@@ -364,5 +369,159 @@ test('prepareActorForTeleport gracefully exits riding, seating and transitions b
     assert.equal(w.actor.seated,null)
     assert.deepEqual(released,['shuttle.1'])
     assert.equal(ridingFlag,false)
+  }
+})
+
+test('parseStreetviewControl validates pause and resume messages',()=>{
+  assert.equal(parseStreetviewControl({type:'wushan.streetview.pause'}),'pause')
+  assert.equal(parseStreetviewControl({type:'wushan.streetview.resume'}),'resume')
+  assert.equal(parseStreetviewControl({type:'wushan.streetview.teleport',x:0,y:0,yaw_deg:0}),undefined)
+  assert.equal(parseStreetviewControl({type:'other'}),undefined)
+  assert.equal(parseStreetviewControl(null),undefined)
+  assert.equal(parseStreetviewControl('wushan.streetview.pause'),undefined)
+})
+
+test('applyStreetviewCamera enforces first-person eye-level -4 deg pitch and resets orbit/rear view',()=>{
+  const lookCalls:[number,number][]=[],frameCalls:number[]=[]
+  const w={
+    actor:{yaw:1.2,pitch:-0.7226}, // simulate stale -41.4 deg downward pitch
+    movement:{look(yaw:number,pitch:number){lookCalls.push([yaw,pitch])}},
+  }
+  const view={
+    first:false,
+    orbit:{angle:0.4,radius:5,height:2} as {angle:number;radius:number;height:number}|undefined,
+    lookBehind:true,
+    frame(dt:number){frameCalls.push(dt)},
+  }
+  assert.equal(DEFAULT_PITCH_DEG,-4)
+  applyStreetviewCamera({w:w as never,view,firstPerson:true,syncFrame:true})
+  assert.equal(view.first,true)
+  assert.equal(view.orbit,undefined)
+  assert.equal(view.lookBehind,false)
+  assert.ok(Math.abs(w.actor.pitch-DEFAULT_PITCH_RAD)<1e-9)
+  assert.ok(Math.abs(w.actor.pitch*180/Math.PI-(-4))<1e-6)
+  assert.deepEqual(lookCalls,[[1.2,DEFAULT_PITCH_RAD]])
+  assert.deepEqual(frameCalls,[0])
+
+  // Extreme pitch input is clamped to engine pitch bounds
+  applyStreetviewCamera({w:w as never,view,firstPerson:false,pitchRad:-9})
+  assert.equal(view.first,false)
+  assert.equal(w.actor.pitch,-1.25)
+})
+
+test('attachStreetviewBridge forces -4 deg first-person before ready, handles pause/resume and blocks cross-origin',()=>{
+  const origin='https://campus.example'
+  const listeners=new Map<string,Set<(ev:unknown)=>void>>()
+  const sent:{msg:unknown;target:string}[]=[]
+  const parent={
+    postMessage(msg:unknown,target:string){sent.push({msg,target})},
+  }
+  const styleNodes=new Map<string,unknown>()
+  const prevWindow=(globalThis as Record<string,unknown>).window
+  const prevDocument=(globalThis as Record<string,unknown>).document
+  const prevPerf=(globalThis as Record<string,unknown>).performance
+  ;(globalThis as Record<string,unknown>).window={
+    parent,
+    location:{origin,hash:''},
+    addEventListener(type:string,fn:(ev:unknown)=>void){
+      if(!listeners.has(type))listeners.set(type,new Set())
+      listeners.get(type)!.add(fn)
+    },
+    removeEventListener(type:string,fn:(ev:unknown)=>void){
+      listeners.get(type)?.delete(fn)
+    },
+  }
+  ;(globalThis as Record<string,unknown>).document={
+    documentElement:{dataset:{}},
+    getElementById:(id:string)=>styleNodes.get(id)??null,
+    createElement:()=>({id:'',textContent:''}),
+    head:{append:(el:{id:string})=>{styleNodes.set(el.id,el)}},
+  }
+  ;(globalThis as Record<string,unknown>).performance={now:()=>1000}
+
+  try{
+    const dir=forward(0,DEFAULT_PITCH_RAD)
+    let pitchOnFrame=NaN
+    let frameCount=0
+    const lookCalls:[number,number][]=[],pauseEvents:string[]=[]
+    const w={
+      def:{id:'campus'},
+      state:{weather:{season:'spring'},hour:14},
+      actor:{p:[10,0,-20] as [number,number,number],yaw:0,pitch:-0.7226,riding:null,seated:null,transition:null},
+      movement:{look(yaw:number,pitch:number){lookCalls.push([yaw,pitch])}},
+      run(){},
+      step(){},
+      request(){},
+    }
+    const view={
+      first:false,
+      orbit:{angle:0,radius:5,height:2} as {angle:number;radius:number;height:2}|undefined,
+      lookBehind:true,
+      camera:{
+        fov:56,
+        aspect:16/9,
+        position:{x:10,y:1.6,z:-20},
+        getWorldDirection(out:{set?:(x:number,y:number,z:number)=>void;x:number;y:number;z:number}){
+          const d=forward(w.actor.yaw,w.actor.pitch)
+          out.x=d[0];out.y=d[1];out.z=d[2]
+          return out
+        },
+      },
+      frame(){frameCount++;pitchOnFrame=w.actor.pitch},
+    }
+    const hud={dismissForApp(){}}
+    const bridge=attachStreetviewBridge({
+      w:w as never,
+      view:view as never,
+      hud:hud as never,
+      params:new URLSearchParams('embed=streetview'),
+      onPause:()=>pauseEvents.push('pause'),
+      onResume:()=>pauseEvents.push('resume'),
+    })
+
+    // First-person -4 deg and view.frame(0) happen before ready message
+    assert.equal(view.first,true)
+    assert.equal(view.orbit,undefined)
+    assert.equal(view.lookBehind,false)
+    assert.equal(frameCount,1)
+    assert.ok(Math.abs(pitchOnFrame-DEFAULT_PITCH_RAD)<1e-9)
+    assert.deepEqual(lookCalls,[[0,DEFAULT_PITCH_RAD]])
+    assert.equal(sent.length,1)
+    assert.deepEqual(sent[0],{msg:{type:'wushan.streetview.ready',mapId:'campus'},target:origin})
+
+    const emitMessage=(event:{origin:string;source:unknown;data:unknown})=>{
+      for(const fn of listeners.get('message')??[])fn(event)
+    }
+
+    // Cross-origin and wrong-source pause/resume messages are ignored
+    emitMessage({origin:'https://evil.example',source:parent,data:{type:'wushan.streetview.pause'}})
+    emitMessage({origin,source:{},data:{type:'wushan.streetview.pause'}})
+    assert.deepEqual(pauseEvents,[])
+
+    // Same-origin pause invokes callback
+    emitMessage({origin,source:parent,data:{type:'wushan.streetview.pause'}})
+    assert.deepEqual(pauseEvents,['pause'])
+
+    // Same-origin resume invokes callback and emits fresh eye-level pose
+    w.actor.pitch=DEFAULT_PITCH_RAD
+    emitMessage({origin,source:parent,data:{type:'wushan.streetview.resume'}})
+    assert.deepEqual(pauseEvents,['pause','resume'])
+    assert.equal(sent.length,2)
+    const resumed=sent[1].msg as StreetviewPose
+    assert.equal(resumed.type,'wushan.streetview.pose')
+    assert.ok(Math.abs(resumed.pitch_deg-(-4))<1e-4,`resumed pitch ${resumed.pitch_deg}`)
+    assert.ok(Math.abs(worldDirToMapYawPitch(dir).pitch_deg-(-4))<1e-4)
+
+    // dispose removes listeners cleanly
+    bridge.dispose()
+    emitMessage({origin,source:parent,data:{type:'wushan.streetview.pause'}})
+    assert.deepEqual(pauseEvents,['pause','resume'])
+  }finally{
+    if(prevWindow===undefined)delete (globalThis as Record<string,unknown>).window
+    else (globalThis as Record<string,unknown>).window=prevWindow
+    if(prevDocument===undefined)delete (globalThis as Record<string,unknown>).document
+    else (globalThis as Record<string,unknown>).document=prevDocument
+    if(prevPerf===undefined)delete (globalThis as Record<string,unknown>).performance
+    else (globalThis as Record<string,unknown>).performance=prevPerf
   }
 })

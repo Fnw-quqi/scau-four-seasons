@@ -23,7 +23,8 @@ export const TELEPORT_Y_MAX=1300
 const MIN_MINUTES=450
 const MAX_MINUTES=1380
 const DEFAULT_MINUTES=600
-const DEFAULT_PITCH_RAD=-.08
+export const DEFAULT_PITCH_DEG=-4
+export const DEFAULT_PITCH_RAD=DEFAULT_PITCH_DEG*Math.PI/180
 const MIN_PITCH_RAD=-1.25
 const MAX_PITCH_RAD=1.12
 const MIN_PITCH_DEG=MIN_PITCH_RAD*180/Math.PI
@@ -73,6 +74,15 @@ export type StreetviewPose={
   yaw_deg:number
   pitch_deg:number
   fov_deg:number
+}
+
+export type StreetviewControl='pause'|'resume'
+
+export type StreetviewCameraView={
+  first:boolean
+  orbit?:View['orbit']
+  lookBehind?:boolean
+  frame?:(dt:number,fraction?:number)=>void
 }
 
 export type StreetviewBridge={
@@ -238,6 +248,35 @@ export function parseTeleportPayload(raw:unknown):TeleportPayload|undefined{
   return out
 }
 
+/** Validate a wushan.streetview.pause or wushan.streetview.resume control message. */
+export function parseStreetviewControl(raw:unknown):StreetviewControl|undefined{
+  if(!raw||typeof raw!=='object')return
+  const type=(raw as Record<string,unknown>).type
+  if(type==='wushan.streetview.pause')return 'pause'
+  if(type==='wushan.streetview.resume')return 'resume'
+  return
+}
+
+/** Force camera mode, clear any orbit/rear-view override, reset actor & movement
+ * pitch to the requested eye-level angle (default -4 deg), and optionally sync
+ * the camera transform immediately before emitting ready/pose messages. */
+export function applyStreetviewCamera(ctx:{
+  w:Pick<World,'actor'|'movement'>
+  view:StreetviewCameraView
+  firstPerson:boolean
+  pitchRad?:number
+  syncFrame?:boolean
+}):void{
+  const {w,view,firstPerson,syncFrame=false}=ctx
+  const pitchRad=clamp(ctx.pitchRad??DEFAULT_PITCH_RAD,MIN_PITCH_RAD,MAX_PITCH_RAD)
+  view.first=firstPerson
+  view.orbit=undefined
+  if('lookBehind' in view)view.lookBehind=false
+  w.actor.pitch=pitchRad
+  w.movement?.look?.(w.actor.yaw,pitchRad)
+  if(syncFrame)view.frame?.(0)
+}
+
 const noop:StreetviewBridge={tick(){},dispose(){}}
 
 function installEmbedStyles(){
@@ -254,17 +293,28 @@ export function attachStreetviewBridge(ctx:{
   view:View
   hud:HUD
   params:URLSearchParams
+  onPause?:()=>void
+  onResume?:()=>void
 }):StreetviewBridge{
-  const {w,view,hud,params}=ctx
+  const {w,view,hud,params,onPause,onResume}=ctx
   if(params.get('embed')!=='streetview'||!window.parent||window.parent===window)return noop
   installEmbedStyles()
   hud.dismissForApp()
-  if(params.get('first_person')!=='false')view.first=true
+  const defaultFirstPerson=params.get('first_person')!=='false'
+  // Enter first-person eye-level view and sync camera before emitting ready/pose
+  // so no third-person chase-camera downward pitch leaks to the parent page.
+  applyStreetviewCamera({
+    w,view,
+    firstPerson:defaultFirstPerson,
+    pitchRad:DEFAULT_PITCH_RAD,
+    syncFrame:true,
+  })
 
   const targetOrigin=window.location.origin
   const dir=new Vector3()
   let lastCheck=0
   let lastPose:StreetviewPose|undefined
+  let paused=false
   let disposed=false
 
   function samplePose(useActor=false):StreetviewPose{
@@ -310,7 +360,10 @@ export function attachStreetviewBridge(ctx:{
     if(view.transit?.active)view.transit.skip()
     hud.dismissForApp()
     prepareActorForTeleport(w)
-    view.first=payload.first_person??true
+    const firstPerson=payload.first_person??true
+    view.first=firstPerson
+    view.orbit=undefined
+    view.lookBehind=false
     const fragment=buildHereFragment({
       x:payload.x,
       y:payload.y,
@@ -332,17 +385,39 @@ export function attachStreetviewBridge(ctx:{
     const exactPitch=payload.pitch_deg!==undefined
       ?clamp(payload.pitch_deg*Math.PI/180,MIN_PITCH_RAD,MAX_PITCH_RAD)
       :DEFAULT_PITCH_RAD
-    if(payload.pitch_deg!==undefined||Math.abs(wave(w.actor.yaw-exactYaw))>1e-4){
+    if(payload.pitch_deg!==undefined||Math.abs(wave(w.actor.yaw-exactYaw))>1e-4||Math.abs(w.actor.pitch-exactPitch)>1e-4){
       w.run({type:'visit',p:[...w.actor.p],yaw:exactYaw,pitch:exactPitch})
     }else if(needsStep){
       w.step()
     }
+    // Re-apply yaw/pitch and sync camera immediately so no stale pitch
+    // or third-person offset survives even if visit() was rejected.
+    w.actor.yaw=exactYaw
+    applyStreetviewCamera({
+      w,view,
+      firstPerson,
+      pitchRad:exactPitch,
+      syncFrame:true,
+    })
     void view.landscape?.prime(w.actor.p)
     postPose(true,true)
   }
 
   const onMessage=(event:MessageEvent)=>{
     if(event.origin!==targetOrigin||event.source!==window.parent)return
+    const control=parseStreetviewControl(event.data)
+    if(control==='pause'){
+      paused=true
+      onPause?.()
+      return
+    }
+    if(control==='resume'){
+      paused=false
+      onResume?.()
+      lastCheck=performance.now()
+      postPose(true,false)
+      return
+    }
     const payload=parseTeleportPayload(event.data)
     if(!payload)return
     applyTeleport(payload)
@@ -355,6 +430,12 @@ export function attachStreetviewBridge(ctx:{
     hud.dismissForApp()
     prepareActorForTeleport(w)
     enterWorld(w,raw)
+    applyStreetviewCamera({
+      w,view,
+      firstPerson:defaultFirstPerson,
+      pitchRad:DEFAULT_PITCH_RAD,
+      syncFrame:true,
+    })
     void view.landscape?.prime(w.actor.p)
     postPose(true,true)
   }
@@ -365,7 +446,7 @@ export function attachStreetviewBridge(ctx:{
 
   return {
     tick(){
-      if(disposed)return
+      if(disposed||paused)return
       const now=performance.now()
       if(now-lastCheck<THROTTLE_MS)return
       lastCheck=now
