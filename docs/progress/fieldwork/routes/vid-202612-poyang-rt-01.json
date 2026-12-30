@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "edit_version": 1,
+  "edit_version": 2,
   "track_source": "road_snapped",
   "video_id": "vid-202612-poyang-rt-01",
   "title": "2026-12-26 · 南区 · 鄱阳路自东始往返",
@@ -28,7 +28,7 @@
       "scenery_note": "鄱阳路东端面向正西起步，前方跨越双向岳洲路，南北两侧施划斑马线，左前见第六教学楼红砖东端，右前为林荫缓坡红砖建筑群。"
     },
     {
-      "t_sec": 6.0,
+      "t_sec": 7.0,
       "xy": [
         -138.1,
         -303.0
@@ -39,7 +39,7 @@
       "scenery_note": "待横向电动车通过后横穿岳洲路西幅，经右侧蓝牌路角驶入鄱阳路东段两车道沥青直道。"
     },
     {
-      "t_sec": 10.0,
+      "t_sec": 11.0,
       "xy": [
         -149.8,
         -303.0
@@ -50,28 +50,28 @@
       "scenery_note": "通过岳洲路西侧斑马线与南向支路口，道路中央施划黄色虚线，两侧路缘停放成排小轿车，左侧紧邻第六教学楼北立面。"
     },
     {
-      "t_sec": 12.1,
+      "t_sec": 12.9,
       "xy": [
         -164.4,
         -302.9
       ]
     },
     {
-      "t_sec": 14.7,
+      "t_sec": 15.6,
       "xy": [
         -183.0,
         -302.9
       ]
     },
     {
-      "t_sec": 17.4,
+      "t_sec": 18.0,
       "xy": [
         -201.5,
         -302.8
       ]
     },
     {
-      "t_sec": 20.0,
+      "t_sec": 21.0,
       "xy": [
         -220.0,
         -302.8
@@ -82,35 +82,35 @@
       "scenery_note": "沿鄱阳路东段西行至第六教学楼整片红砖西端山墙处，右侧坡上毛石挡墙上方依次展开竹园红柱建筑组团与绿荫乔木。"
     },
     {
-      "t_sec": 22.9,
+      "t_sec": 23.9,
       "xy": [
         -239.7,
         -302.7
       ]
     },
     {
-      "t_sec": 25.7,
+      "t_sec": 26.4,
       "xy": [
         -259.3,
         -302.7
       ]
     },
     {
-      "t_sec": 28.6,
+      "t_sec": 29.6,
       "xy": [
         -279.0,
         -302.6
       ]
     },
     {
-      "t_sec": 29.6,
+      "t_sec": 30.6,
       "xy": [
         -286.0,
         -302.6
       ]
     },
     {
-      "t_sec": 30.5,
+      "t_sec": 31.5,
       "xy": [
         -292.2,
         -302.5
@@ -121,21 +121,21 @@
       "scenery_note": "经直行加左转白色地面箭头驶过左侧丁颖西路丁字路口与斑马线，右侧毛石挡墙延续上方红柱廊架，前方渐显红色竹园餐厅招牌。"
     },
     {
-      "t_sec": 32.3,
+      "t_sec": 33.2,
       "xy": [
         -305.1,
         -302.5
       ]
     },
     {
-      "t_sec": 34.0,
+      "t_sec": 35.0,
       "xy": [
         -318.0,
         -302.4
       ]
     },
     {
-      "t_sec": 34.5,
+      "t_sec": 35.5,
       "xy": [
         -321.5,
         -302.4
@@ -146,21 +146,21 @@
       "scenery_note": "右侧见醒目红色竹园餐厅招牌，路面出现白色机非隔离护栏并步入两侧双列深色钢构藤蔓花架湖桥东端。"
     },
     {
-      "t_sec": 36.3,
+      "t_sec": 37.2,
       "xy": [
         -338.8,
         -302.3
       ]
     },
     {
-      "t_sec": 38.2,
+      "t_sec": 38.9,
       "xy": [
         -356.1,
         -302.3
       ]
     },
     {
-      "t_sec": 40.0,
+      "t_sec": 41.0,
       "xy": [
         -373.4,
         -302.2
@@ -171,7 +171,7 @@
       "scenery_note": "穿越两侧石饰立柱与攀藤钢构花架的鄱阳路湖桥，西桥头右侧立蓝色路口标志与黄色注意行人警示牌。"
     },
     {
-      "t_sec": 42.0,
+      "t_sec": 43.0,
       "xy": [
         -390.8,
         -302.0
@@ -182,14 +182,14 @@
       "scenery_note": "经直行加右转地面箭头抵达华农巢湖路东侧斑马线，减速礼让过街行人并直行穿过交叉口。"
     },
     {
-      "t_sec": 44.3,
+      "t_sec": 45.4,
       "xy": [
         -396.2,
         -302.0
       ]
     },
     {
-      "t_sec": 48.0,
+      "t_sec": 49.0,
       "xy": [
         -405.0,
         -302.1
@@ -200,21 +200,21 @@
       "scenery_note": "通过华农巢湖路西侧斑马线进入鄱阳路林荫中段，右侧展开开阔公园草坪与刷白行道树干，机非车道以白色护栏分隔。"
     },
     {
-      "t_sec": 49.5,
+      "t_sec": 50.5,
       "xy": [
         -417.0,
         -301.9
       ]
     },
     {
-      "t_sec": 51.9,
+      "t_sec": 53.0,
       "xy": [
         -435.7,
         -301.7
       ]
     },
     {
-      "t_sec": 55.0,
+      "t_sec": 56.0,
       "xy": [
         -460.0,
         -300.9
@@ -225,21 +225,21 @@
       "scenery_note": "沿北侧独立非机动车道平顺向西北微弯前行，左侧湿地公园树影间显现中式红柱凉亭，右侧步入硬质石材人行道。"
     },
     {
-      "t_sec": 56.5,
+      "t_sec": 57.2,
       "xy": [
         -471.8,
         -300.5
       ]
     },
     {
-      "t_sec": 58.7,
+      "t_sec": 59.3,
       "xy": [
         -489.9,
         -297.5
       ]
     },
     {
-      "t_sec": 61.0,
+      "t_sec": 62.0,
       "xy": [
         -507.9,
         -294.4
@@ -250,21 +250,21 @@
       "scenery_note": "右侧通过多层石材大台阶广场，机动车道施划黄色测速路面标字，前方显现跨路限速30龙门架。"
     },
     {
-      "t_sec": 63.6,
+      "t_sec": 64.8,
       "xy": [
         -527.7,
         -289.1
       ]
     },
     {
-      "t_sec": 65.3,
+      "t_sec": 66.4,
       "xy": [
         -540.4,
         -285.2
       ]
     },
     {
-      "t_sec": 66.0,
+      "t_sec": 67.0,
       "xy": [
         -546.0,
         -283.9
@@ -275,28 +275,28 @@
       "scenery_note": "穿行限速30绿屏测速龙门架后继续向西微左弯行进，右侧白干乔木与绿地连绵，前方渐现蓝色路口指路牌。"
     },
     {
-      "t_sec": 67.8,
+      "t_sec": 68.6,
       "xy": [
         -558.6,
         -280.6
       ]
     },
     {
-      "t_sec": 69.6,
+      "t_sec": 70.3,
       "xy": [
         -571.2,
         -277.3
       ]
     },
     {
-      "t_sec": 72.3,
+      "t_sec": 73.3,
       "xy": [
         -589.9,
         -274.0
       ]
     },
     {
-      "t_sec": 73.0,
+      "t_sec": 74.0,
       "xy": [
         -594.9,
         -273.7
@@ -307,28 +307,28 @@
       "scenery_note": "经右侧蓝色粤汉路右转指路牌通过斑马线及粤汉路丁字路口，前方行道树转为两侧列植高大王椰子大道。"
     },
     {
-      "t_sec": 75.2,
+      "t_sec": 76.2,
       "xy": [
         -610.0,
         -275.1
       ]
     },
     {
-      "t_sec": 77.4,
+      "t_sec": 77.8,
       "xy": [
         -624.6,
         -276.6
       ]
     },
     {
-      "t_sec": 80.6,
+      "t_sec": 81.5,
       "xy": [
         -646.0,
         -281.8
       ]
     },
     {
-      "t_sec": 81.0,
+      "t_sec": 82.0,
       "xy": [
         -648.3,
         -282.7
@@ -339,61 +339,61 @@
       "scenery_note": "沿两侧对称列植的高大王椰子林荫道向西南平缓弧弯，机非白色护栏清晰，前方直望绿琉璃瓦院墙与红白多层建筑。"
     },
     {
-      "t_sec": 83.2,
+      "t_sec": 84.4,
       "xy": [
         -661.2,
         -288.0
       ]
     },
     {
-      "t_sec": 85.4,
+      "t_sec": 86.7,
       "xy": [
         -674.1,
         -293.4
       ]
     },
     {
-      "t_sec": 87.1,
+      "t_sec": 88.4,
       "xy": [
         -683.3,
         -298.1
       ]
     },
     {
-      "t_sec": 90.0,
+      "t_sec": 91.0,
       "xy": [
         -699.7,
         -306.5
       ],
-      "t_end_sec": 102.0,
+      "t_end_sec": 103.0,
       "label": "鄱阳路西端长江路与粤汉路口折返点",
       "certainty": "observed",
       "rating": "good",
       "scenery_note": "通过鄱阳路西端斑马线抵达华农长江路与粤汉路交汇丁字口，经西北角巨型红褐景石逆时针掉头，绕过绿瓦院墙前西侧路缘后于102秒转东驶回鄱阳路南侧非机动车道。"
     },
     {
-      "t_sec": 104.3,
+      "t_sec": 105.2,
       "xy": [
         -683.3,
         -298.1
       ]
     },
     {
-      "t_sec": 105.6,
+      "t_sec": 106.6,
       "xy": [
         -674.1,
         -293.4
       ]
     },
     {
-      "t_sec": 107.3,
+      "t_sec": 108.4,
       "xy": [
         -661.2,
         -288.0
       ]
     },
     {
-      "t_sec": 109.0,
+      "t_sec": 110.0,
       "xy": [
         -648.3,
         -282.7
@@ -404,28 +404,28 @@
       "scenery_note": "沿南侧独立非机动车道向东北返程，两侧高大王椰子挺立，左前椰林上方清晰可见校行政办公大楼绿瓦重檐歇山屋顶，前方悬蓝色路口门架指路牌。"
     },
     {
-      "t_sec": 109.3,
+      "t_sec": 110.4,
       "xy": [
         -646.0,
         -281.8
       ]
     },
     {
-      "t_sec": 112.2,
+      "t_sec": 113.5,
       "xy": [
         -624.6,
         -276.6
       ]
     },
     {
-      "t_sec": 114.0,
+      "t_sec": 115.3,
       "xy": [
         -610.0,
         -275.1
       ]
     },
     {
-      "t_sec": 116.0,
+      "t_sec": 117.0,
       "xy": [
         -594.9,
         -273.7
@@ -436,28 +436,28 @@
       "scenery_note": "经过右侧毛石挡墙与黄色慢行警示牌，通过粤汉路交叉口斑马线，左侧可见粤汉路北向开口与绿白路角设施，随后向东南平缓转弯。"
     },
     {
-      "t_sec": 116.8,
+      "t_sec": 117.7,
       "xy": [
         -589.9,
         -274.0
       ]
     },
     {
-      "t_sec": 119.8,
+      "t_sec": 120.6,
       "xy": [
         -571.2,
         -277.3
       ]
     },
     {
-      "t_sec": 121.9,
+      "t_sec": 122.7,
       "xy": [
         -558.6,
         -280.6
       ]
     },
     {
-      "t_sec": 124.0,
+      "t_sec": 125.0,
       "xy": [
         -546.0,
         -283.9
@@ -468,21 +468,21 @@
       "scenery_note": "经过左侧黄色测速路面标字与右侧黄色注意右侧来车慢行牌，随即穿越限速30跨路龙门架东行。"
     },
     {
-      "t_sec": 124.9,
+      "t_sec": 125.8,
       "xy": [
         -540.4,
         -285.2
       ]
     },
     {
-      "t_sec": 126.9,
+      "t_sec": 127.9,
       "xy": [
         -527.7,
         -289.1
       ]
     },
     {
-      "t_sec": 130.0,
+      "t_sec": 131.0,
       "xy": [
         -507.9,
         -294.4
@@ -493,21 +493,21 @@
       "scenery_note": "右侧紧邻湿地公园中式红柱凉亭与步砖人行道，左侧隔路可见行政楼南侧多层石材台阶广场与高大行道树。"
     },
     {
-      "t_sec": 133.0,
+      "t_sec": 134.2,
       "xy": [
         -489.9,
         -297.5
       ]
     },
     {
-      "t_sec": 136.1,
+      "t_sec": 137.1,
       "xy": [
         -471.8,
         -300.5
       ]
     },
     {
-      "t_sec": 138.0,
+      "t_sec": 139.0,
       "xy": [
         -460.0,
         -300.9
@@ -518,21 +518,21 @@
       "scenery_note": "沿南侧白护栏分隔的独立非机动车道平顺东行，路面施划白色自行车图标，前方右侧现蓝色交叉口指路牌。"
     },
     {
-      "t_sec": 141.5,
+      "t_sec": 142.2,
       "xy": [
         -435.7,
         -301.7
       ]
     },
     {
-      "t_sec": 144.3,
+      "t_sec": 145.3,
       "xy": [
         -417.0,
         -301.9
       ]
     },
     {
-      "t_sec": 146.0,
+      "t_sec": 147.0,
       "xy": [
         -405.0,
         -302.1
@@ -543,14 +543,14 @@
       "scenery_note": "抵达华农巢湖路西侧斑马线，左前北路角立园林景石，机非护栏于路口断开。"
     },
     {
-      "t_sec": 148.5,
+      "t_sec": 149.5,
       "xy": [
         -396.2,
         -302.0
       ]
     },
     {
-      "t_sec": 150.0,
+      "t_sec": 151.0,
       "xy": [
         -390.8,
         -302.0
@@ -561,7 +561,7 @@
       "scenery_note": "穿过华农巢湖路东侧斑马线，前方已清晰望见鄱阳路湖桥两侧深色钢构花架及北岸红色竹园餐厅招牌。"
     },
     {
-      "t_sec": 152.5,
+      "t_sec": 153.5,
       "xy": [
         -373.4,
         -302.2
@@ -572,21 +572,21 @@
       "scenery_note": "驶入鄱阳路湖桥西端，右侧人行道紧贴深色钢构攀藤花架与石材围墩，左侧隔路可见红色竹园餐厅发光招牌。"
     },
     {
-      "t_sec": 155.0,
+      "t_sec": 155.8,
       "xy": [
         -356.1,
         -302.3
       ]
     },
     {
-      "t_sec": 157.5,
+      "t_sec": 158.6,
       "xy": [
         -338.8,
         -302.3
       ]
     },
     {
-      "t_sec": 160.0,
+      "t_sec": 161.0,
       "xy": [
         -321.5,
         -302.4
@@ -597,21 +597,21 @@
       "scenery_note": "驶出鄱阳路湖桥花架东端，右侧显现第六教学楼红砖西端体量，左侧为竹园宾馆坡上红柱建筑与石砌挡墙。"
     },
     {
-      "t_sec": 160.5,
+      "t_sec": 161.5,
       "xy": [
         -318.0,
         -302.4
       ]
     },
     {
-      "t_sec": 162.2,
+      "t_sec": 163.2,
       "xy": [
         -305.1,
         -302.5
       ]
     },
     {
-      "t_sec": 164.0,
+      "t_sec": 165.0,
       "xy": [
         -292.2,
         -302.5
@@ -622,35 +622,35 @@
       "scenery_note": "通过丁颖西路北口斑马线，右侧丁颖西路开口紧贴第六教学楼西翼坡道及红砖外墙，左侧延续竹园坡脚毛石挡墙。"
     },
     {
-      "t_sec": 164.9,
+      "t_sec": 166.2,
       "xy": [
         -286.0,
         -302.6
       ]
     },
     {
-      "t_sec": 166.0,
+      "t_sec": 167.3,
       "xy": [
         -279.0,
         -302.6
       ]
     },
     {
-      "t_sec": 169.0,
+      "t_sec": 169.8,
       "xy": [
         -259.3,
         -302.7
       ]
     },
     {
-      "t_sec": 172.0,
+      "t_sec": 172.9,
       "xy": [
         -239.7,
         -302.7
       ]
     },
     {
-      "t_sec": 175.0,
+      "t_sec": 176.0,
       "xy": [
         -220.0,
         -302.8
@@ -661,28 +661,28 @@
       "scenery_note": "沿鄱阳路东段两侧停满机动车的两车道沥青路东行，右侧近距离贴行第六教学楼长段红砖墙面、成排窗洞与外挂空调外机。"
     },
     {
-      "t_sec": 178.2,
+      "t_sec": 178.8,
       "xy": [
         -201.5,
         -302.8
       ]
     },
     {
-      "t_sec": 181.3,
+      "t_sec": 182.3,
       "xy": [
         -183.0,
         -302.9
       ]
     },
     {
-      "t_sec": 184.5,
+      "t_sec": 185.6,
       "xy": [
         -164.4,
         -302.9
       ]
     },
     {
-      "t_sec": 187.0,
+      "t_sec": 188.0,
       "xy": [
         -149.8,
         -303.0
@@ -693,7 +693,7 @@
       "scenery_note": "经左转加右转白色地面箭头抵达岳洲路西口斑马线，正前跨过岳洲路可见蓝色校园指路牌，左前耸立田家炳体育馆浅白现代立面。"
     },
     {
-      "t_sec": 190.0,
+      "t_sec": 191.0,
       "xy": [
         -138.1,
         -303.0
@@ -719,7 +719,7 @@
     {
       "seg_idx": 0,
       "t_start": 0.0,
-      "t_end": 42.0,
+      "t_end": 43.0,
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -746,7 +746,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 16.0
+          "t_sec": 16.8
         },
         {
           "category": "road_surface",
@@ -754,7 +754,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 28.0
+          "t_sec": 28.9
         },
         {
           "category": "signage",
@@ -762,7 +762,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 34.0
+          "t_sec": 35.0
         },
         {
           "category": "roadside_facility",
@@ -770,7 +770,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 36.0
+          "t_sec": 36.9
         }
       ],
       "review_status": "unverified",
@@ -778,8 +778,8 @@
     },
     {
       "seg_idx": 1,
-      "t_start": 42.0,
-      "t_end": 73.0,
+      "t_start": 43.0,
+      "t_end": 74.0,
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -793,7 +793,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 50.0
+          "t_sec": 51.0
         },
         {
           "category": "greenery",
@@ -801,7 +801,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 52.0
+          "t_sec": 53.1
         },
         {
           "category": "roadside_facility",
@@ -809,7 +809,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 56.0
+          "t_sec": 56.8
         },
         {
           "category": "signage",
@@ -817,7 +817,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 62.0
+          "t_sec": 63.1
         },
         {
           "category": "signage",
@@ -825,7 +825,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 70.0
+          "t_sec": 70.7
         }
       ],
       "review_status": "unverified",
@@ -833,8 +833,8 @@
     },
     {
       "seg_idx": 2,
-      "t_start": 73.0,
-      "t_end": 102.0,
+      "t_start": 74.0,
+      "t_end": 103.0,
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -848,7 +848,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 80.0
+          "t_sec": 80.8
         },
         {
           "category": "road_surface",
@@ -856,7 +856,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 88.0
+          "t_sec": 89.2
         },
         {
           "category": "roadside_facility",
@@ -864,7 +864,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 90.0
+          "t_sec": 91.0
         },
         {
           "category": "signage",
@@ -872,7 +872,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "temp",
-          "t_sec": 92.0
+          "t_sec": 93.0
         },
         {
           "category": "signage",
@@ -880,7 +880,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 96.0
+          "t_sec": 97.0
         }
       ],
       "review_status": "unverified",
@@ -888,8 +888,8 @@
     },
     {
       "seg_idx": 3,
-      "t_start": 102.0,
-      "t_end": 116.0,
+      "t_start": 103.0,
+      "t_end": 117.0,
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -910,7 +910,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 104.0
+          "t_sec": 104.9
         },
         {
           "category": "building_mass",
@@ -918,7 +918,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 106.0
+          "t_sec": 107.0
         },
         {
           "category": "signage",
@@ -926,7 +926,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 110.0
+          "t_sec": 111.1
         },
         {
           "category": "roadside_facility",
@@ -934,7 +934,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 114.0
+          "t_sec": 115.3
         }
       ],
       "review_status": "unverified",
@@ -942,8 +942,8 @@
     },
     {
       "seg_idx": 4,
-      "t_start": 116.0,
-      "t_end": 150.0,
+      "t_start": 117.0,
+      "t_end": 151.0,
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -957,7 +957,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 126.0
+          "t_sec": 127.0
         },
         {
           "category": "roadside_facility",
@@ -965,7 +965,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 130.0
+          "t_sec": 131.0
         },
         {
           "category": "road_surface",
@@ -973,7 +973,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 138.0
+          "t_sec": 139.0
         },
         {
           "category": "signage",
@@ -981,7 +981,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 142.0
+          "t_sec": 142.8
         }
       ],
       "review_status": "unverified",
@@ -989,7 +989,7 @@
     },
     {
       "seg_idx": 5,
-      "t_start": 150.0,
+      "t_start": 151.0,
       "t_end": 198.1,
       "time_of_day": "day",
       "quality": "day_clear",
@@ -1023,7 +1023,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 156.0
+          "t_sec": 156.9
         },
         {
           "category": "building_mass",
@@ -1031,7 +1031,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 172.0
+          "t_sec": 172.9
         },
         {
           "category": "road_surface",
@@ -1039,7 +1039,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 186.0
+          "t_sec": 187.0
         },
         {
           "category": "building_mass",
@@ -1047,7 +1047,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 190.0
+          "t_sec": 191.0
         },
         {
           "category": "signage",
@@ -1055,7 +1055,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 194.0
+          "t_sec": 194.5
         }
       ],
       "review_status": "unverified",

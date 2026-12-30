@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "edit_version": 1,
+  "edit_version": 2,
   "track_source": "road_snapped",
   "video_id": "vid-202612-piaoxiang-s2n-01",
   "title": "2026-12-26 · 泰山→启林南 · 飘香路自南向北单程",
@@ -28,14 +28,14 @@
       "scenery_note": "泰山生活区紫荆路双向沥青路，黄虚中线配红砖人行道及刷白行道树，右侧为13栋底层商铺，左前可见17栋粉色店招。"
     },
     {
-      "t_sec": 3.0,
+      "t_sec": 3.7,
       "xy": [
         1040.8,
         -483.7
       ]
     },
     {
-      "t_sec": 6.0,
+      "t_sec": 7.0,
       "xy": [
         1057.6,
         -483.6
@@ -46,28 +46,28 @@
       "scenery_note": "右侧支路泰山公寓四路配斑马线及绿底路牌杆，左侧17栋底层粉色门面立面清晰，前方右侧衔接16栋长立面。"
     },
     {
-      "t_sec": 8.5,
+      "t_sec": 9.6,
       "xy": [
         1073.3,
         -483.6
       ]
     },
     {
-      "t_sec": 11.0,
+      "t_sec": 12.1,
       "xy": [
         1089.1,
         -483.6
       ]
     },
     {
-      "t_sec": 13.5,
+      "t_sec": 14.6,
       "xy": [
         1104.8,
         -483.6
       ]
     },
     {
-      "t_sec": 16.0,
+      "t_sec": 17.0,
       "xy": [
         1120.5,
         -483.6
@@ -78,14 +78,14 @@
       "scenery_note": "左侧17栋尽端转为黑色铁丝围网及深灰岗亭，右侧16栋蓝白瓷砖外立面与成排空调外机连续延伸。"
     },
     {
-      "t_sec": 19.0,
+      "t_sec": 20.0,
       "xy": [
         1136.3,
         -483.6
       ]
     },
     {
-      "t_sec": 22.0,
+      "t_sec": 23.0,
       "xy": [
         1152.0,
         -483.5
@@ -96,7 +96,7 @@
       "scenery_note": "经过左侧深灰岗亭与路中蓝底禁入提示牌，穿越黑色铁艺伸缩门驶出泰山宿舍沥青主路，正前方可见温室大棚。"
     },
     {
-      "t_sec": 24.0,
+      "t_sec": 25.0,
       "xy": [
         1160.2,
         -483.5
@@ -107,28 +107,28 @@
       "scenery_note": "过门后左转进入宽阔混凝土直道，路面由沥青切换为分缝水泥，右侧紧邻刷白树干与成排农业温室大棚。"
     },
     {
-      "t_sec": 27.3,
+      "t_sec": 28.6,
       "xy": [
         1176.1,
         -476.6
       ]
     },
     {
-      "t_sec": 30.9,
+      "t_sec": 32.3,
       "xy": [
         1193.2,
         -469.2
       ]
     },
     {
-      "t_sec": 34.4,
+      "t_sec": 35.6,
       "xy": [
         1210.3,
         -461.8
       ]
     },
     {
-      "t_sec": 38.0,
+      "t_sec": 39.0,
       "xy": [
         1227.4,
         -454.3
@@ -139,21 +139,21 @@
       "scenery_note": "直行水泥道两侧高大刷白行道树成排成荫，左侧为高黑网围栏、车棚及21至22栋宿舍，右侧为矮墙外连片大棚。"
     },
     {
-      "t_sec": 42.0,
+      "t_sec": 43.1,
       "xy": [
         1244.7,
         -446.8
       ]
     },
     {
-      "t_sec": 46.0,
+      "t_sec": 46.6,
       "xy": [
         1261.9,
         -439.3
       ]
     },
     {
-      "t_sec": 50.0,
+      "t_sec": 51.0,
       "xy": [
         1279.2,
         -431.8
@@ -164,21 +164,21 @@
       "scenery_note": "继续沿水泥直道东北向骑行，左侧围网内连排钢架非机动车棚紧贴绿荫，右侧土坡砖墙外仍为大型弧顶温室大棚。"
     },
     {
-      "t_sec": 53.3,
+      "t_sec": 54.0,
       "xy": [
         1295.7,
         -424.6
       ]
     },
     {
-      "t_sec": 56.7,
+      "t_sec": 57.2,
       "xy": [
         1312.2,
         -417.5
       ]
     },
     {
-      "t_sec": 60.0,
+      "t_sec": 61.0,
       "xy": [
         1328.7,
         -410.3
@@ -189,35 +189,35 @@
       "scenery_note": "左侧黑色围网出现黑铁门开口，后方转为茂密绿树；右侧温室大棚结束并过渡为白色平房与农科设施区。"
     },
     {
-      "t_sec": 62.7,
+      "t_sec": 63.7,
       "xy": [
         1340.9,
         -405.0
       ]
     },
     {
-      "t_sec": 65.3,
+      "t_sec": 66.1,
       "xy": [
         1353.2,
         -399.6
       ]
     },
     {
-      "t_sec": 68.2,
+      "t_sec": 69.0,
       "xy": [
         1366.6,
         -393.8
       ]
     },
     {
-      "t_sec": 71.1,
+      "t_sec": 71.8,
       "xy": [
         1379.9,
         -388.0
       ]
     },
     {
-      "t_sec": 74.0,
+      "t_sec": 75.6,
       "xy": [
         1393.2,
         -382.2
@@ -228,14 +228,14 @@
       "scenery_note": "经过右侧蓝色彩钢围挡与白房后路面左弯，前方转入带双黄线的出校门通道，右侧见绿围挡堆物及保洁三轮车。"
     },
     {
-      "t_sec": 77.0,
+      "t_sec": 78.6,
       "xy": [
         1393.1,
         -367.1
       ]
     },
     {
-      "t_sec": 80.0,
+      "t_sec": 81.0,
       "xy": [
         1393.0,
         -352.0
@@ -246,33 +246,33 @@
       "scenery_note": "左侧见银色圆顶岗亭及白色水马阻隔机动车道，右侧由红色水马、反光柱与蓝底“出口 非机动车道”牌引导进入窄道。"
     },
     {
-      "t_sec": 81.3,
+      "t_sec": 82.2,
       "xy": [
         1393.0,
         -348.8
       ]
     },
     {
-      "t_sec": 86.0,
+      "t_sec": 87.0,
       "xy": [
         1393.0,
         -337.8
       ],
-      "t_end_sec": 94.0,
+      "t_end_sec": 95.0,
       "label": "非机动车道自动道闸停顿等候",
       "certainty": "observed",
       "rating": "excellent",
       "scenery_note": "驶入白铁护栏与红水马夹持的非机动窄道并在黄箱红白杆道闸前停车等候前车通行及道闸再次抬杆，历时约8秒。"
     },
     {
-      "t_sec": 99.0,
+      "t_sec": 100.2,
       "xy": [
         1392.9,
         -324.4
       ]
     },
     {
-      "t_sec": 100.0,
+      "t_sec": 101.0,
       "xy": [
         1393.1,
         -321.8
@@ -283,7 +283,7 @@
       "scenery_note": "过道闸后沿短弯道前行并穿出敞开的不锈钢铁艺外大门，门外左侧见绿皮围挡与横向大丰路。"
     },
     {
-      "t_sec": 102.0,
+      "t_sec": 103.0,
       "xy": [
         1393.4,
         -317.3
@@ -294,7 +294,7 @@
       "scenery_note": "驶出外门后绕过左侧绿皮围挡并入校外水泥双向大丰路，左侧停放共享单车，右侧为白砖柱棕铁围墙与蕉林。"
     },
     {
-      "t_sec": 105.6,
+      "t_sec": 106.6,
       "xy": [
         1380.5,
         -304.5
@@ -308,21 +308,21 @@
       ]
     },
     {
-      "t_sec": 112.8,
+      "t_sec": 112.3,
       "xy": [
         1354.7,
         -278.7
       ]
     },
     {
-      "t_sec": 116.4,
+      "t_sec": 115.6,
       "xy": [
         1341.8,
         -265.8
       ]
     },
     {
-      "t_sec": 120.0,
+      "t_sec": 121.0,
       "xy": [
         1328.9,
         -252.9
@@ -333,28 +333,28 @@
       "scenery_note": "沿校外大丰路水泥路直行，左侧路边连续停放私家车且贴绿树围墙，右侧为红砖步道、白瓷砖柱棕铁围墙与农科园。"
     },
     {
-      "t_sec": 124.0,
+      "t_sec": 125.3,
       "xy": [
         1317.5,
         -239.0
       ]
     },
     {
-      "t_sec": 128.0,
+      "t_sec": 129.3,
       "xy": [
         1306.2,
         -225.0
       ]
     },
     {
-      "t_sec": 132.0,
+      "t_sec": 133.3,
       "xy": [
         1294.9,
         -211.1
       ]
     },
     {
-      "t_sec": 136.0,
+      "t_sec": 137.0,
       "xy": [
         1283.6,
         -197.1
@@ -365,14 +365,14 @@
       "scenery_note": "过右侧铁门后正前方偏右清晰可见多层白楼与顶部“广东省农科院茶叶研究所”大字招牌，左侧停车带结束。"
     },
     {
-      "t_sec": 139.0,
+      "t_sec": 139.8,
       "xy": [
         1275.8,
         -186.5
       ]
     },
     {
-      "t_sec": 142.0,
+      "t_sec": 143.0,
       "xy": [
         1268.0,
         -175.9
@@ -383,21 +383,21 @@
       "scenery_note": "经过黑橙减速带，右侧紧贴灰瓦压顶、带透空花窗的岭南风格起伏白墙，左侧转为毛石墙基白柱黑铁栏杆围墙。"
     },
     {
-      "t_sec": 145.3,
+      "t_sec": 146.4,
       "xy": [
         1259.5,
         -164.4
       ]
     },
     {
-      "t_sec": 148.7,
+      "t_sec": 149.5,
       "xy": [
         1251.1,
         -152.9
       ]
     },
     {
-      "t_sec": 152.0,
+      "t_sec": 153.0,
       "xy": [
         1242.6,
         -141.4
@@ -408,14 +408,14 @@
       "scenery_note": "右侧岭南白墙结束并出现支路口与蓝底“丰园中路”路牌，左侧继续为毛石墙基白柱黑铁栏杆围墙与茂密行道树。"
     },
     {
-      "t_sec": 156.0,
+      "t_sec": 156.9,
       "xy": [
         1233.0,
         -128.3
       ]
     },
     {
-      "t_sec": 160.0,
+      "t_sec": 161.0,
       "xy": [
         1223.4,
         -115.2
@@ -426,21 +426,21 @@
       "scenery_note": "过减速带抵达左侧支路大丰一街岔口，左上方围墙挂红底横幅且见红顶建筑，右侧转为树荫路缘。"
     },
     {
-      "t_sec": 162.7,
+      "t_sec": 163.9,
       "xy": [
         1216.0,
         -103.7
       ]
     },
     {
-      "t_sec": 165.3,
+      "t_sec": 166.6,
       "xy": [
         1208.7,
         -92.2
       ]
     },
     {
-      "t_sec": 168.0,
+      "t_sec": 169.0,
       "xy": [
         1201.3,
         -80.7
@@ -451,21 +451,21 @@
       "scenery_note": "过164秒减速带及右侧铁门平房后路面微向左弯，右侧红砖步道旁为白砖柱带蛇腹刺丝围栏，远景初现高压铁塔。"
     },
     {
-      "t_sec": 171.3,
+      "t_sec": 172.5,
       "xy": [
         1189.5,
         -68.5
       ]
     },
     {
-      "t_sec": 174.7,
+      "t_sec": 175.9,
       "xy": [
         1177.7,
         -56.3
       ]
     },
     {
-      "t_sec": 178.0,
+      "t_sec": 179.0,
       "xy": [
         1165.9,
         -44.1
@@ -476,28 +476,28 @@
       "scenery_note": "沿大丰路北段直行经右侧高大钢构高压输电铁塔与刺丝围栏，左侧仍为毛石墙基白柱黑铁围墙与高大竹林绿荫。"
     },
     {
-      "t_sec": 180.5,
+      "t_sec": 181.3,
       "xy": [
         1156.1,
         -33.9
       ]
     },
     {
-      "t_sec": 183.0,
+      "t_sec": 183.7,
       "xy": [
         1146.3,
         -23.8
       ]
     },
     {
-      "t_sec": 185.5,
+      "t_sec": 186.3,
       "xy": [
         1134.6,
         -15.5
       ]
     },
     {
-      "t_sec": 188.0,
+      "t_sec": 189.0,
       "xy": [
         1123.0,
         -7.3
@@ -508,21 +508,21 @@
       "scenery_note": "刚过变电站北端禁停标志，右侧接入丰园西一路岔口，紧接绿色铁丝网围栏及名优水果种苗基地绿牌。"
     },
     {
-      "t_sec": 192.0,
+      "t_sec": 193.2,
       "xy": [
         1107.4,
         3.8
       ]
     },
     {
-      "t_sec": 196.0,
+      "t_sec": 197.5,
       "xy": [
         1091.8,
         14.8
       ]
     },
     {
-      "t_sec": 200.0,
+      "t_sec": 201.0,
       "xy": [
         1076.2,
         25.9
@@ -533,28 +533,28 @@
       "scenery_note": "过左侧园区铁门与减速带后进入平直水泥路，右侧石墩红砖道配绿丝网与白色棚房，左侧爬藤铁艺围墙。"
     },
     {
-      "t_sec": 204.0,
+      "t_sec": 205.1,
       "xy": [
         1060.5,
         34.6
       ]
     },
     {
-      "t_sec": 208.0,
+      "t_sec": 208.9,
       "xy": [
         1044.7,
         43.3
       ]
     },
     {
-      "t_sec": 212.0,
+      "t_sec": 212.6,
       "xy": [
         1029.0,
         52.0
       ]
     },
     {
-      "t_sec": 216.0,
+      "t_sec": 217.0,
       "xy": [
         1013.3,
         60.7
@@ -565,14 +565,14 @@
       "scenery_note": "过路边共享单车停放区即达右侧黑色铁艺大校门，透过门内树冠可见启林南宿舍楼立面。"
     },
     {
-      "t_sec": 217.2,
+      "t_sec": 218.2,
       "xy": [
         1008.6,
         62.9
       ]
     },
     {
-      "t_sec": 218.0,
+      "t_sec": 219.0,
       "xy": [
         1005.5,
         64.4
@@ -583,28 +583,28 @@
       "scenery_note": "经过启林南路大铁门西门柱，前方右侧紧贴围墙设置长排白色外卖柜与快递柜。"
     },
     {
-      "t_sec": 218.5,
+      "t_sec": 219.6,
       "xy": [
         1002.9,
         65.1
       ]
     },
     {
-      "t_sec": 222.3,
+      "t_sec": 223.5,
       "xy": [
         983.8,
         70.4
       ]
     },
     {
-      "t_sec": 226.2,
+      "t_sec": 227.2,
       "xy": [
         964.7,
         75.6
       ]
     },
     {
-      "t_sec": 230.0,
+      "t_sec": 231.0,
       "xy": [
         945.6,
         80.8
@@ -615,35 +615,35 @@
       "scenery_note": "过白色快递柜及蓝色棚摊后右缓弯过减速带，左侧高台挡墙上方出现连排红色招牌启林南小吃街。"
     },
     {
-      "t_sec": 232.8,
+      "t_sec": 234.0,
       "xy": [
         933.0,
         89.0
       ]
     },
     {
-      "t_sec": 235.6,
+      "t_sec": 236.3,
       "xy": [
         920.4,
         97.2
       ]
     },
     {
-      "t_sec": 238.4,
+      "t_sec": 238.9,
       "xy": [
         909.4,
         107.3
       ]
     },
     {
-      "t_sec": 241.2,
+      "t_sec": 241.8,
       "xy": [
         898.4,
         117.5
       ]
     },
     {
-      "t_sec": 244.0,
+      "t_sec": 245.0,
       "xy": [
         887.4,
         127.7
@@ -654,28 +654,28 @@
       "scenery_note": "平直水泥路，左侧混凝土挡墙与黑铁护栏后为多层居民楼，右侧石基高铁艺校墙配黄黑警示柱与浓荫。"
     },
     {
-      "t_sec": 247.0,
+      "t_sec": 247.9,
       "xy": [
         875.7,
         138.5
       ]
     },
     {
-      "t_sec": 250.0,
+      "t_sec": 250.7,
       "xy": [
         864.1,
         149.3
       ]
     },
     {
-      "t_sec": 253.0,
+      "t_sec": 253.8,
       "xy": [
         852.4,
         160.1
       ]
     },
     {
-      "t_sec": 256.0,
+      "t_sec": 257.0,
       "xy": [
         840.7,
         170.9
@@ -686,35 +686,35 @@
       "scenery_note": "左侧遇坡顶门楼与粉红色弧形花墙小路口，右侧路边设绿色柜组，此后左侧转为较高毛石挡土墙。"
     },
     {
-      "t_sec": 259.2,
+      "t_sec": 260.4,
       "xy": [
         829.6,
         182.0
       ]
     },
     {
-      "t_sec": 262.5,
+      "t_sec": 263.4,
       "xy": [
         818.6,
         193.1
       ]
     },
     {
-      "t_sec": 265.7,
+      "t_sec": 266.5,
       "xy": [
         807.5,
         204.1
       ]
     },
     {
-      "t_sec": 268.9,
+      "t_sec": 269.5,
       "xy": [
         796.5,
         215.2
       ]
     },
     {
-      "t_sec": 272.0,
+      "t_sec": 273.0,
       "xy": [
         787.5,
         227.3
@@ -725,7 +725,7 @@
       "scenery_note": "抵飘香路北端斑马线T字口，正对围挡后弧形浅灰立面与楼顶金色外国语学院大字，礼让横行车辆后左转西行。"
     },
     {
-      "t_sec": 276.0,
+      "t_sec": 277.6,
       "xy": [
         781.7,
         235.7
@@ -736,28 +736,28 @@
       "scenery_note": "完成左转驶入双黄线沥青主道西行车道，右侧铁皮围挡后可见第五教学楼弧形主体，前方远望高架桥。"
     },
     {
-      "t_sec": 280.3,
+      "t_sec": 281.7,
       "xy": [
         760.7,
         235.8
       ]
     },
     {
-      "t_sec": 284.2,
+      "t_sec": 286.1,
       "xy": [
         741.7,
         236.0
       ]
     },
     {
-      "t_sec": 288.1,
+      "t_sec": 289.3,
       "xy": [
         722.8,
         236.1
       ]
     },
     {
-      "t_sec": 292.0,
+      "t_sec": 293.0,
       "xy": [
         703.9,
         236.2
@@ -768,14 +768,14 @@
       "scenery_note": "沿绿网围挡西行，右侧此前可见第五教学楼高柱廊侧翼、左侧围栏内有施工坑地，正前方逼近米黄色高架桥。"
     },
     {
-      "t_sec": 296.0,
+      "t_sec": 297.1,
       "xy": [
         685.0,
         236.4
       ]
     },
     {
-      "t_sec": 298.0,
+      "t_sec": 299.0,
       "xy": [
         675.6,
         236.4
@@ -786,14 +786,14 @@
       "scenery_note": "骑行穿行米黄色箱梁立交桥底，圆柱桥墩分列两侧，右侧连续绿网围挡，前方直望第二座灰色高架。"
     },
     {
-      "t_sec": 301.3,
+      "t_sec": 302.3,
       "xy": [
         658.4,
         236.6
       ]
     },
     {
-      "t_sec": 304.7,
+      "t_sec": 304.9,
       "xy": [
         641.1,
         236.7
@@ -807,21 +807,21 @@
       ]
     },
     {
-      "t_sec": 311.3,
+      "t_sec": 311.7,
       "xy": [
         606.7,
         236.9
       ]
     },
     {
-      "t_sec": 312.4,
+      "t_sec": 313.2,
       "xy": [
         601.7,
         234.0
       ]
     },
     {
-      "t_sec": 313.0,
+      "t_sec": 314.0,
       "xy": [
         599.1,
         232.5
@@ -832,33 +832,33 @@
       "scenery_note": "直抵华南快速灰色高架桥东侧平交口，正前方可见桥墩旁石球隔离带与上坡混凝土非机动车道入口。"
     },
     {
-      "t_sec": 316.7,
+      "t_sec": 318.7,
       "xy": [
         589.8,
         239.6
       ]
     },
     {
-      "t_sec": 318.0,
+      "t_sec": 319.9,
       "xy": [
         585.5,
         239.8
       ]
     },
     {
-      "t_sec": 324.0,
+      "t_sec": 325.0,
       "xy": [
         566.4,
         240.6
       ],
-      "t_end_sec": 325.5,
+      "t_end_sec": 326.5,
       "label": "华农东北门道闸（华南快速桥底）",
       "certainty": "observed",
       "rating": "excellent",
       "scenery_note": "沿双黄箭头水泥坡道驶入高架桥底，经右侧银色保安亭与东北门黄色标识柱，在红白道闸前短暂减速通过。"
     },
     {
-      "t_sec": 328.0,
+      "t_sec": 329.0,
       "xy": [
         556.2,
         241.0
@@ -869,7 +869,7 @@
       "scenery_note": "过东北门道闸后左侧为红色户外劳动者工会爱心驿站小屋，前方道路直指双孔混凝土下穿涵洞。"
     },
     {
-      "t_sec": 331.0,
+      "t_sec": 332.0,
       "xy": [
         544.5,
         244.9
@@ -880,7 +880,7 @@
       "scenery_note": "右侧立有蓝底禁止骑行牌与金属护栏，左侧石球弧线导流，迎面有厢式车驶出涵洞。"
     },
     {
-      "t_sec": 335.0,
+      "t_sec": 336.0,
       "xy": [
         535.5,
         239.3
@@ -896,7 +896,7 @@
     {
       "seg_idx": 0,
       "t_start": 0.0,
-      "t_end": 24.0,
+      "t_end": 25.0,
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -943,7 +943,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 6.0
+          "t_sec": 7.0
         },
         {
           "category": "greenery",
@@ -951,7 +951,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 10.0
+          "t_sec": 11.1
         },
         {
           "category": "roadside_facility",
@@ -959,7 +959,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 20.0
+          "t_sec": 21.0
         },
         {
           "category": "entrance",
@@ -967,7 +967,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 22.0
+          "t_sec": 23.0
         }
       ],
       "review_status": "unverified",
@@ -975,8 +975,8 @@
     },
     {
       "seg_idx": 1,
-      "t_start": 24.0,
-      "t_end": 74.0,
+      "t_start": 25.0,
+      "t_end": 75.6,
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -1021,7 +1021,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 28.0
+          "t_sec": 29.3
         },
         {
           "category": "road_surface",
@@ -1029,7 +1029,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 30.0
+          "t_sec": 31.4
         },
         {
           "category": "greenery",
@@ -1037,7 +1037,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 44.0
+          "t_sec": 44.9
         },
         {
           "category": "entrance",
@@ -1045,7 +1045,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 60.0
+          "t_sec": 61.0
         },
         {
           "category": "roadside_facility",
@@ -1053,7 +1053,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "temp",
-          "t_sec": 68.0
+          "t_sec": 68.8
         }
       ],
       "review_status": "unverified",
@@ -1061,8 +1061,8 @@
     },
     {
       "seg_idx": 2,
-      "t_start": 74.0,
-      "t_end": 102.0,
+      "t_start": 75.6,
+      "t_end": 103.0,
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -1076,7 +1076,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 76.0
+          "t_sec": 77.6
         },
         {
           "category": "signage",
@@ -1084,7 +1084,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 80.0
+          "t_sec": 81.0
         },
         {
           "category": "roadside_facility",
@@ -1092,7 +1092,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 80.0
+          "t_sec": 81.0
         },
         {
           "category": "entrance",
@@ -1100,7 +1100,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 86.0
+          "t_sec": 87.0
         },
         {
           "category": "entrance",
@@ -1108,7 +1108,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 100.0
+          "t_sec": 101.0
         }
       ],
       "review_status": "unverified",
@@ -1116,8 +1116,8 @@
     },
     {
       "seg_idx": 3,
-      "t_start": 102.0,
-      "t_end": 178.0,
+      "t_start": 103.0,
+      "t_end": 179.0,
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "excellent",
@@ -1131,7 +1131,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 110.0
+          "t_sec": 109.9
         },
         {
           "category": "roadside_facility",
@@ -1139,7 +1139,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 112.0
+          "t_sec": 111.6
         },
         {
           "category": "signage",
@@ -1147,7 +1147,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 136.0
+          "t_sec": 137.0
         },
         {
           "category": "roadside_facility",
@@ -1155,7 +1155,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 146.0
+          "t_sec": 147.0
         },
         {
           "category": "signage",
@@ -1163,7 +1163,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 152.0
+          "t_sec": 153.0
         },
         {
           "category": "entrance",
@@ -1171,7 +1171,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 160.0
+          "t_sec": 161.0
         },
         {
           "category": "roadside_facility",
@@ -1179,7 +1179,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 176.0
+          "t_sec": 177.1
         }
       ],
       "review_status": "unverified",
@@ -1187,8 +1187,8 @@
     },
     {
       "seg_idx": 4,
-      "t_start": 178.0,
-      "t_end": 218.0,
+      "t_start": 179.0,
+      "t_end": 219.0,
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -1209,7 +1209,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 190.0
+          "t_sec": 191.1
         },
         {
           "category": "entrance",
@@ -1217,7 +1217,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 216.0
+          "t_sec": 217.0
         }
       ],
       "review_status": "unverified",
@@ -1225,8 +1225,8 @@
     },
     {
       "seg_idx": 5,
-      "t_start": 218.0,
-      "t_end": 272.0,
+      "t_start": 219.0,
+      "t_end": 273.0,
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -1253,7 +1253,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 222.0
+          "t_sec": 223.2
         },
         {
           "category": "signage",
@@ -1261,7 +1261,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 234.0
+          "t_sec": 235.0
         },
         {
           "category": "entrance",
@@ -1269,7 +1269,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 256.0
+          "t_sec": 257.0
         },
         {
           "category": "elevation",
@@ -1277,7 +1277,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 264.0
+          "t_sec": 264.9
         },
         {
           "category": "building_mass",
@@ -1285,7 +1285,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 270.0
+          "t_sec": 270.7
         }
       ],
       "review_status": "unverified",
@@ -1293,8 +1293,8 @@
     },
     {
       "seg_idx": 6,
-      "t_start": 272.0,
-      "t_end": 314.0,
+      "t_start": 273.0,
+      "t_end": 315.3,
       "time_of_day": "day",
       "quality": "day_clear",
       "rating": "good",
@@ -1315,7 +1315,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 278.0
+          "t_sec": 279.5
         },
         {
           "category": "signage",
@@ -1323,7 +1323,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 276.0
+          "t_sec": 277.6
         },
         {
           "category": "building_mass",
@@ -1331,7 +1331,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 288.0
+          "t_sec": 289.2
         },
         {
           "category": "elevation",
@@ -1339,7 +1339,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 298.0
+          "t_sec": 299.0
         },
         {
           "category": "roadside_facility",
@@ -1347,7 +1347,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "temp",
-          "t_sec": 286.0
+          "t_sec": 287.6
         }
       ],
       "review_status": "unverified",
@@ -1355,7 +1355,7 @@
     },
     {
       "seg_idx": 7,
-      "t_start": 314.0,
+      "t_start": 315.3,
       "t_end": 341.4,
       "time_of_day": "day",
       "quality": "day_clear",
@@ -1370,7 +1370,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 320.0
+          "t_sec": 321.6
         },
         {
           "category": "entrance",
@@ -1378,7 +1378,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 324.0
+          "t_sec": 325.0
         },
         {
           "category": "signage",
@@ -1386,7 +1386,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 330.0
+          "t_sec": 331.0
         },
         {
           "category": "entrance",
@@ -1394,7 +1394,7 @@
           "certainty": "observed",
           "basis": "video_frame",
           "permanence": "permanent",
-          "t_sec": 336.0
+          "t_sec": 336.8
         }
       ],
       "review_status": "unverified",

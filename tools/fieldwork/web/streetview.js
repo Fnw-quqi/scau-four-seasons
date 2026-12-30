@@ -5,10 +5,19 @@ const $ = id => document.getElementById(id);
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 const compass = degrees => Math.round(((90 - degrees) % 360 + 360) % 360) % 360;
 const PITCH = -4;
+const TELEPORT_THROTTLE_MS = 65;
+const TELEPORT_POS_EPS_M = 0.1;
+const TELEPORT_ANGLE_EPS_DEG = 0.8;
+const STRAIGHT_BLEND_ZONE_M = 12;
+const LANE_RAMP_ZONE_M = 8;
 const ANOMALY_MESSAGE = '⚠ 当前位于待纠偏断跳附近';
 const isFinitePoint = xy => Array.isArray(xy) && xy.length >= 2 && Number.isFinite(xy[0]) && Number.isFinite(xy[1]);
 const distance = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 const yaw = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+const smoothstep = t => {
+  const x = clamp(t, 0, 1);
+  return x * x * (3 - 2 * x);
+};
 const NO_ENGINE = '本机未挂载实时 3D 校园，左侧实拍与道路进度仍可正常使用。';
 
 function humanizeLabel(text) {
@@ -26,14 +35,72 @@ function humanizeDevice(device) {
 function durationOf(route) { return Number.isFinite(route?.duration_sec) ? Math.max(0, route.duration_sec) : 0; }
 function normalizeSecond(route, value) { return clamp(Number.isFinite(Number(value)) ? Number(value) : 0, 0, durationOf(route)); }
 
-function blockedTrackEdges(route) {
-  const blocked = new Set();
-  for (const item of Array.isArray(route?.physics_anomalies) ? route.physics_anomalies : []) {
-    if (Number.isInteger(item?.index) && item.index > 0) blocked.add(item.index);
+function pointDepartTime(point) {
+  if (!point) return 0;
+  const start = Number(point.t_sec) || 0;
+  return Number.isFinite(point.t_end_sec) ? Math.max(start, point.t_end_sec) : start;
+}
+
+function isDwellPoint(point) {
+  if (!point || !Number.isFinite(point.t_end_sec)) return false;
+  const start = Number(point.t_sec) || 0;
+  return point.t_end_sec > start + 1e-6;
+}
+
+function anomalySeverity(item) {
+  if (item?.severity === 'hard_break' || item?.severity === 'soft_warn') return item.severity;
+  const code = item?.kind || item?.code;
+  if (code === 'OUT_OF_BOUNDS') return 'hard_break';
+  if (code === 'EXPLICIT_BREAK') {
+    const dt = Number(item?.dt_sec);
+    return (!Number.isFinite(dt) || dt > 1e-9) ? 'hard_break' : 'soft_warn';
   }
+  return 'soft_warn';
+}
+
+export function normalizeAngleDeg(deg) {
+  if (!Number.isFinite(deg)) return 0;
+  const wrapped = ((deg % 360) + 360) % 360;
+  return wrapped > 180 ? wrapped - 360 : wrapped;
+}
+
+function shortestAngleDeltaDeg(fromDeg, toDeg) {
+  if (!Number.isFinite(fromDeg) || !Number.isFinite(toDeg)) return 0;
+  return ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
+}
+
+export function lerpAngleDeg(fromDeg, toDeg, t) {
+  const f = clamp(Number.isFinite(t) ? t : 0, 0, 1);
+  return normalizeAngleDeg(fromDeg + shortestAngleDeltaDeg(fromDeg, toDeg) * f);
+}
+
+function poseDeltaSignificant(prev, next, hour = null) {
+  if (!prev || !next) return true;
+  if (hour != null && prev.hour != null && prev.hour !== hour) return true;
+  const moved = Math.hypot((next.x ?? 0) - (prev.x ?? 0), (next.y ?? 0) - (prev.y ?? 0));
+  if (moved >= TELEPORT_POS_EPS_M - 1e-9) return true;
+  const dYaw = Math.abs(shortestAngleDeltaDeg(prev.yaw_deg ?? 0, next.yaw_deg ?? 0));
+  if (dYaw >= TELEPORT_ANGLE_EPS_DEG - 1e-9) return true;
+  const dPitch = Math.abs((next.pitch_deg ?? 0) - (prev.pitch_deg ?? 0));
+  return dPitch >= TELEPORT_ANGLE_EPS_DEG - 1e-9;
+}
+
+export function blockedTrackEdges(route) {
+  const blocked = new Set();
   const track = Array.isArray(route?.track) ? route.track : [];
+  for (const item of Array.isArray(route?.physics_anomalies) ? route.physics_anomalies : []) {
+    if (anomalySeverity(item) !== 'hard_break') continue;
+    const idx = item?.index;
+    if (Number.isInteger(idx) && idx > 0) blocked.add(idx);
+    const code = item?.kind || item?.code;
+    if (code === 'OUT_OF_BOUNDS' && Number.isInteger(idx) && idx + 1 < track.length) {
+      blocked.add(idx + 1);
+    }
+  }
   for (let index = 1; index < track.length; index++) {
-    if (track[index]?.break_before === true) blocked.add(index);
+    if (track[index]?.break_before !== true) continue;
+    const dt = (Number(track[index]?.t_sec) || 0) - pointDepartTime(track[index - 1]);
+    if (dt > 1e-9) blocked.add(index);
   }
   return blocked;
 }
@@ -63,15 +130,133 @@ function trackHeading(track, anchorIndex, blocked) {
   return 0;
 }
 
-function poseResult(track, index, xy, second, blocked, onAnomaly = false, fraction = 0) {
-  return { x: xy[0], y: xy[1], xy: [xy[0], xy[1]], yaw_deg: trackHeading(track, index, blocked),
-    t_sec: second, point: track[index] || null, index, fraction, onAnomaly };
+function vertexTurnDeg(track, anchorIndex, blocked) {
+  if (!track.length || !isFinitePoint(track[anchorIndex]?.xy)) return 0;
+  const origin = track[anchorIndex].xy;
+  let inYaw = null, inYawWide = null;
+  for (let index = anchorIndex - 1; index >= 0; index--) {
+    if (blocked.has(index + 1)) break;
+    if (!isFinitePoint(track[index]?.xy)) continue;
+    const d = distance(track[index].xy, origin);
+    if (inYaw == null && d > 1e-3) inYaw = yaw(track[index].xy, origin);
+    if (d >= 3) {
+      inYawWide = yaw(track[index].xy, origin);
+      break;
+    }
+  }
+  let outYaw = null, outYawWide = null;
+  for (let index = anchorIndex + 1; index < track.length; index++) {
+    if (blocked.has(index)) break;
+    if (!isFinitePoint(track[index]?.xy)) continue;
+    const d = distance(origin, track[index].xy);
+    if (outYaw == null && d > 1e-3) outYaw = yaw(origin, track[index].xy);
+    if (d >= 3) {
+      outYawWide = yaw(origin, track[index].xy);
+      break;
+    }
+  }
+  const nearTurn = inYaw != null && outYaw != null ? Math.abs(shortestAngleDeltaDeg(inYaw, outYaw)) : 0;
+  const wideTurn = inYawWide != null && outYawWide != null ? Math.abs(shortestAngleDeltaDeg(inYawWide, outYawWide)) : 0;
+  return Math.max(nearTurn, wideTurn);
 }
 
-export function sampleTrackPose(route, tSec) {
+function isZeroOffsetVertex(track, index, blocked) {
+  if (!track[index]) return true;
+  if (isDwellPoint(track[index])) return true;
+  if (index > 0 && blocked.has(index)) return true;
+  if (index + 1 < track.length && blocked.has(index + 1)) return true;
+  return false;
+}
+
+function resolveRoadWidthM(route, tSec, anchor, next, options) {
+  const direct = Number(options?.roadWidthM ?? options?.road_width_m);
+  if (Number.isFinite(direct) && direct > 0) return direct;
+  for (const pt of [anchor, next]) {
+    const w = Number(pt?.road_width_m ?? pt?.width_m);
+    if (Number.isFinite(w) && w > 0) return w;
+  }
+  const roadsByKey = options?.roadsByKey;
+  const matched = Array.isArray(route?.matched_roads)
+    ? route.matched_roads.find(m =>
+        Number.isFinite(m?.t_start) && Number.isFinite(m?.t_end) &&
+        tSec >= m.t_start - 1e-6 && tSec <= m.t_end + 1e-6)
+    : null;
+  if (matched) {
+    const mw = Number(matched.road_width_m ?? matched.width_m);
+    if (Number.isFinite(mw) && mw > 0) return mw;
+    if (matched.segment_key && roadsByKey) {
+      const road = roadsByKey instanceof Map ? roadsByKey.get(matched.segment_key) : roadsByKey[matched.segment_key];
+      const rw = Number(road?.width_m ?? road?.road_width_m);
+      if (Number.isFinite(rw) && rw > 0) return rw;
+    }
+  }
+  const seg = segmentAtTime(route, tSec);
+  const sw = Number(seg?.road_width_m ?? seg?.width_m);
+  if (Number.isFinite(sw) && sw > 0) return sw;
+  const rw = Number(route?.road_width_m ?? route?.width_m);
+  if (Number.isFinite(rw) && rw > 0) return rw;
+  return null;
+}
+
+export function computeRightLaneOffset({
+  captureMode = 'walk',
+  yawDeg = 0,
+  roadWidthM = null,
+  turnDeg = 0,
+  moving = true,
+  edgeScale = 1,
+} = {}) {
+  if (!moving || captureMode === 'fixed_pan' || !Number.isFinite(yawDeg)) {
+    return { dx: 0, dy: 0, offset_m: 0 };
+  }
+  const isFastMode = captureMode === 'bike' || captureMode === 'mixed';
+  const base = isFastMode ? 1.6 : 1.2;
+  const unknownWidthCap = isFastMode ? 1.4 : 1.0;
+  const widthNum = Number(roadWidthM);
+  const widthCap = Number.isFinite(widthNum) && widthNum > 0 ? 0.28 * widthNum : unknownWidthCap;
+  const absTurn = Number.isFinite(turnDeg) ? Math.abs(shortestAngleDeltaDeg(0, turnDeg)) : 0;
+  const turnFactor = absTurn <= 35
+    ? 1
+    : absTurn >= 110
+      ? 0
+      : (110 - absTurn) / (110 - 35);
+  const scale = clamp(Number.isFinite(edgeScale) ? edgeScale : 1, 0, 1);
+  const offsetM = Math.min(base, widthCap) * turnFactor * scale;
+  if (offsetM <= 1e-6) return { dx: 0, dy: 0, offset_m: 0 };
+  const rad = yawDeg * Math.PI / 180;
+  // Campus XY (+X=East, +Y=North): forward (cos, sin) -> right-hand normal (sin, -cos)
+  return {
+    dx: Math.sin(rad) * offsetM,
+    dy: -Math.cos(rad) * offsetM,
+    offset_m: offsetM,
+  };
+}
+
+function poseResult(track, index, centerXy, second, yawDeg, onAnomaly = false, fraction = 0, laneOffset = null) {
+  const dx = laneOffset?.dx || 0;
+  const dy = laneOffset?.dy || 0;
+  const x = centerXy[0] + dx;
+  const y = centerXy[1] + dy;
+  return {
+    x,
+    y,
+    xy: [x, y],
+    center_xy: [centerXy[0], centerXy[1]],
+    lane_offset_m: laneOffset?.offset_m || 0,
+    yaw_deg: normalizeAngleDeg(yawDeg),
+    t_sec: second,
+    point: track[index] || null,
+    index,
+    fraction,
+    onAnomaly,
+  };
+}
+
+export function sampleTrackPose(route, tSec, options = {}) {
   const track = Array.isArray(route?.track) ? route.track : [];
   if (!track.length) return null;
   const blocked = blockedTrackEdges(route);
+  const anomalies = Array.isArray(route?.physics_anomalies) ? route.physics_anomalies : [];
   const requested = Number.isFinite(Number(tSec)) ? Number(tSec) : Number(track[0]?.t_sec) || 0;
   let lo = 0, hi = track.length;
   while (lo < hi) {
@@ -83,35 +268,132 @@ export function sampleTrackPose(route, tSec) {
   const anchor = track[index];
   if (!isFinitePoint(anchor?.xy)) return null;
   const start = Number(anchor.t_sec) || 0;
-  const end = Number.isFinite(anchor.t_end_sec) ? Math.max(start, anchor.t_end_sec) : start;
+  const end = pointDepartTime(anchor);
   if (requested <= start || requested <= end || index >= track.length - 1) {
     const previous = index > 0 ? track[index - 1] : null;
     const breakWindow = Boolean(previous && blocked.has(index) && Number.isFinite(anchor.t_sec) &&
-      requested >= (previous.t_end_sec ?? previous.t_sec) && requested <= anchor.t_sec);
-    const anomalyHere = (Array.isArray(route.physics_anomalies) ? route.physics_anomalies : []).some(item =>
+      requested >= pointDepartTime(previous) && requested <= anchor.t_sec);
+    const anomalyHere = anomalies.some(item =>
       item && item.index === index && Number.isFinite(item.t0) && Number.isFinite(item.t1) &&
       requested >= item.t0 && requested <= item.t1);
-    return poseResult(track, index, anchor.xy, requested, blocked, breakWindow || anomalyHere);
+    const yawDeg = trackHeading(track, index, blocked);
+    const hasPrevEdge = index > 0 && !blocked.has(index) && isFinitePoint(track[index - 1]?.xy) &&
+      distance(track[index - 1].xy, anchor.xy) > 1e-3;
+    const hasNextEdge = index + 1 < track.length && !blocked.has(index + 1) && isFinitePoint(track[index + 1]?.xy) &&
+      distance(anchor.xy, track[index + 1].xy) > 1e-3;
+    const moving = !breakWindow && !isZeroOffsetVertex(track, index, blocked) && (hasPrevEdge || hasNextEdge);
+    const roadWidthM = moving ? resolveRoadWidthM(route, requested, anchor, null, options) : null;
+    const turnDeg = moving ? vertexTurnDeg(track, index, blocked) : 0;
+    const laneOffset = computeRightLaneOffset({
+      captureMode: route?.capture_mode,
+      yawDeg,
+      roadWidthM,
+      turnDeg,
+      moving,
+    });
+    return poseResult(track, index, anchor.xy, requested, yawDeg, breakWindow || anomalyHere, 0, laneOffset);
   }
   const next = track[index + 1];
-  if (!isFinitePoint(next?.xy)) return poseResult(track, index, anchor.xy, requested, blocked);
+  if (!isFinitePoint(next?.xy)) {
+    const yawDeg = trackHeading(track, index, blocked);
+    return poseResult(track, index, anchor.xy, requested, yawDeg);
+  }
   const nextStart = Number(next.t_sec);
   const isBlocked = blocked.has(index + 1);
-  const anomaly = (Array.isArray(route.physics_anomalies) ? route.physics_anomalies : []).some(item =>
-    item && item.index === index + 1 && Number.isFinite(item.t0) && Number.isFinite(item.t1) &&
-    requested >= item.t0 && requested <= item.t1);
-  if (isBlocked || anomaly) {
+  const anomaly = anomalies.some(item =>
+    item && item.index === index + 1 && (
+      (Number.isFinite(item.t0) && Number.isFinite(item.t1))
+        ? (requested >= item.t0 && requested <= item.t1)
+        : true
+    ));
+  if (isBlocked) {
     const takeNext = Math.abs(requested - nextStart) < Math.abs(requested - end);
     const pickedIndex = takeNext ? index + 1 : index;
-    return poseResult(track, pickedIndex, track[pickedIndex].xy, requested, blocked, true);
+    const yawDeg = trackHeading(track, pickedIndex, blocked);
+    return poseResult(track, pickedIndex, track[pickedIndex].xy, requested, yawDeg, true);
   }
   if (!Number.isFinite(nextStart) || nextStart <= end || requested >= nextStart) {
-    return poseResult(track, index + 1, next.xy, requested, blocked);
+    const yawDeg = trackHeading(track, index + 1, blocked);
+    const moving = !isZeroOffsetVertex(track, index + 1, blocked) && distance(anchor.xy, next.xy) > 1e-3;
+    const roadWidthM = moving ? resolveRoadWidthM(route, requested, next, null, options) : null;
+    const turnDeg = moving ? vertexTurnDeg(track, index + 1, blocked) : 0;
+    const laneOffset = computeRightLaneOffset({
+      captureMode: route?.capture_mode,
+      yawDeg,
+      roadWidthM,
+      turnDeg,
+      moving,
+    });
+    return poseResult(track, index + 1, next.xy, requested, yawDeg, anomaly, 0, laneOffset);
   }
   const fraction = clamp((requested - end) / (nextStart - end), 0, 1);
-  const xy = [anchor.xy[0] + (next.xy[0] - anchor.xy[0]) * fraction,
-    anchor.xy[1] + (next.xy[1] - anchor.xy[1]) * fraction];
-  return poseResult(track, fraction < 0.5 ? index : index + 1, xy, requested, blocked, false, fraction);
+  const centerXy = [
+    anchor.xy[0] + (next.xy[0] - anchor.xy[0]) * fraction,
+    anchor.xy[1] + (next.xy[1] - anchor.xy[1]) * fraction,
+  ];
+  const yawA = trackHeading(track, index, blocked);
+  const yawB = trackHeading(track, index + 1, blocked);
+  const smoothF = smoothstep(fraction);
+  const segLen = distance(anchor.xy, next.xy);
+  let yawDeg = lerpAngleDeg(yawA, yawB, smoothF);
+  const dStart = fraction * segLen;
+  const dEnd = (1 - fraction) * segLen;
+  let segYaw = yawDeg;
+  if (segLen > 1e-3) {
+    segYaw = yaw(anchor.xy, next.xy);
+    const segBlend = smoothstep(dStart / STRAIGHT_BLEND_ZONE_M) * smoothstep(dEnd / STRAIGHT_BLEND_ZONE_M);
+    if (segBlend > 1e-4) yawDeg = lerpAngleDeg(yawDeg, segYaw, segBlend);
+  }
+  const moving = segLen > 1e-3;
+  let laneOffset = null;
+  if (moving) {
+    const cornerZone = Math.min(STRAIGHT_BLEND_ZONE_M, segLen);
+    const turnA = vertexTurnDeg(track, index, blocked);
+    const turnB = vertexTurnDeg(track, index + 1, blocked);
+    const cornerA = cornerZone > 1e-6 ? turnA * (1 - smoothstep(dStart / cornerZone)) : 0;
+    const cornerB = cornerZone > 1e-6 ? turnB * (1 - smoothstep(dEnd / cornerZone)) : 0;
+    const headingTurn = Math.abs(shortestAngleDeltaDeg(segYaw, yawDeg));
+    const turnDeg = Math.max(cornerA, cornerB, headingTurn);
+    const headingScale = headingTurn <= 60
+      ? 1
+      : headingTurn >= 90
+        ? 0
+        : 1 - smoothstep((headingTurn - 60) / 30);
+    const rampZone = Math.min(LANE_RAMP_ZONE_M, segLen * 0.5);
+    const sStart = isZeroOffsetVertex(track, index, blocked) && rampZone > 1e-6
+      ? smoothstep(dStart / rampZone) : 1;
+    const sEnd = isZeroOffsetVertex(track, index + 1, blocked) && rampZone > 1e-6
+      ? smoothstep(dEnd / rampZone) : 1;
+    const edgeScale = sStart * sEnd * headingScale;
+    const widthA = resolveRoadWidthM(route, end, anchor, null, options);
+    const widthB = resolveRoadWidthM(route, nextStart, next, null, options);
+    const offsetA = computeRightLaneOffset({
+      captureMode: route?.capture_mode,
+      yawDeg,
+      roadWidthM: widthA,
+      turnDeg,
+      moving: true,
+      edgeScale,
+    });
+    if (widthA === widthB) {
+      laneOffset = offsetA;
+    } else {
+      const offsetB = computeRightLaneOffset({
+        captureMode: route?.capture_mode,
+        yawDeg,
+        roadWidthM: widthB,
+        turnDeg,
+        moving: true,
+        edgeScale,
+      });
+      laneOffset = {
+        dx: offsetA.dx + (offsetB.dx - offsetA.dx) * fraction,
+        dy: offsetA.dy + (offsetB.dy - offsetA.dy) * fraction,
+        offset_m: offsetA.offset_m + (offsetB.offset_m - offsetA.offset_m) * fraction,
+      };
+    }
+  }
+  return poseResult(track, fraction < 0.5 ? index : index + 1, centerXy, requested, yawDeg, anomaly, fraction, laneOffset);
 }
 
 function nearestTrackPoint(route, xy) {
@@ -262,6 +544,8 @@ export class StreetviewWorkbench {
     this.modeButtons = this.dock?.querySelectorAll('[data-sv-mode]') || [];
     this.packs = new Map();
     this.mapFocus = null;
+    this.roadCacheSource = null;
+    this.roadsByKeyCache = null;
     this.viewAdjustment = { yaw_deg: 0, pitch_deg: 0 };
 
     $('sv-close').onclick = () => this.close();
@@ -285,7 +569,7 @@ export class StreetviewWorkbench {
     this.scrub.addEventListener('pointercancel', () => { this.scrubbing = false; });
     this.scrub.addEventListener('input', () => {
       if (!this.target) return;
-      this.stopWalking(false);
+      this.stopWalking(false, { flush: false });
       this.returnToLive3D(true, false);
       this.seekTime(Number(this.scrub.value), true, false);
     });
@@ -320,10 +604,23 @@ export class StreetviewWorkbench {
       tSec: this.open && this.target ? this.target.tSec : null, passIdx: this.open && pass ? pass.pass_idx : null };
   }
 
+  getRoadsByKey() {
+    const roads = this.map?.bundle?.roads;
+    if (!Array.isArray(roads) || !roads.length) return null;
+    if (this.roadCacheSource !== roads) {
+      this.roadCacheSource = roads;
+      this.roadsByKeyCache = new Map();
+      for (const road of roads) {
+        if (road?.segment_key) this.roadsByKeyCache.set(road.segment_key, road);
+      }
+    }
+    return this.roadsByKeyCache;
+  }
+
   setViewAdjustment({ yaw_deg = 0, pitch_deg = 0 } = {}) {
     this.viewAdjustment = { yaw_deg: Number.isFinite(yaw_deg) ? yaw_deg : 0,
       pitch_deg: Number.isFinite(pitch_deg) ? pitch_deg : 0 };
-    if (this.target) this.updateAtTime(this.target.tSec, true);
+    if (this.target) this.updateAtTime(this.target.tSec, true, { syncMedia: false });
   }
 
   findVideoAtPoint(point) {
@@ -357,7 +654,7 @@ export class StreetviewWorkbench {
       for (const time of times) {
         const pose = sampleTrackPose(route, time);
         if (!pose) continue;
-        const metres = isFinitePoint(point) ? distance(point, pose.xy) : 0;
+        const metres = isFinitePoint(point) ? distance(point, pose.center_xy || pose.xy) : 0;
         if (!picked || metres < picked.metres) picked = { tSec: time, metres };
       }
       if (!picked) continue;
@@ -442,7 +739,7 @@ export class StreetviewWorkbench {
       this.loadPacks();
       this.syncDaemonBadge();
     }
-    this.stopWalking(false);
+    this.stopWalking(false, { flush: false });
     this.returnToLive3D(true, false);
     this.hideJuncMenu();
     const spot = routeTrackForMap(route);
@@ -468,12 +765,13 @@ export class StreetviewWorkbench {
     return this.target.pass;
   }
 
-  updateAtTime(value, moving = false) {
+  updateAtTime(value, moving = false, options = {}) {
     if (!this.open || !this.target) return;
+    const { syncMedia = true } = options || {};
     const route = this.target.route, second = normalizeSecond(route, value);
-    const pose = sampleTrackPose(route, second);
+    const pose = sampleTrackPose(route, second, { roadsByKey: this.getRoadsByKey() });
     if (!pose) return;
-    pose.yaw_deg += this.target.yawOffsetDeg + this.viewAdjustment.yaw_deg;
+    pose.yaw_deg = normalizeAngleDeg(pose.yaw_deg + this.target.yawOffsetDeg + this.viewAdjustment.yaw_deg);
     pose.pitch_deg = clamp(PITCH + this.target.pitchOffsetDeg + this.viewAdjustment.pitch_deg, -71.6, 64.2);
     this.target.tSec = this.target.t_sec = second;
     this.target.pose = pose;
@@ -486,15 +784,15 @@ export class StreetviewWorkbench {
     this.renderRoadHeader();
     this.syncScrubberUI();
     this.updatePose(this.pose, moving);
-    if (this.video && !this.video.hidden) this.seekVideoTo(second);
+    if (syncMedia && this.video && !this.video.hidden) this.seekVideoTo(second);
     this.updateKeyframeFallback(second);
   }
 
   seekTime(value, syncMedia = true, _autoPlay = false) {
     if (!this.target) return;
     const second = normalizeSecond(this.target.route, value);
-    this.updateAtTime(second, true);
-    if (syncMedia) { this.seekVideoTo(second); this.updateKeyframeFallback(second); }
+    this.updateAtTime(second, true, { syncMedia });
+    if (syncMedia && this.video?.hidden) this.seekVideoTo(second);
     if (this.follow && this.ready && !this.cycles) this.teleport();
   }
   seekVideoTo(second) {
@@ -505,13 +803,29 @@ export class StreetviewWorkbench {
   }
   syncFromVideoTime(second) {
     if (!this.target || !Number.isFinite(second)) return;
-    this.updateAtTime(second, true);
+    const clamped = normalizeSecond(this.target.route, second);
+    const sameTime = Boolean(this.target.pose) && Math.abs(this.target.tSec - clamped) < 1e-4;
+    if (!sameTime) this.updateAtTime(clamped, true, { syncMedia: false });
+    if (!this.follow || !this.ready || this.cycles || !this.target.pose) return;
     const previous = this.lastSent;
-    if (this.follow && this.ready && !this.cycles && (!previous || performance.now() - previous.at >= 350)) this.teleport();
+    const now = performance.now();
+    if (!previous || (now - previous.at >= TELEPORT_THROTTLE_MS &&
+        poseDeltaSignificant(previous, this.target.pose, this.hour))) {
+      if (sameTime) {
+        this.pose = {
+          x: this.target.pose.x,
+          y: this.target.pose.y,
+          yaw_deg: this.target.pose.yaw_deg,
+          pitch_deg: this.target.pose.pitch_deg,
+          fov_deg: this.pose?.fov_deg ?? 68,
+        };
+      }
+      this.teleport();
+    }
   }
   changeTime() {
     if (!this.open || !this.target) return;
-    this.updateAtTime(this.target.tSec, false);
+    this.updateAtTime(this.target.tSec, false, { syncMedia: false });
     if (this.follow && this.ready && !this.cycles) this.teleport();
   }
 
@@ -524,7 +838,7 @@ export class StreetviewWorkbench {
   }
 
   close() {
-    this.stopWalking(false);
+    this.stopWalking(false, { flush: false });
     this.stopStatusPolling();
     this.cancelRender();
     this.engineRequest?.abort();
@@ -560,7 +874,7 @@ export class StreetviewWorkbench {
         this.map.invalidate();
       }
     }
-    this.target = this.pose = this.mapFocus = null;
+    this.target = this.pose = this.mapFocus = this.lastSent = null;
     this.onClose?.();
   }
 
@@ -674,6 +988,21 @@ export class StreetviewWorkbench {
     $('sv-walk').setAttribute('aria-pressed', String(active));
     $('sv-walk').textContent = active ? '⏸ 暂停' : '▶ 沿路走';
   }
+  flushPendingTeleport() {
+    if (!this.open || !this.target || !this.pose || !this.follow || !this.ready || this.cycles) return false;
+    const prev = this.lastSent;
+    const next = this.pose;
+    const unchanged = Boolean(
+      prev &&
+      prev.hour === this.hour &&
+      Math.hypot((next.x ?? 0) - (prev.x ?? 0), (next.y ?? 0) - (prev.y ?? 0)) < 1e-6 &&
+      Math.abs(shortestAngleDeltaDeg(prev.yaw_deg ?? 0, next.yaw_deg ?? 0)) < 1e-6 &&
+      Math.abs((next.pitch_deg ?? 0) - (prev.pitch_deg ?? 0)) < 1e-6
+    );
+    if (unchanged) return false;
+    this.teleport();
+    return true;
+  }
   startWalking() {
     const target = this.target;
     if (!target) return;
@@ -681,22 +1010,41 @@ export class StreetviewWorkbench {
     if (target.tSec >= durationOf(target.route) - 0.1) this.seekTime(0, true, false);
     this.setWalkButton(true);
     this.lastWalkTime = performance.now();
-    if (this.video && !this.video.hidden && this.video.readyState >= 2) {
+    if (this.video && !this.video.hidden && typeof this.video.play === 'function') {
+      const video = this.video;
       this.seekVideoTo(target.tSec);
-      this.video.play().then(() => {
-        if (!this.walking || this.target !== target) { this.video?.pause(); return; }
+      let playResult;
+      try {
+        playResult = video.play();
+      } catch {
+        playResult = Promise.reject(new Error('play rejected'));
+      }
+      Promise.resolve(playResult).then(() => {
+        if (!this.walking || this.target !== target || this.video !== video) {
+          if (!video.paused) video.pause();
+          return;
+        }
+        this.lastWalkTime = performance.now();
         this.runWalkLoop();
-      }).catch(() => { if (this.walking && this.target === target) this.runWalkLoop(); });
+      }).catch(() => {
+        if (this.walking && this.target === target) {
+          this.stopWalking(false);
+        }
+      });
       return;
     }
     this.runWalkLoop();
   }
-  stopWalking(snapToEnd = false) {
+  stopWalking(snapToEnd = false, { flush = true } = {}) {
     cancelAnimationFrame(this.walkFrame);
     this.walkFrame = 0;
-    if (this.video && !this.video.paused) this.video.pause();
     this.setWalkButton(false);
-    if (snapToEnd && this.target) this.seekTime(durationOf(this.target.route), true, false);
+    if (this.video && !this.video.paused) this.video.pause();
+    if (snapToEnd && this.target) {
+      this.seekTime(durationOf(this.target.route), true, false);
+    } else if (flush) {
+      this.flushPendingTeleport();
+    }
   }
   runWalkLoop() {
     cancelAnimationFrame(this.walkFrame);
@@ -705,12 +1053,22 @@ export class StreetviewWorkbench {
       const target = this.target;
       const delta = Math.max(0, Math.min(0.25, (now - this.lastWalkTime) / 1000));
       this.lastWalkTime = now;
-      if (this.video && !this.video.hidden && !this.video.paused) {
+      if (this.video && !this.video.hidden) {
+        if (this.video.ended) {
+          this.stopWalking(true);
+          return;
+        }
+        if (this.video.paused) {
+          this.stopWalking(false);
+          return;
+        }
         if (!this.scrubbing && !this.video.seeking) this.syncFromVideoTime(this.video.currentTime);
       } else if (!this.mediaLoading && target.tSec + delta >= durationOf(target.route)) {
         this.stopWalking(true);
         return;
-      } else if (!this.mediaLoading) this.seekTime(target.tSec + delta, false, false);
+      } else if (!this.mediaLoading) {
+        this.syncFromVideoTime(target.tSec + delta);
+      }
       this.walkFrame = requestAnimationFrame(step);
     };
     this.walkFrame = requestAnimationFrame(step);
@@ -811,9 +1169,16 @@ export class StreetviewWorkbench {
     video.onloadeddata = video.oncanplay = showVideo;
     video.onseeked = () => { if (current() && seekingInitial) showVideo(); };
     video.ontimeupdate = () => {
-      if (current() && this.walking && this.video === video && !video.seeking && !this.scrubbing) {
+      if (current() && this.walking && this.video === video && !video.paused && !video.seeking && !this.scrubbing) {
         this.syncFromVideoTime(video.currentTime);
       }
+    };
+    video.onpause = () => {
+      if (!current() || !this.walking || this.video !== video || video.ended) return;
+      if (!this.scrubbing && !video.seeking && Number.isFinite(video.currentTime)) {
+        this.updateAtTime(video.currentTime, true, { syncMedia: false });
+      }
+      this.stopWalking(false);
     };
     video.onended = () => { if (current() && this.walking) this.stopWalking(true); };
     video.onerror = () => {
@@ -963,7 +1328,7 @@ export class StreetviewWorkbench {
       hour: this.hour,
       first_person: true,
     });
-    this.lastSent = { x, y, yaw_deg, at: performance.now() };
+    this.lastSent = { x, y, yaw_deg, pitch_deg, hour: this.hour, at: performance.now() };
   }
 
   onMessage(event) {
@@ -1076,7 +1441,7 @@ export class StreetviewWorkbench {
   async render(force = false) {
     if (!this.pose) return;
     this.hideBootOverlay();
-    this.stopWalking(false);
+    this.stopWalking(false, { flush: false });
     if (this.ready) {
       this.postEngine({ type: 'wushan.streetview.pause' });
       this.enginePaused = true;

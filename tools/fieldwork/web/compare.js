@@ -866,10 +866,14 @@ export class CompareWorkbench {
   async ensureVideoLoaded(targetSec) {
     const rel = this.manifest?.video_compare_relpath;
     if (!rel) return;
+    const tStart = this.manifest.t_start || 0;
+    const relTarget = Math.max(0, targetSec - tStart);
     if (this.videoEl) {
-      if (this.videoEl.readyState >= 1 && Math.abs(this.videoEl.currentTime - targetSec) > 0.35) {
+      const maxDur = Number.isFinite(this.videoEl.duration) ? this.videoEl.duration : relTarget;
+      const expectedRel = clamp(relTarget, 0, maxDur);
+      if (this.videoEl.readyState >= 1 && Math.abs(this.videoEl.currentTime - expectedRel) > 0.35) {
         this.videoSyncGuard = performance.now() + 600;
-        this.videoEl.currentTime = clamp(targetSec - this.manifest.t_start, 0, this.videoEl.duration || targetSec);
+        this.videoEl.currentTime = expectedRel;
       }
       return;
     }
@@ -900,7 +904,9 @@ export class CompareWorkbench {
     video.onloadedmetadata = () => {
       if (vSession !== this.videoSession) return;
       this.videoStatus.textContent = '';
-      const relTime = clamp(targetSec - this.manifest.t_start, 0, video.duration || 0);
+      const currentSec = this.manifest?.frames?.[this.frameIdx]?.t_sec ?? targetSec;
+      const relWanted = Math.max(0, currentSec - (this.manifest.t_start || 0));
+      const relTime = clamp(relWanted, 0, Number.isFinite(video.duration) ? video.duration : relWanted);
       if (relTime > 0.05) {
         this.videoSyncGuard = performance.now() + 600;
         video.currentTime = relTime;
@@ -909,7 +915,7 @@ export class CompareWorkbench {
     const onTimeSync = () => {
       if (vSession !== this.videoSession || !this.manifest) return;
       if (performance.now() < this.videoSyncGuard) return;
-      const mappedSec = this.manifest.t_start + video.currentTime;
+      const mappedSec = (this.manifest.t_start || 0) + video.currentTime;
       let idx = 0;
       for (let i = 0; i < this.manifest.frames.length; i++) {
         if (this.manifest.frames[i].t_sec <= mappedSec + 1e-4) idx = i;
@@ -971,7 +977,8 @@ export class CompareWorkbench {
     const frame = this.manifest.frames[clamped];
     if (this.mode === 'video' && syncVideo && this.videoEl && this.videoEl.readyState >= 1) {
       this.videoSyncGuard = performance.now() + 700;
-      this.videoEl.currentTime = clamp(frame.t_sec - this.manifest.t_start, 0, this.videoEl.duration || 0);
+      const relTarget = Math.max(0, frame.t_sec - (this.manifest.t_start || 0));
+      this.videoEl.currentTime = clamp(relTarget, 0, Number.isFinite(this.videoEl.duration) ? this.videoEl.duration : relTarget);
     }
     this.renderView();
   }
